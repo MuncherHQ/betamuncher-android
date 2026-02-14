@@ -33,7 +33,7 @@ Premium features are gated via `PremiumFeatures` interface (in `core/`). The fre
 - `di/AppModule.kt` — Hilt DI module (DAOs, OkHttpClient, CookieStore, DeviceIdStore)
 - `data/local/` — Room database (version 3)
   - `AppDatabase.kt` — DB definition with MIGRATION_1_2 and MIGRATION_2_3
-  - `PreferencesManager.kt` — DataStore preferences (notifications, interval, sort, view mode, in-app enrollment)
+  - `PreferencesManager.kt` — DataStore preferences (notifications, interval, sort, view mode, in-app enrollment, crash reporting opt-out, analytics opt-out)
   - `dao/` — BetaDao (with hidden filtering, slot-opening queries), WishlistDao, BetaVersionDao
   - `entity/` — BetaStatusEntity, WishlistEntity, BetaVersionEntity
 - `data/model/` — BetaStatus, AppWithBeta, SortOption enum
@@ -44,13 +44,14 @@ Premium features are gated via `PremiumFeatures` interface (in `core/`). The fre
 - `ui/screen/` — Home, Login, Settings (with HiddenApps), Wishlist (premium-gated), Changelog — each with ViewModels
 - `ui/theme/` — Material 3 Expressive theme (Color, Theme, Type)
 - `util/NotificationHelper.kt` — Notifications for new betas, slot openings, wishlist alerts (wishlist gated on premium)
+- `util/AnalyticsManager.kt` — Singleton wrapper for Sentry (crash reporting) and PostHog (product analytics). Injectable by both `core/` and `premium/` modules. Respects user opt-out toggles.
 - `worker/` — BetaSyncWorker (syncs installed apps + conditionally wishlist), SyncScheduler
 
 ### Key Files (`app/` module)
 
-- `BetaMuncherApp.kt` — Hilt application class
-- `MainActivity.kt` — Single-activity entry point
-- `build.gradle.kts` — Product flavors (`free`/`pro`), depends on `:core` and optionally `:premium`
+- `BetaMuncherApp.kt` — Hilt application class. Initializes Sentry and PostHog SDKs (skipped when API keys are blank).
+- `MainActivity.kt` — Single-activity entry point. Injects `AnalyticsManager` and passes it to NavGraph for screen tracking.
+- `build.gradle.kts` — Product flavors (`free`/`pro`), depends on `:core` and optionally `:premium`. Applies Sentry Gradle plugin.
 
 ## Deployment
 

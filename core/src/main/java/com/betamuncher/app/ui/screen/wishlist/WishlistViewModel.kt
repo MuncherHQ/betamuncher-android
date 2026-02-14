@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.util.AnalyticsManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ import javax.inject.Inject
 class WishlistViewModel @Inject constructor(
     private val wishlistDao: WishlistDao,
     private val premiumFeatures: PremiumFeatures,
+    private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
     val isPremium: StateFlow<Boolean> = premiumFeatures.isPremium
@@ -34,6 +36,7 @@ class WishlistViewModel @Inject constructor(
                     addedAt = System.currentTimeMillis(),
                 ),
             )
+            analyticsManager.capture("wishlist_added", mapOf("package" to packageName))
         }
     }
 
@@ -41,6 +44,7 @@ class WishlistViewModel @Inject constructor(
         viewModelScope.launch {
             premiumFeatures.removeFromWishlist(packageName)
             wishlistDao.remove(packageName)
+            analyticsManager.capture("wishlist_removed", mapOf("package" to packageName))
         }
     }
 }

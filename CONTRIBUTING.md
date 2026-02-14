@@ -31,6 +31,21 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
 - **Pull requests**: We are not accepting PRs at this time. The codebase is maintained by the core team.
 - **Premium feature requests**: Features behind BetaMuncher Pro are developed internally.
 
+## Building from Source
+
+BetaMuncher uses Sentry (crash reporting) and PostHog (analytics), but **no API keys are required to build or run the app**. When keys are not configured, both SDKs are silently skipped. To build:
+
+```bash
+./gradlew assembleFreeDebug
+```
+
+If you want to enable crash reporting or analytics locally, add to `local.properties`:
+
+```properties
+SENTRY_DSN=your_dsn_here
+POSTHOG_API_KEY=your_key_here
+```
+
 ## Code of Conduct
 
 This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you agree to uphold this code.

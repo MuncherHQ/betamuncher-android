@@ -17,3 +17,12 @@
 
 # Kotlin Coroutines
 -dontwarn kotlinx.coroutines.**
+
+# Sentry
+-keep class io.sentry.** { *; }
+-keep class io.sentry.android.** { *; }
+-dontwarn io.sentry.**
+
+# PostHog
+-keep class com.posthog.** { *; }
+-dontwarn com.posthog.**

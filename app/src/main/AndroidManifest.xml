@@ -24,6 +24,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Disable Sentry auto-init (we initialize manually in BetaMuncherApp) -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
+
         <!-- Disable default WorkManager initializer (Hilt handles it) -->
         <provider
             android:name="androidx.startup.InitializationProvider"

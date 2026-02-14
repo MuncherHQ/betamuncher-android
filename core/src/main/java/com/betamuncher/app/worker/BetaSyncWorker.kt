@@ -11,6 +11,7 @@ import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -27,6 +28,7 @@ class BetaSyncWorker @AssistedInject constructor(
     private val notificationHelper: NotificationHelper,
     private val backendSyncService: BackendSyncService,
     private val premiumFeatures: PremiumFeatures,
+    private val analyticsManager: AnalyticsManager,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
@@ -91,8 +93,21 @@ class BetaSyncWorker @AssistedInject constructor(
                 }
             }
 
+            analyticsManager.capture(
+                "background_sync_completed",
+                mapOf(
+                    "new_open_count" to syncResult.newOpenCount,
+                    "slot_opened_count" to syncResult.slotOpenedCount,
+                ),
+            )
+            analyticsManager.addBreadcrumb(
+                "Background sync: ${syncResult.newOpenCount} new open",
+                "worker",
+            )
+
             Result.success()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            analyticsManager.addBreadcrumb("Background sync failed: ${e.message}", "worker")
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }

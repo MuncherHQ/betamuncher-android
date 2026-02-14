@@ -15,4 +15,6 @@ object PreferencesKeys {
     val SORT_OPTION = stringPreferencesKey("sort_option")
     val VIEW_MODE = stringPreferencesKey("view_mode")
     val IN_APP_ENROLLMENT = booleanPreferencesKey("in_app_enrollment")
+    val CRASH_REPORTING_ENABLED = booleanPreferencesKey("crash_reporting_enabled")
+    val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
 }

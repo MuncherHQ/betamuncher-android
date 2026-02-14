@@ -72,6 +72,15 @@ The app uses a multi-module architecture:
 ./gradlew assembleProRelease
 ```
 
+## Privacy & Analytics
+
+BetaMuncher uses **Sentry** for crash reporting and **PostHog** for product analytics. Both are opt-out:
+
+- **Crash reporting** (Sentry) — Captures crashes and ANRs to help fix bugs. No personal data is collected. Opt out in Settings > Privacy.
+- **Product analytics** (PostHog) — Tracks anonymous usage events (screen views, sync counts, enrollment actions) to improve the app. Opt out in Settings > Privacy.
+
+Both SDKs are **disabled by default** for open-source builds — they only activate when API keys are configured in `local.properties`. If you build from source without keys, no data is ever sent.
+
 ## Legal
 
 - [Privacy Policy](https://betamuncher.com/privacy)

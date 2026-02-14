@@ -3,10 +3,10 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
+    id("io.sentry.android.gradle")
 }
 
 android {
@@ -83,8 +83,18 @@ dependencies {
     // Compose BOM (needed for test dependencies)
     val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     androidTestImplementation(composeBom)
+    debugImplementation(composeBom)
 
     // UI Tests
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+sentry {
+    org.set(findProperty("SENTRY_ORG")?.toString() ?: "")
+    projectName.set(findProperty("SENTRY_PROJECT")?.toString() ?: "")
+    authToken.set(findProperty("SENTRY_AUTH_TOKEN")?.toString() ?: "")
+    autoUploadProguardMapping.set(true)
+    autoInstallation.enabled.set(false)
+    tracingInstrumentation.enabled.set(false)
 }

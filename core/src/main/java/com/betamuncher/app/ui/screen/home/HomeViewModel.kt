@@ -14,6 +14,7 @@ import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -81,6 +82,7 @@ class HomeViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
     private val premiumFeatures: PremiumFeatures,
+    private val analyticsManager: AnalyticsManager,
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
@@ -182,6 +184,17 @@ class HomeViewModel @Inject constructor(
                         viewMode = initialViewMode,
                     )
                 }
+                val currentState = _uiState.value
+                if (currentState is HomeUiState.Success) {
+                    analyticsManager.capture(
+                        "sync_completed",
+                        mapOf(
+                            "app_count" to currentState.apps.size,
+                            "open_count" to currentState.apps.count { it.status == BetaStatus.OPEN },
+                        ),
+                    )
+                    analyticsManager.addBreadcrumb("Sync completed: ${currentState.apps.size} apps", "sync")
+                }
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Error(
                     message = e.message ?: "Failed to check betas",
@@ -243,6 +256,7 @@ class HomeViewModel @Inject constructor(
     fun hideApp(packageName: String) {
         viewModelScope.launch {
             betaDao.setHidden(packageName, true)
+            analyticsManager.capture("app_hidden", mapOf("package" to packageName))
         }
     }
 
@@ -252,6 +266,7 @@ class HomeViewModel @Inject constructor(
             when (val result = enrollmentService.enroll(packageName)) {
                 is EnrollmentResult.Success -> {
                     _enrollmentEvents.emit(EnrollmentEvent.Success("Enrolled in beta"))
+                    analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
                     // Refresh status after a short delay
                     delay(2000)
                     refresh()
@@ -276,6 +291,7 @@ class HomeViewModel @Inject constructor(
             when (val result = enrollmentService.leave(packageName)) {
                 is EnrollmentResult.Success -> {
                     _enrollmentEvents.emit(EnrollmentEvent.Success("Left beta program"))
+                    analyticsManager.capture("beta_left", mapOf("package" to packageName))
                     delay(2000)
                     refresh()
                 }

@@ -41,8 +41,8 @@ The interface pattern:
 
 **`app/` module** (thin shell):
 
-- `BetaMuncherApp.kt` — Hilt application class
-- `MainActivity.kt` — Single-activity entry point
+- `BetaMuncherApp.kt` — Hilt application class, initializes Sentry + PostHog SDKs
+- `MainActivity.kt` — Single-activity entry point, injects AnalyticsManager for screen tracking
 - `build.gradle.kts` — Product flavors (`free`/`pro`), depends on `:core` and optionally `:premium`
 
 **`core/` module** (all shared code):
@@ -52,7 +52,7 @@ The interface pattern:
 - `di/PremiumModule.kt` — Hilt module providing NoOp by default
 - `data/local/` — Room database (version 3)
   - `AppDatabase.kt` — Room database definition with MIGRATION_1_2 and MIGRATION_2_3
-  - `PreferencesManager.kt` — DataStore preferences (notifications, check interval, crowdsource, sort, view mode, in-app enrollment)
+  - `PreferencesManager.kt` — DataStore preferences (notifications, check interval, crowdsource, sort, view mode, in-app enrollment, crash reporting, analytics)
   - `dao/BetaDao.kt` — DAO for beta status (includes hidden apps filtering, slot-opening queries)
   - `dao/WishlistDao.kt` — DAO for wishlist management
   - `dao/BetaVersionDao.kt` — DAO for version history tracking
@@ -80,13 +80,14 @@ The interface pattern:
 - `ui/screen/` — Compose screens with ViewModels
   - `home/` — HomeScreen (search, filter chips, sort, grid/list toggle, in-app enrollment with confirmation dialogs), HomeViewModel
   - `login/` — LoginScreen
-  - `settings/` — SettingsScreen (notifications, interval, crowdsource, hidden apps, in-app enrollment toggle), SettingsViewModel, HiddenAppsScreen, HiddenAppsViewModel
+  - `settings/` — SettingsScreen (notifications, interval, crowdsource, hidden apps, in-app enrollment, crash reporting, analytics toggles), SettingsViewModel, HiddenAppsScreen, HiddenAppsViewModel
   - `wishlist/` — WishlistScreen (add/remove packages, auto-monitoring), WishlistViewModel
   - `changelog/` — ChangelogScreen (version history with relative timestamps), ChangelogViewModel
 - `ui/theme/` — Material 3 Expressive theme (Color, Theme, Type)
 - `di/AppModule.kt` — Hilt DI module (provides DAOs, OkHttpClient, CookieStore, DeviceIdStore)
 - `di/PremiumModule.kt` — Hilt DI module providing NoOpPremiumFeatures (replaced in pro builds)
 - `util/NotificationHelper.kt` — Notifications for new betas, slot openings, and wishlist alerts (wishlist gated on premium)
+- `util/AnalyticsManager.kt` — Singleton wrapper for Sentry (crash reporting) and PostHog (analytics). Hilt-injectable, used by both core and premium modules. Handles opt-out via `PostHog.optIn()`/`optOut()` and Sentry `beforeSend` preference check.
 - `worker/` — WorkManager background sync (BetaSyncWorker syncs installed apps + conditionally wishlist, SyncScheduler)
 
 Build configs:
@@ -110,6 +111,32 @@ Room database at version 3 with two migrations:
 
 - **MIGRATION_1_2**: Adds `previousStatus`, `slotOpenedNotifiedAt`, `isHidden` columns to `beta_status`; creates `wishlist` table
 - **MIGRATION_2_3**: Adds `currentVersion`, `versionCode` columns to `beta_status`; creates `beta_versions` table with FK and index
+
+### Analytics & Crash Reporting
+
+- **Sentry** (crash reporting, free cloud tier): Auto-captures unhandled exceptions + ANRs. Initialized in `BetaMuncherApp.onCreate()` with `beforeSend` callback that checks `CRASH_REPORTING_ENABLED` preference. Sentry Gradle plugin (v6.0.0) handles ProGuard mapping uploads for release builds. SDK: `io.sentry:sentry-android:8.31.0`.
+- **PostHog** (product analytics, free cloud tier): Tracks screen views and key user actions. Initialized in `BetaMuncherApp.onCreate()`, respects `ANALYTICS_ENABLED` preference via `PostHog.optIn()`/`optOut()`. SDK: `com.posthog:posthog-android:3.28.1`.
+- **AnalyticsManager** (`core/util/AnalyticsManager.kt`): `@Singleton` Hilt wrapper used by both core and premium modules. Methods: `capture(event, properties)`, `screen(name)`, `addBreadcrumb(message, category)`, `setAnalyticsEnabled(enabled)`.
+- **Configuration**: `SENTRY_DSN` and `POSTHOG_API_KEY` are stored as BuildConfig fields sourced from `local.properties` (gitignored). Both SDKs gracefully skip initialization when keys are blank (safe for open-source contributors).
+- **Sentry auto-init disabled**: `<meta-data android:name="io.sentry.auto-init" android:value="false" />` in `AndroidManifest.xml` ensures manual init with preference-aware `beforeSend`.
+
+Tracked events:
+
+| Event | Location | Properties |
+|---|---|---|
+| `sync_completed` | HomeViewModel | `app_count`, `open_count` |
+| `background_sync_completed` | BetaSyncWorker | `new_open_count`, `slot_opened_count` |
+| `beta_enrolled` | HomeViewModel | `package` |
+| `beta_left` | HomeViewModel | `package` |
+| `app_hidden` | HomeViewModel | `package` |
+| `wishlist_added` | WishlistViewModel | `package` |
+| `wishlist_removed` | WishlistViewModel | `package` |
+| Screen views | NavGraph | screen name |
+| `subscription_state_changed` | BillingManager (premium) | `state` |
+| `purchase_flow_launched` | PremiumFeaturesImpl (premium) | — |
+| `auto_enroll_completed` | AutoEnrollWorker (premium) | — |
+| `batch_enroll_completed` | BatchEnrollService (premium) | `count` |
+| `wishlist_check_completed` | WishlistManager (premium) | — |
 
 ## Preferences
 

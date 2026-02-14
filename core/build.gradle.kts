@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
     id("com.google.dagger.hilt.android")
@@ -20,6 +19,8 @@ android {
         consumerProguardFiles("consumer-rules.pro")
 
         buildConfigField("String", "SYNC_HMAC_SECRET", "\"${findProperty("SYNC_HMAC_SECRET") ?: ""}\"")
+        buildConfigField("String", "SENTRY_DSN", "\"${findProperty("SENTRY_DSN") ?: ""}\"")
+        buildConfigField("String", "POSTHOG_API_KEY", "\"${findProperty("POSTHOG_API_KEY") ?: ""}\"")
     }
 
     compileOptions {
@@ -96,4 +97,10 @@ dependencies {
 
     // WebView
     implementation("androidx.webkit:webkit:1.10.0")
+
+    // Sentry (crash reporting)
+    implementation("io.sentry:sentry-android:8.31.0")
+
+    // PostHog (analytics)
+    implementation("com.posthog:posthog-android:3.28.1")
 }

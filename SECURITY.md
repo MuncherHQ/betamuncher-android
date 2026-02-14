@@ -29,6 +29,8 @@ This security policy covers:
 - The BetaMuncher Android app (this repository)
 - The BetaMuncher website and API (betamuncher.com)
 - Data handling and privacy practices
+- Crash reporting data sent to Sentry (opt-out available)
+- Product analytics data sent to PostHog (opt-out available)
 
 ## What We Consider In-Scope
 

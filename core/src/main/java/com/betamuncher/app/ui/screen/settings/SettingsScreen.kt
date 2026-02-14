@@ -19,6 +19,8 @@ import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
@@ -210,6 +212,65 @@ fun SettingsScreen(
                     Switch(
                         checked = state.inAppEnrollmentEnabled,
                         onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
+                    )
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+
+            // Privacy
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Privacy",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+
+            ListItem(
+                headlineContent = {
+                    Text("Crash reporting")
+                },
+                supportingContent = {
+                    Text("Help improve stability by sending anonymous crash reports")
+                },
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.BugReport,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = state.crashReportingEnabled,
+                        onCheckedChange = { viewModel.setCrashReportingEnabled(it) },
+                    )
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+
+            ListItem(
+                headlineContent = {
+                    Text("Usage analytics")
+                },
+                supportingContent = {
+                    Text("Help improve the app by sharing anonymous usage data")
+                },
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.Analytics,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = state.analyticsEnabled,
+                        onCheckedChange = { viewModel.setAnalyticsEnabled(it) },
                     )
                 },
                 colors = ListItemDefaults.colors(

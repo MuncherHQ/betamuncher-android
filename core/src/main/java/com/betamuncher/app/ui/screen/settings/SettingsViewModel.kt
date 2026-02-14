@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -20,12 +21,15 @@ data class SettingsState(
     val checkIntervalHours: Long = 12,
     val crowdsourceEnabled: Boolean = true,
     val inAppEnrollmentEnabled: Boolean = false,
+    val crashReportingEnabled: Boolean = true,
+    val analyticsEnabled: Boolean = true,
 )
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val syncScheduler: SyncScheduler,
+    private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
     val state = context.settingsDataStore.data
@@ -35,6 +39,8 @@ class SettingsViewModel @Inject constructor(
                 checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
                 crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
+                crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,
+                analyticsEnabled = prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
@@ -69,6 +75,23 @@ class SettingsViewModel @Inject constructor(
             context.settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.IN_APP_ENROLLMENT] = enabled
             }
+        }
+    }
+
+    fun setCrashReportingEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = enabled
+            }
+        }
+    }
+
+    fun setAnalyticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.ANALYTICS_ENABLED] = enabled
+            }
+            analyticsManager.setAnalyticsEnabled(enabled)
         }
     }
 }

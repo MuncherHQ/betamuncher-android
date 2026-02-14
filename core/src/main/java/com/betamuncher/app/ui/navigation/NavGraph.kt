@@ -1,12 +1,14 @@
 package com.betamuncher.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.betamuncher.app.data.remote.CookieStore
+import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.ui.screen.changelog.ChangelogScreen
 import com.betamuncher.app.ui.screen.home.HomeScreen
 import com.betamuncher.app.ui.screen.login.LoginScreen
@@ -18,6 +20,7 @@ import com.betamuncher.app.ui.screen.wishlist.WishlistScreen
 fun BetaMuncherNavGraph(
     navController: NavHostController,
     cookieStore: CookieStore,
+    analyticsManager: AnalyticsManager,
 ) {
     val startDestination = if (cookieStore.hasCookies()) {
         Screen.Home.route
@@ -27,6 +30,7 @@ fun BetaMuncherNavGraph(
 
     NavHost(navController = navController, startDestination = startDestination) {
         composable(Screen.Login.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Login") }
             LoginScreen(
                 onLoginSuccess = {
                     navController.navigate(Screen.Home.route) {
@@ -36,6 +40,7 @@ fun BetaMuncherNavGraph(
             )
         }
         composable(Screen.Home.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Home") }
             HomeScreen(
                 onNavigateToSettings = {
                     navController.navigate(Screen.Settings.route)
@@ -54,6 +59,7 @@ fun BetaMuncherNavGraph(
             )
         }
         composable(Screen.Settings.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Settings") }
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onLogout = {
@@ -68,11 +74,13 @@ fun BetaMuncherNavGraph(
             )
         }
         composable(Screen.Wishlist.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Wishlist") }
             WishlistScreen(
                 onBack = { navController.popBackStack() },
             )
         }
         composable(Screen.HiddenApps.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("HiddenApps") }
             HiddenAppsScreen(
                 onBack = { navController.popBackStack() },
             )
@@ -84,6 +92,7 @@ fun BetaMuncherNavGraph(
                 navArgument("appName") { type = NavType.StringType },
             ),
         ) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Changelog") }
             ChangelogScreen(
                 onBack = { navController.popBackStack() },
             )
