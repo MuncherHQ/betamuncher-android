@@ -1,0 +1,74 @@
+package com.betamuncher.app.ui.screen.settings
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.PreferencesKeys
+import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.worker.SyncScheduler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SettingsState(
+    val notificationsEnabled: Boolean = true,
+    val checkIntervalHours: Long = 12,
+    val crowdsourceEnabled: Boolean = true,
+    val inAppEnrollmentEnabled: Boolean = false,
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val syncScheduler: SyncScheduler,
+) : ViewModel() {
+
+    val state = context.settingsDataStore.data
+        .map { prefs ->
+            SettingsState(
+                notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
+                checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
+                crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true,
+                inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] = enabled
+            }
+        }
+    }
+
+    fun setCrowdsourceEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = enabled
+            }
+        }
+    }
+
+    fun setCheckInterval(hours: Long) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] = hours
+            }
+            syncScheduler.schedulePeriodicSync(hours)
+        }
+    }
+
+    fun setInAppEnrollmentEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.IN_APP_ENROLLMENT] = enabled
+            }
+        }
+    }
+}

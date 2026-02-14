@@ -1,0 +1,18 @@
+package com.betamuncher.app.data.local
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+
+val Context.settingsDataStore by preferencesDataStore(name = "settings")
+
+object PreferencesKeys {
+    val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    val CHECK_INTERVAL_HOURS = longPreferencesKey("check_interval_hours")
+    val CROWDSOURCE_ENABLED = booleanPreferencesKey("crowdsource_enabled")
+    val SORT_OPTION = stringPreferencesKey("sort_option")
+    val VIEW_MODE = stringPreferencesKey("view_mode")
+    val IN_APP_ENROLLMENT = booleanPreferencesKey("in_app_enrollment")
+}

@@ -1,0 +1,597 @@
+package com.betamuncher.app.ui.screen.home
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sort
+import androidx.compose.material.icons.outlined.ViewList
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.app.data.local.PreferencesKeys
+import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.SortOption
+import com.betamuncher.app.ui.component.AppBetaCard
+import com.betamuncher.app.ui.component.AppBetaGridItem
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun HomeScreen(
+    onNavigateToSettings: () -> Unit,
+    onNavigateToWishlist: () -> Unit,
+    onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
+    onNeedReauth: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var showUpgradeDialog by remember { mutableStateOf(false) }
+
+    // Read in-app enrollment preference
+    val prefs by context.settingsDataStore.data.collectAsState(initial = null)
+    val inAppEnrollmentEnabled = prefs?.get(PreferencesKeys.IN_APP_ENROLLMENT) ?: false
+
+    // Enrollment loading states
+    val enrollingPackages by viewModel.enrollingPackages.collectAsStateWithLifecycle()
+
+    // Handle enrollment events via Snackbar
+    LaunchedEffect(Unit) {
+        viewModel.enrollmentEvents.collect { event ->
+            when (event) {
+                is EnrollmentEvent.Success -> snackbarHostState.showSnackbar(event.message)
+                is EnrollmentEvent.Error -> snackbarHostState.showSnackbar(event.message)
+            }
+        }
+    }
+
+    // Premium upgrade dialog
+    if (showUpgradeDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpgradeDialog = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("BetaMuncher Pro") },
+            text = { Text("Wishlist monitoring, auto-enrollment, and more are available with BetaMuncher Pro.") },
+            confirmButton = {
+                TextButton(onClick = { showUpgradeDialog = false }) {
+                    Text("OK")
+                }
+            },
+        )
+    }
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            HomeTopBar(
+                scrollBehavior = scrollBehavior,
+                onRefresh = { viewModel.refresh() },
+                onSettings = onNavigateToSettings,
+                onWishlist = {
+                    if (isPremium) onNavigateToWishlist()
+                    else showUpgradeDialog = true
+                },
+                isPremium = isPremium,
+                sortOption = (uiState as? HomeUiState.Success)?.sortOption,
+                onSortChanged = { viewModel.setSortOption(it) },
+                viewMode = (uiState as? HomeUiState.Success)?.viewMode,
+                onViewModeChanged = { viewModel.toggleViewMode() },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        when (val state = uiState) {
+            is HomeUiState.Loading -> LoadingContent(
+                progress = state.progress,
+                checked = state.checked,
+                total = state.total,
+                modifier = Modifier.padding(padding),
+            )
+            is HomeUiState.Success -> {
+                if (state.apps.isEmpty()) {
+                    EmptyContent(modifier = Modifier.padding(padding))
+                } else {
+                    SuccessContent(
+                        state = state,
+                        viewModel = viewModel,
+                        onNavigateToChangelog = onNavigateToChangelog,
+                        inAppEnrollmentEnabled = inAppEnrollmentEnabled,
+                        enrollingPackages = enrollingPackages,
+                        modifier = Modifier.padding(padding),
+                    )
+                }
+            }
+            is HomeUiState.NeedAuth -> {
+                LaunchedEffect(Unit) { onNeedReauth() }
+            }
+            is HomeUiState.Error -> ErrorContent(
+                message = state.message,
+                onRetry = { viewModel.refresh() },
+                modifier = Modifier.padding(padding),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SuccessContent(
+    state: HomeUiState.Success,
+    viewModel: HomeViewModel,
+    onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
+    inAppEnrollmentEnabled: Boolean,
+    enrollingPackages: Set<String>,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val filteredApps = state.filteredApps
+    val openBetas = filteredApps.filter { it.status == BetaStatus.OPEN }
+
+    // Confirmation dialog state
+    var confirmAction by remember { mutableStateOf<ConfirmAction?>(null) }
+
+    confirmAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirmAction = null },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text(action.title) },
+            text = { Text(action.message) },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = {
+                        action.onConfirm()
+                        confirmAction = null
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(action.confirmLabel)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmAction = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Search bar
+        var searchQuery by rememberSaveable { mutableStateOf(state.searchQuery) }
+        TextField(
+            value = searchQuery,
+            onValueChange = {
+                searchQuery = it
+                viewModel.updateSearchQuery(it)
+            },
+            placeholder = { Text("Search apps\u2026") },
+            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = {
+                        searchQuery = ""
+                        viewModel.updateSearchQuery("")
+                    }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+
+        // Filter chips
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(BetaStatus.entries.toList()) { status ->
+                val selected = status in state.selectedStatuses
+                FilterChip(
+                    selected = selected,
+                    onClick = { viewModel.toggleStatusFilter(status) },
+                    label = { Text(status.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    shape = RoundedCornerShape(50),
+                )
+            }
+        }
+
+        // Result count
+        Text(
+            text = "${filteredApps.size} of ${state.apps.size} apps",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+
+        when (state.viewMode) {
+            ViewMode.LIST -> {
+                // App list
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (openBetas.isNotEmpty()) {
+                        item(key = "enroll_all") {
+                            Button(
+                                onClick = {
+                                    for (app in openBetas) {
+                                        if (inAppEnrollmentEnabled) {
+                                            viewModel.enrollInApp(app.packageName)
+                                        } else {
+                                            openBetaEnrollment(context, app.packageName)
+                                        }
+                                    }
+                                },
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Enroll all (${openBetas.size})")
+                            }
+                        }
+                    }
+                    items(filteredApps, key = { it.packageName }) { app ->
+                        AppBetaCard(
+                            app = app,
+                            onEnroll = if (app.status == BetaStatus.OPEN) {
+                                if (inAppEnrollmentEnabled) {
+                                    {
+                                        confirmAction = ConfirmAction(
+                                            title = "Enroll in beta",
+                                            message = "Join the beta program for ${app.appName}?",
+                                            confirmLabel = "Enroll",
+                                            onConfirm = { viewModel.enrollInApp(app.packageName) },
+                                        )
+                                    }
+                                } else {
+                                    { openBetaEnrollment(context, app.packageName) }
+                                }
+                            } else {
+                                null
+                            },
+                            onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
+                                {
+                                    confirmAction = ConfirmAction(
+                                        title = "Leave beta",
+                                        message = "Leave the beta program for ${app.appName}? You may not be able to rejoin if the program is full.",
+                                        confirmLabel = "Leave",
+                                        onConfirm = { viewModel.leaveApp(app.packageName) },
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onHide = { viewModel.hideApp(app.packageName) },
+                            onViewChangelog = if (app.currentVersion != null) {
+                                { onNavigateToChangelog(app.packageName, app.appName) }
+                            } else {
+                                null
+                            },
+                            isEnrolling = app.packageName in enrollingPackages,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            ViewMode.GRID -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 160.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(filteredApps, key = { it.packageName }) { app ->
+                        AppBetaGridItem(
+                            app = app,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class ConfirmAction(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val onConfirm: () -> Unit,
+)
+
+private fun openBetaEnrollment(context: Context, packageName: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/apps/testing/$packageName"))
+    context.startActivity(intent)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HomeTopBar(
+    scrollBehavior: TopAppBarScrollBehavior,
+    onRefresh: () -> Unit,
+    onSettings: () -> Unit,
+    onWishlist: () -> Unit,
+    isPremium: Boolean,
+    sortOption: SortOption?,
+    onSortChanged: (SortOption) -> Unit,
+    viewMode: ViewMode?,
+    onViewModeChanged: () -> Unit,
+) {
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    LargeTopAppBar(
+        title = { Text("BetaMuncher") },
+        actions = {
+            // View mode toggle
+            if (viewMode != null) {
+                IconButton(onClick = onViewModeChanged) {
+                    Icon(
+                        if (viewMode == ViewMode.LIST) Icons.Outlined.GridView
+                        else Icons.Outlined.ViewList,
+                        contentDescription = "Toggle view",
+                    )
+                }
+            }
+            // Sort
+            Box {
+                IconButton(onClick = { showSortMenu = true }) {
+                    Icon(Icons.Outlined.Sort, contentDescription = "Sort")
+                }
+                DropdownMenu(
+                    expanded = showSortMenu,
+                    onDismissRequest = { showSortMenu = false },
+                ) {
+                    SortOption.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.displayName) },
+                            onClick = {
+                                onSortChanged(option)
+                                showSortMenu = false
+                            },
+                            leadingIcon = if (sortOption == option) {
+                                { Icon(Icons.Default.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+            }
+            // Wishlist
+            IconButton(onClick = onWishlist) {
+                Icon(Icons.Outlined.Bookmarks, contentDescription = "Wishlist")
+            }
+            // Refresh
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+            }
+            // Settings
+            IconButton(onClick = onSettings) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+            }
+        },
+        scrollBehavior = scrollBehavior,
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LoadingContent(
+    progress: Float,
+    checked: Int,
+    total: Int,
+    modifier: Modifier = Modifier,
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "progress",
+    )
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 48.dp),
+        ) {
+            if (total > 0) {
+                Text(
+                    text = "Checking beta programs\u2026",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "$checked of $total apps",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                LinearWavyProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.fillMaxWidth(),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+            } else {
+                Text(
+                    text = "Preparing\u2026",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                LoadingIndicator(
+                    modifier = Modifier.size(48.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyContent(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Inventory2,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "No beta programs found",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "None of your installed apps have open beta programs right now.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ErrorContent(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 48.dp),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraLargeIncreased,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = "Something went wrong",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            FilledTonalButton(
+                onClick = onRetry,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text("Retry")
+            }
+        }
+    }
+}

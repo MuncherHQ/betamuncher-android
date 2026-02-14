@@ -1,0 +1,33 @@
+package com.betamuncher.app.data.remote
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
+
+class CookieStore(context: Context) {
+
+    private val prefs: SharedPreferences = EncryptedSharedPreferences.create(
+        "cookie_store",
+        MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
+        context,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+    )
+
+    fun saveCookies(cookies: String) {
+        prefs.edit().putString(KEY_COOKIES, cookies).apply()
+    }
+
+    fun getCookies(): String? = prefs.getString(KEY_COOKIES, null)
+
+    fun hasCookies(): Boolean = getCookies() != null
+
+    fun clear() {
+        prefs.edit().clear().apply()
+    }
+
+    companion object {
+        private const val KEY_COOKIES = "play_cookies"
+    }
+}

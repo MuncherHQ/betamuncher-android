@@ -1,0 +1,36 @@
+# Gradle
+.gradle/
+build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+captures/
+
+# APK/AAB outputs
+*.apk
+*.aab
+
+# Secrets
+*.keystore
+*.jks
+google-services.json
+
+# Premium module (private repo, never in public)
+/premium/
+
+# Misc
+.DS_Store
+*.pem
+nul
+
+# AI tools
+.claude/
+.agents/
+.cursor/
+
+# Env files
+.env*
+!.env.example
