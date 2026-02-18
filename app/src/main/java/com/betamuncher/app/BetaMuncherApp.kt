@@ -7,8 +7,8 @@ import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.core.BuildConfig
 import com.posthog.PostHog
-import com.posthog.PostHogConfig
 import com.posthog.android.PostHogAndroid
+import com.posthog.android.PostHogAndroidConfig
 import dagger.hilt.android.HiltAndroidApp
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
@@ -61,8 +61,7 @@ class BetaMuncherApp : Application(), Configuration.Provider {
         val apiKey = BuildConfig.POSTHOG_API_KEY
         if (apiKey.isBlank()) return
 
-        val config = PostHogConfig(apiKey).apply {
-            host = "https://us.i.posthog.com"
+        val config = PostHogAndroidConfig(apiKey, host = "https://us.i.posthog.com").apply {
             captureApplicationLifecycleEvents = true
             captureDeepLinks = false
             debug = BuildConfig.DEBUG

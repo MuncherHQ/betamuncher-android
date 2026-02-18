@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.betamuncher.app.MainActivity
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -82,9 +81,10 @@ class NotificationHelper @Inject constructor(
         body: String,
         highPriority: Boolean = false,
     ) {
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        } ?: Intent()
+
         val pendingIntent = PendingIntent.getActivity(
             context,
             0,

@@ -79,6 +79,10 @@ dependencies {
     // Hilt (needed in app module for @HiltAndroidApp)
     implementation("com.google.dagger:hilt-android:2.59.1")
     ksp("com.google.dagger:hilt-compiler:2.59.1")
+    
+    // Hilt Worker (needed for HiltWorkerFactory injection)
+    implementation("androidx.hilt:hilt-work:1.3.0")
+    ksp("androidx.hilt:hilt-compiler:1.3.0")
 
     // Compose BOM (needed for test dependencies)
     val composeBom = platform("androidx.compose:compose-bom:2025.12.00")

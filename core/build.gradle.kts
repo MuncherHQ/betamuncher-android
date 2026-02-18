@@ -58,7 +58,7 @@ dependencies {
 
     // AndroidX Core
     implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.activity:activity-compose:1.8.2")
+    api("androidx.activity:activity-compose:1.8.2")
 
     // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
@@ -66,7 +66,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
 
     // Navigation
-    implementation("androidx.navigation:navigation-compose:2.7.7")
+    api("androidx.navigation:navigation-compose:2.7.7")
 
     // Hilt
     implementation("com.google.dagger:hilt-android:2.59.1")
@@ -81,7 +81,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.4")
 
     // WorkManager
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    api("androidx.work:work-runtime-ktx:2.9.0")
 
     // OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
@@ -90,7 +90,7 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.6.0")
 
     // DataStore (settings)
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    api("androidx.datastore:datastore-preferences:1.1.1")
 
     // Security (encrypted cookie storage)
     implementation("androidx.security:security-crypto:1.0.0")
@@ -99,8 +99,8 @@ dependencies {
     implementation("androidx.webkit:webkit:1.10.0")
 
     // Sentry (crash reporting)
-    implementation("io.sentry:sentry-android:8.31.0")
+    api("io.sentry:sentry-android:8.31.0")
 
     // PostHog (analytics)
-    implementation("com.posthog:posthog-android:3.28.1")
+    api("com.posthog:posthog-android:3.28.1")
 }
