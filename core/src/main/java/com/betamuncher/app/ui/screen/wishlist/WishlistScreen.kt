@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +52,7 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AddToWishlistDialog
 import com.betamuncher.app.ui.component.BetaStatusChip
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -59,6 +61,7 @@ fun WishlistScreen(
     viewModel: WishlistViewModel = hiltViewModel(),
 ) {
     val items by viewModel.wishlistItems.collectAsStateWithLifecycle()
+    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -66,12 +69,12 @@ fun WishlistScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Wishlist") },
+                title = { Text(stringResource(R.string.wishlist_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                         )
                     }
                 },
@@ -79,12 +82,14 @@ fun WishlistScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAddDialog = true }) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add app")
+            if (isPremium) {
+                FloatingActionButton(onClick = { showAddDialog = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.wishlist_add_app))
+                }
             }
         },
     ) { padding ->
-        if (items.isEmpty()) {
+        if (!isPremium) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -103,13 +108,45 @@ fun WishlistScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "No wishlist items",
+                        text = stringResource(R.string.wishlist_pro_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Add apps you want to monitor for beta availability, even if they\u2019re not installed.",
+                        text = stringResource(R.string.wishlist_pro_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        } else if (items.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Bookmarks,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(R.string.wishlist_empty_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.wishlist_empty_message),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -135,7 +172,7 @@ fun WishlistScreen(
         }
     }
 
-    if (showAddDialog) {
+    if (showAddDialog && isPremium) {
         AddToWishlistDialog(
             onDismiss = { showAddDialog = false },
             onAdd = { packageName ->
@@ -195,7 +232,7 @@ private fun WishlistCard(
                 shapes = ButtonDefaults.shapes(),
             ) {
                 Text(
-                    text = "Remove",
+                    text = stringResource(R.string.action_remove),
                     style = MaterialTheme.typography.labelMedium,
                 )
             }

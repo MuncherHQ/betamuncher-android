@@ -1,9 +1,16 @@
 package com.betamuncher.app.ui.screen.settings
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,14 +48,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -60,17 +70,25 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val context = LocalContext.current
+
+    // Request notification permission when the user enables notifications
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.setNotificationsEnabled(granted)
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                         )
                     }
                 },
@@ -81,15 +99,16 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
         ) {
             // Notifications toggle
             ListItem(
                 headlineContent = {
-                    Text("Notifications")
+                    Text(stringResource(R.string.settings_notifications_title))
                 },
                 supportingContent = {
-                    Text("Get notified when new betas open")
+                    Text(stringResource(R.string.settings_notifications_summary))
                 },
                 leadingContent = {
                     Icon(
@@ -101,7 +120,15 @@ fun SettingsScreen(
                 trailingContent = {
                     Switch(
                         checked = state.notificationsEnabled,
-                        onCheckedChange = { viewModel.setNotificationsEnabled(it) },
+                        onCheckedChange = { enabled ->
+                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setNotificationsEnabled(enabled)
+                            }
+                        },
                     )
                 },
                 colors = ListItemDefaults.colors(
@@ -112,11 +139,11 @@ fun SettingsScreen(
             // Check interval
             ListItem(
                 headlineContent = {
-                    Text("Check interval")
+                    Text(stringResource(R.string.settings_check_interval_title))
                 },
                 supportingContent = {
                     Column {
-                        Text("How often to check for new beta programs")
+                        Text(stringResource(R.string.settings_check_interval_summary))
                         Spacer(modifier = Modifier.height(12.dp))
                         Row {
                             listOf(1L, 3L, 6L, 12L, 24L).forEach { hours ->
@@ -124,7 +151,7 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { viewModel.setCheckInterval(hours) },
-                                    label = { Text("${hours}h") },
+                                    label = { Text(stringResource(R.string.settings_check_interval_hours, hours)) },
                                     shape = RoundedCornerShape(50),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -153,10 +180,10 @@ fun SettingsScreen(
             // Crowdsource toggle
             ListItem(
                 headlineContent = {
-                    Text("Crowdsource data")
+                    Text(stringResource(R.string.settings_crowdsource_title))
                 },
                 supportingContent = {
-                    Text("Help others discover betas \u2014 only app names and status are shared, never personal data")
+                    Text(stringResource(R.string.settings_crowdsource_summary))
                 },
                 leadingContent = {
                     Icon(
@@ -178,8 +205,8 @@ fun SettingsScreen(
 
             // Hidden apps
             ListItem(
-                headlineContent = { Text("Manage hidden apps") },
-                supportingContent = { Text("View and restore hidden apps") },
+                headlineContent = { Text(stringResource(R.string.settings_hidden_apps_title)) },
+                supportingContent = { Text(stringResource(R.string.settings_hidden_apps_summary)) },
                 leadingContent = {
                     Icon(
                         Icons.Outlined.VisibilityOff,
@@ -196,10 +223,10 @@ fun SettingsScreen(
             // In-app enrollment (experimental)
             ListItem(
                 headlineContent = {
-                    Text("In-app enrollment")
+                    Text(stringResource(R.string.settings_in_app_enrollment_title))
                 },
                 supportingContent = {
-                    Text("Enroll/leave betas without opening the browser (Experimental)")
+                    Text(stringResource(R.string.settings_in_app_enrollment_summary))
                 },
                 leadingContent = {
                     Icon(
@@ -222,7 +249,7 @@ fun SettingsScreen(
             // Privacy
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Privacy",
+                text = stringResource(R.string.settings_privacy_section),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -230,10 +257,10 @@ fun SettingsScreen(
 
             ListItem(
                 headlineContent = {
-                    Text("Crash reporting")
+                    Text(stringResource(R.string.settings_crash_reporting_title))
                 },
                 supportingContent = {
-                    Text("Help improve stability by sending anonymous crash reports")
+                    Text(stringResource(R.string.settings_crash_reporting_summary))
                 },
                 leadingContent = {
                     Icon(
@@ -255,10 +282,10 @@ fun SettingsScreen(
 
             ListItem(
                 headlineContent = {
-                    Text("Usage analytics")
+                    Text(stringResource(R.string.settings_analytics_title))
                 },
                 supportingContent = {
-                    Text("Help improve the app by sharing anonymous usage data")
+                    Text(stringResource(R.string.settings_analytics_summary))
                 },
                 leadingContent = {
                     Icon(
@@ -282,7 +309,7 @@ fun SettingsScreen(
             val context = LocalContext.current
 
             ListItem(
-                headlineContent = { Text("Privacy Policy") },
+                headlineContent = { Text(stringResource(R.string.settings_privacy_policy)) },
                 leadingContent = {
                     Icon(
                         Icons.Outlined.Policy,
@@ -301,7 +328,7 @@ fun SettingsScreen(
             )
 
             ListItem(
-                headlineContent = { Text("Terms of Use") },
+                headlineContent = { Text(stringResource(R.string.settings_terms_of_use)) },
                 leadingContent = {
                     Icon(
                         Icons.Outlined.Description,
@@ -319,7 +346,7 @@ fun SettingsScreen(
                 ),
             )
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Sign out
             OutlinedButton(
@@ -335,7 +362,7 @@ fun SettingsScreen(
                     contentDescription = null,
                     modifier = Modifier.padding(end = 8.dp),
                 )
-                Text("Sign out")
+                Text(stringResource(R.string.settings_sign_out))
             }
         }
     }

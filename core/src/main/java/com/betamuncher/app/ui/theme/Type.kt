@@ -41,6 +41,13 @@ val Typography = Typography(
         lineHeight = 52.sp,
         letterSpacing = 0.sp,
     ),
+    displaySmall = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = 0.sp,
+    ),
     headlineLarge = TextStyle(
         fontFamily = GoogleSansFamily,
         fontWeight = FontWeight.Bold,
@@ -55,17 +62,45 @@ val Typography = Typography(
         lineHeight = 38.sp,
         letterSpacing = (-0.25).sp,
     ),
+    headlineSmall = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        letterSpacing = 0.sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = 0.sp,
+    ),
     titleMedium = TextStyle(
         fontFamily = GoogleSansFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
     ),
+    titleSmall = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
+    ),
     bodyLarge = TextStyle(
         fontFamily = GoogleSansFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.25.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = GoogleSansFamily,
@@ -84,5 +119,12 @@ val Typography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = GoogleSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.5.sp,
     ),
 )

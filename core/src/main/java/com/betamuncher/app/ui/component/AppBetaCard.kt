@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,11 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.betamuncher.app.data.model.AppWithBeta
+import com.betamuncher.app.util.IconLoadDispatcher
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -55,11 +59,10 @@ fun AppBetaCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val appIcon = remember(app.packageName) {
-        try {
-            context.packageManager.getApplicationIcon(app.packageName)
-        } catch (_: Exception) {
-            null
+    val appIcon by produceState<android.graphics.drawable.Drawable?>(initialValue = null, app.packageName) {
+        value = kotlinx.coroutines.withContext(IconLoadDispatcher) {
+            try { context.packageManager.getApplicationIcon(app.packageName) }
+            catch (_: Exception) { null }
         }
     }
     var showMenu by remember { mutableStateOf(false) }
@@ -116,7 +119,7 @@ fun AppBetaCard(
                 )
                 if (app.currentVersion != null) {
                     Text(
-                        text = "v${app.currentVersion}",
+                        text = stringResource(R.string.card_version_prefix, app.currentVersion!!),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.tertiary,
                         maxLines = 1,
@@ -131,7 +134,7 @@ fun AppBetaCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.History,
-                        contentDescription = "Version history",
+                        contentDescription = stringResource(R.string.card_version_history),
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -155,7 +158,7 @@ fun AppBetaCard(
                                 shapes = ButtonDefaults.shapes(),
                             ) {
                                 Text(
-                                    text = "Enroll",
+                                    text = stringResource(R.string.action_enroll),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -175,7 +178,7 @@ fun AppBetaCard(
                             shapes = ButtonDefaults.shapes(),
                         ) {
                             Text(
-                                text = "Leave",
+                                text = stringResource(R.string.action_leave),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -192,7 +195,7 @@ fun AppBetaCard(
                             },
                         ) {
                             Text(
-                                text = "View",
+                                text = stringResource(R.string.action_view),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
@@ -213,7 +216,7 @@ fun AppBetaCard(
             onDismissRequest = { showMenu = false },
         ) {
             DropdownMenuItem(
-                text = { Text("Hide app") },
+                text = { Text(stringResource(R.string.action_hide_app)) },
                 onClick = {
                     onHide?.invoke()
                     showMenu = false

@@ -32,12 +32,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
+import com.betamuncher.app.util.IconLoadDispatcher
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -59,12 +63,12 @@ fun HiddenAppsScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Hidden Apps") },
+                title = { Text(stringResource(R.string.hidden_apps_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.action_back),
                         )
                     }
                 },
@@ -91,13 +95,13 @@ fun HiddenAppsScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "No hidden apps",
+                        text = stringResource(R.string.hidden_apps_empty_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Long-press any app in the main list to hide it.",
+                        text = stringResource(R.string.hidden_apps_empty_message),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -132,11 +136,10 @@ private fun HiddenAppCard(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val appIcon = remember(app.packageName) {
-        try {
-            context.packageManager.getApplicationIcon(app.packageName)
-        } catch (_: Exception) {
-            null
+    val appIcon by produceState<android.graphics.drawable.Drawable?>(initialValue = null, app.packageName) {
+        value = kotlinx.coroutines.withContext(IconLoadDispatcher) {
+            try { context.packageManager.getApplicationIcon(app.packageName) }
+            catch (_: Exception) { null }
         }
     }
 
@@ -183,7 +186,7 @@ private fun HiddenAppCard(
                 shapes = ButtonDefaults.shapes(),
             ) {
                 Text(
-                    text = "Unhide",
+                    text = stringResource(R.string.action_unhide),
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
