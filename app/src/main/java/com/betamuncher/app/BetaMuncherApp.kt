@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.util.NotificationHelper
 import com.betamuncher.core.BuildConfig
 import com.posthog.PostHog
 import com.posthog.android.PostHogAndroid
@@ -12,9 +13,12 @@ import com.posthog.android.PostHogAndroidConfig
 import dagger.hilt.android.HiltAndroidApp
 import io.sentry.SentryOptions
 import io.sentry.android.core.SentryAndroid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -23,6 +27,19 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var notificationHelper: NotificationHelper
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // Default to DISABLED until preferences confirm opt-in.
+    // This prevents any telemetry from leaking during the startup window.
+    @Volatile
+    private var crashReportingEnabled = false
+
+    @Volatile
+    private var analyticsEnabled = false
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -30,8 +47,41 @@ class BetaMuncherApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        notificationHelper.createChannel()
         initSentry()
         initPostHog()
+        loadPreferencesAndObserve()
+    }
+
+    private fun loadPreferencesAndObserve() {
+        appScope.launch {
+            // First emission: apply stored preferences before any events can leak
+            val initialPrefs = settingsDataStore.data.first()
+            val crashEnabled = initialPrefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true
+            val analytEnabled = initialPrefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true
+
+            crashReportingEnabled = crashEnabled
+            analyticsEnabled = analytEnabled
+            try {
+                if (analytEnabled) PostHog.optIn() else PostHog.optOut()
+            } catch (_: Exception) { /* PostHog DSN blank */ }
+
+            // Then observe ongoing changes
+            settingsDataStore.data
+                .map { prefs ->
+                    Pair(
+                        prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,
+                        prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true,
+                    )
+                }
+                .collect { (crashEn, analytEn) ->
+                    crashReportingEnabled = crashEn
+                    analyticsEnabled = analytEn
+                    try {
+                        if (analytEn) PostHog.optIn() else PostHog.optOut()
+                    } catch (_: Exception) { /* PostHog DSN blank */ }
+                }
+        }
     }
 
     private fun initSentry() {
@@ -44,12 +94,7 @@ class BetaMuncherApp : Application(), Configuration.Provider {
             options.environment = if (BuildConfig.DEBUG) "debug" else "production"
 
             options.beforeSend = SentryOptions.BeforeSendCallback { event, _ ->
-                val enabled = runBlocking {
-                    settingsDataStore.data
-                        .map { prefs -> prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true }
-                        .first()
-                }
-                if (enabled) event else null
+                if (crashReportingEnabled) event else null
             }
 
             options.tracesSampleRate = 0.0
@@ -65,17 +110,10 @@ class BetaMuncherApp : Application(), Configuration.Provider {
             captureApplicationLifecycleEvents = true
             captureDeepLinks = false
             debug = BuildConfig.DEBUG
+            // Start opted out — loadPreferencesAndObserve() will opt in if allowed
+            optOut = true
         }
 
         PostHogAndroid.setup(this, config)
-
-        val analyticsEnabled = runBlocking {
-            settingsDataStore.data
-                .map { prefs -> prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true }
-                .first()
-        }
-        if (!analyticsEnabled) {
-            PostHog.optOut()
-        }
     }
 }

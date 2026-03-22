@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -46,7 +47,11 @@ class SyncScheduler @Inject constructor(
             .setConstraints(constraints)
             .build()
 
-        WorkManager.getInstance(context).enqueue(request)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            IMMEDIATE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
     }
 
     fun cancelPeriodicSync() {
@@ -55,5 +60,6 @@ class SyncScheduler @Inject constructor(
 
     companion object {
         private const val WORK_NAME = "beta_sync"
+        private const val IMMEDIATE_WORK_NAME = "beta_sync_immediate"
     }
 }
