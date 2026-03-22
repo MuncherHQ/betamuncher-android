@@ -15,6 +15,9 @@ interface BetaDao {
     @Query("SELECT * FROM beta_status")
     suspend fun getAll(): List<BetaStatusEntity>
 
+    @Query("SELECT * FROM beta_status WHERE status IN ('OPEN', 'ENROLLED', 'FULL')")
+    suspend fun getWithBetas(): List<BetaStatusEntity>
+
     @Query("SELECT * FROM beta_status WHERE status = 'OPEN' AND isHidden = 0")
     fun getOpenBetasFlow(): Flow<List<BetaStatusEntity>>
 

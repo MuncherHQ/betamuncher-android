@@ -14,7 +14,7 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 @Database(
     entities = [BetaStatusEntity::class, WishlistEntity::class, BetaVersionEntity::class],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun betaDao(): BetaDao

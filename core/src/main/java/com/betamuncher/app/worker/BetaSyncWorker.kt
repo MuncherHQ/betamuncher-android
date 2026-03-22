@@ -48,8 +48,8 @@ class BetaSyncWorker @AssistedInject constructor(
                 .first()
 
             if (crowdsourceEnabled) {
-                val allReports = betaDao.getAll()
-                backendSyncService.sync(allReports)
+                val betaReports = betaDao.getAll()
+                backendSyncService.sync(betaReports)
             }
 
             // Check if notifications are enabled in user settings

@@ -1,5 +1,7 @@
 package com.betamuncher.app.data.repository
 
+import androidx.room.withTransaction
+import com.betamuncher.app.data.local.AppDatabase
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.BetaVersionDao
 import com.betamuncher.app.data.local.dao.WishlistDao
@@ -20,6 +22,7 @@ class BetaRepository @Inject constructor(
     private val betaVersionDao: BetaVersionDao,
     private val betaChecker: BetaChecker,
     private val appRepository: AppRepository,
+    private val db: AppDatabase,
 ) {
 
     fun getAllBetaStatusFlow(): Flow<List<BetaStatusEntity>> = betaDao.getAllFlow()
@@ -34,14 +37,20 @@ class BetaRepository @Inject constructor(
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
     ): SyncResult {
         val installed = appRepository.getInstalledUserApps()
+        val installedPackages = installed.map { it.packageName }
 
-        // Remove uninstalled apps from DB
-        betaDao.removeUninstalled(installed.map { it.packageName })
+        // Guard: skip removeUninstalled if list is empty to avoid deleting everything
+        if (installedPackages.isNotEmpty()) {
+            betaDao.removeUninstalled(installedPackages)
+        }
+
+        // Pre-fetch all existing statuses into a map (eliminates N+1 queries)
+        val existingMap = betaDao.getAll().associateBy { it.packageName }
 
         // Filter to packages that need rechecking (stale or missing cache)
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
-            val existing = betaDao.getByPackage(app.packageName)
+            val existing = existingMap[app.packageName]
             existing == null || (now - existing.checkedAt) > CACHE_MAX_AGE
         }
 
@@ -55,48 +64,61 @@ class BetaRepository @Inject constructor(
             onProgress = onProgress,
         )
 
+        // Execute in a single transaction with fresh data to prevent stale overwrites
         var newOpenCount = 0
         var slotOpenedCount = 0
-        val entities = results.map { (pkg, betaInfo) ->
-            val app = installed.first { it.packageName == pkg }
-            val existing = betaDao.getByPackage(pkg)
 
-            if (betaInfo.status == BetaStatus.OPEN && existing?.status != "OPEN") {
-                newOpenCount++
-                // Detect slot openings: was FULL or NONE, now OPEN
-                if (existing?.status in listOf("FULL", "NONE")) {
-                    slotOpenedCount++
+        db.withTransaction {
+            // Re-fetch inside transaction for fresh notifiedAt/previousStatus/slotOpenedNotifiedAt
+            val freshMap = betaDao.getAll().associateBy { it.packageName }
+            val entities = mutableListOf<BetaStatusEntity>()
+            val versionInserts = mutableListOf<BetaVersionEntity>()
+
+            for ((pkg, betaInfo) in results) {
+                val app = installed.firstOrNull { it.packageName == pkg } ?: continue
+                val existing = freshMap[pkg]
+
+                if (betaInfo.status == BetaStatus.OPEN && existing?.status != "OPEN") {
+                    newOpenCount++
+                    if (existing?.status in listOf("FULL", "NONE")) {
+                        slotOpenedCount++
+                    }
                 }
-            }
 
-            // Track version changes
-            if (betaInfo.versionCode != null && betaInfo.versionCode != existing?.versionCode) {
-                betaVersionDao.insert(
-                    BetaVersionEntity(
+                if (betaInfo.versionCode != null && betaInfo.versionCode != existing?.versionCode) {
+                    versionInserts.add(
+                        BetaVersionEntity(
+                            packageName = pkg,
+                            version = betaInfo.version ?: "unknown",
+                            versionCode = betaInfo.versionCode,
+                            detectedAt = now,
+                            changelog = betaInfo.changelog,
+                        ),
+                    )
+                }
+
+                entities.add(
+                    BetaStatusEntity(
                         packageName = pkg,
-                        version = betaInfo.version ?: "unknown",
-                        versionCode = betaInfo.versionCode,
-                        detectedAt = now,
-                        changelog = betaInfo.changelog,
+                        appName = app.appName,
+                        status = betaInfo.status.name,
+                        checkedAt = now,
+                        notifiedAt = existing?.notifiedAt,
+                        previousStatus = existing?.status,
+                        slotOpenedNotifiedAt = existing?.slotOpenedNotifiedAt,
+                        isHidden = existing?.isHidden ?: false,
+                        currentVersion = betaInfo.version ?: existing?.currentVersion,
+                        versionCode = betaInfo.versionCode ?: existing?.versionCode,
                     ),
                 )
             }
 
-            BetaStatusEntity(
-                packageName = pkg,
-                appName = app.appName,
-                status = betaInfo.status.name,
-                checkedAt = now,
-                notifiedAt = existing?.notifiedAt,
-                previousStatus = existing?.status,
-                slotOpenedNotifiedAt = existing?.slotOpenedNotifiedAt,
-                isHidden = existing?.isHidden ?: false,
-                currentVersion = betaInfo.version ?: existing?.currentVersion,
-                versionCode = betaInfo.versionCode ?: existing?.versionCode,
-            )
+            betaDao.upsertAll(entities)
+            if (versionInserts.isNotEmpty()) {
+                betaVersionDao.insertAll(versionInserts)
+            }
         }
 
-        betaDao.upsertAll(entities)
         return SyncResult(newOpenCount, slotOpenedCount)
     }
 
