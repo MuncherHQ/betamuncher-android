@@ -44,6 +44,8 @@ betamuncher-android/        (this repo — public, open source)
 ├── build.gradle.kts        — Root build config
 ├── settings.gradle.kts     — Module includes (app, core, optional premium)
 ├── LICENSE                 — GPL-3.0-or-later
+├── CLAUDE.md               — AI assistant guidance
+├── AGENTS.md               — AI agent quick reference
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 └── CODE_OF_CONDUCT.md

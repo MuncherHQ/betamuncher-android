@@ -34,6 +34,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
@@ -42,65 +46,72 @@ tasks.withType<KotlinCompile>().configureEach {
 
 dependencies {
     // Compose
-    val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
+    val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
 
     // Material Design 3 Expressive
-    implementation("androidx.compose.material3:material3:1.5.0-alpha14")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
 
     // Google Fonts
-    implementation("androidx.compose.ui:ui-text-google-fonts:1.10.2")
+    implementation(libs.compose.ui.text.google.fonts)
 
     // Preview
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling)
 
     // AndroidX Core
-    implementation("androidx.core:core-ktx:1.12.0")
-    api("androidx.activity:activity-compose:1.8.2")
+    implementation(libs.core.ktx)
+    api(libs.activity.compose)
 
     // Lifecycle
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.runtime.compose)
 
     // Navigation
-    api("androidx.navigation:navigation-compose:2.7.7")
+    api(libs.navigation.compose)
 
     // Hilt
-    implementation("com.google.dagger:hilt-android:2.59.1")
-    ksp("com.google.dagger:hilt-compiler:2.59.1")
-    implementation("androidx.hilt:hilt-navigation-compose:1.3.0")
-    implementation("androidx.hilt:hilt-work:1.3.0")
-    ksp("androidx.hilt:hilt-compiler:1.3.0")
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.hilt.navigation.compose)
+    implementation(libs.hilt.work)
+    ksp(libs.hilt.androidx.compiler)
 
     // Room
-    implementation("androidx.room:room-runtime:2.8.4")
-    implementation("androidx.room:room-ktx:2.8.4")
-    ksp("androidx.room:room-compiler:2.8.4")
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
 
     // WorkManager
-    api("androidx.work:work-runtime-ktx:2.9.0")
+    api(libs.work.runtime.ktx)
 
     // OkHttp
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(libs.okhttp)
 
     // Coil (app icons)
-    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation(libs.coil.compose)
 
     // DataStore (settings)
-    api("androidx.datastore:datastore-preferences:1.1.1")
+    api(libs.datastore.preferences)
 
     // Security (encrypted cookie storage)
-    implementation("androidx.security:security-crypto:1.0.0")
+    implementation(libs.security.crypto)
 
     // WebView
-    implementation("androidx.webkit:webkit:1.10.0")
+    implementation(libs.webkit)
 
     // Sentry (crash reporting)
-    api("io.sentry:sentry-android:8.31.0")
+    api(libs.sentry.android)
 
     // PostHog (analytics)
-    api("com.posthog:posthog-android:3.28.1")
+    api(libs.posthog.android)
+
+    // Testing
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.turbine)
+    testImplementation(libs.room.testing)
 }

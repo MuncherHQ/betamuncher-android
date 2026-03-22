@@ -1,28 +1,13 @@
-# Add project specific ProGuard rules here.
-
-# OkHttp
--dontwarn okhttp3.**
--dontwarn okio.**
--keep class okhttp3.** { *; }
-
-# Room
+# Room entities and database classes
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
 
-# Hilt
--keep class dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
--keep class * extends dagger.hilt.android.internal.managers.ViewComponentManager$FragmentContextWrapper { *; }
+# Google Tink (used by androidx.security:security-crypto)
+-dontwarn com.google.errorprone.annotations.**
 
-# Kotlin Coroutines
--dontwarn kotlinx.coroutines.**
-
-# Sentry
--keep class io.sentry.** { *; }
--keep class io.sentry.android.** { *; }
--dontwarn io.sentry.**
-
-# PostHog
--keep class com.posthog.** { *; }
--dontwarn com.posthog.**
+# OkHttp (ships own rules but needs dontwarn for optional deps)
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

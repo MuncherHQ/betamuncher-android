@@ -3,7 +3,9 @@
 ## Commands
 
 - **Android free build**: `./gradlew assembleFreeDebug`
+- **Android free release**: `./gradlew assembleFreeRelease`
 - **Android pro build**: `./gradlew assembleProDebug` (requires premium module)
+- **Android pro release**: `./gradlew assembleProRelease` (requires premium module)
 
 ## Architecture
 

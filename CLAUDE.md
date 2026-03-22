@@ -5,138 +5,99 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Android builds
-./gradlew assembleFreeDebug     # Build free debug APK
-./gradlew assembleFreeRelease   # Build free release APK
-./gradlew assembleProDebug      # Build pro debug APK (requires premium module)
-./gradlew assembleProRelease    # Build pro release APK (requires premium module)
+# Build
+./gradlew assembleFreeDebug       # Build free debug APK
+./gradlew assembleFreeRelease     # Build free release APK
+./gradlew assembleProDebug        # Build pro debug APK (requires premium module)
+./gradlew assembleProRelease      # Build pro release APK (requires premium module)
+
+# Test
+./gradlew :core:testDebugUnitTest                        # Run all unit tests
+./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest"  # Run a single test class
+./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest.parse detects open*"  # Single test method
+
+# Lint
+./gradlew lint                    # Run Android lint on all modules
+```
+
+Requires **JDK 21** (Temurin). Dependencies managed via version catalog at `gradle/libs.versions.toml`.
+
+## Setup
+
+No API keys are required to build. Both Sentry and PostHog skip initialization when keys are blank. To enable analytics/crash reporting locally, add to `local.properties` (gitignored):
+
+```properties
+SENTRY_DSN=your_dsn_here
+POSTHOG_API_KEY=your_key_here
+SYNC_HMAC_SECRET=your_secret_here   # For crowdsource upload signing
 ```
 
 ## Architecture
 
-This is the **public open-source Android repository** for BetaMuncher.
+**Public open-source Android repository** for BetaMuncher — an app that finds open Google Play beta programs for installed apps and crowdsources results to [betamuncher.com](https://betamuncher.com).
 
-### Repository Layout
+### Open-Core Module Structure
 
-- **This repo** (`betamuncher-android`): Android app with open-core architecture (GPL-3.0-or-later)
-- **`../betamuncher-web/`** _(private repo)_: Next.js website + API routes deployed to Vercel
-- **`../betamuncher-premium/premium/`** _(private repo)_: Premium Android features (billing, auto-enrollment, wishlist)
+- **`core/`** — Android library module with all shared code (data, UI, DI, workers, theme). GPL-3.0-or-later.
+- **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `free`/`pro` product flavors.
+- **`../betamuncher-premium/premium/`** _(private repo)_ — Premium features (billing, auto-enrollment, wishlist). Only included in `pro` flavor when cloned adjacent.
+- **`../betamuncher-web/`** _(private repo)_ — Next.js website + API routes on Vercel.
 
-### Open-Core Architecture
+### Premium Feature Gating
 
-The Android app uses a multi-module open-core architecture:
+Premium code is injected via Hilt module replacement:
 
-- **`core/`** — Android library module with all shared code (data, UI, DI, workers, theme). Open source under GPL-3.0-or-later.
-- **`app/`** — Thin application shell (`BetaMuncherApp`, `MainActivity`). Defines `free` and `pro` product flavors.
-- **`../betamuncher-premium/premium/`** _(private repo)_ — Premium feature implementations (billing, wishlist manager, auto-enrollment). Only included in `pro` flavor when the private repo is cloned adjacent.
+1. `core/.../premium/PremiumFeatures.kt` — Interface contract for premium capabilities
+2. `core/.../premium/NoOpPremiumFeatures.kt` — Free-tier no-op (default binding)
+3. `core/.../di/PremiumModule.kt` — Hilt `@Module` providing NoOp in `SingletonComponent`
+4. Private repo's `PremiumModuleOverride.kt` — Replaces binding with real implementation in `pro` builds
 
-The interface pattern:
+Hilt's last-installed-wins rule handles the override — no `@Qualifier` changes needed. Premium status is exposed as `Flow<Boolean>` via `PremiumFeatures.isPremium`.
 
-- `core/.../premium/PremiumFeatures.kt` — Interface defining what premium features do
-- `core/.../premium/NoOpPremiumFeatures.kt` — Free-tier no-op implementation (default)
-- `core/.../di/PremiumModule.kt` — Hilt module providing NoOp by default
-- Private repo's `PremiumModuleOverride.kt` replaces it with real implementation in `pro` builds
+### Data Flow
 
-### Android Structure
+1. **Beta detection**: `BetaChecker.checkBatchDetailed()` scrapes Google Play HTML for each installed app
+2. **HTML parsing**: `BetaHtmlParser` uses regex to detect status (OPEN/ENROLLED/FULL/NONE/UNKNOWN), extract version, versionCode, and changelog
+3. **Sync transaction**: `BetaRepository.syncAll()` runs in a Room `withTransaction` block — does a fresh DB read inside the transaction to prevent stale overwrites of notification flags during concurrent background sync
+4. **Slot detection**: Inside the transaction, compares current vs previous status to detect new opens (`newOpenCount`) and slot openings (FULL/NONE → OPEN = `slotOpenedCount`)
+5. **Version tracking**: When `versionCode` changes, inserts into `beta_versions` table for changelog history
+6. **Crowdsource upload**: `BackendSyncService` posts HMAC-signed payloads (`HmacSHA256(timestamp:deviceId:body, secret)`) to `POST /api/sync` with anonymous device UUID
+7. **Notifications**: `BetaSyncWorker` triggers notifications for new betas, slot openings, and wishlist alerts (wishlist gated on premium)
 
-**`app/` module** (thin shell):
+### Key Architectural Patterns
 
-- `BetaMuncherApp.kt` — Hilt application class, initializes Sentry + PostHog SDKs
-- `MainActivity.kt` — Single-activity entry point, injects AnalyticsManager for screen tracking
-- `build.gradle.kts` — Product flavors (`free`/`pro`), depends on `:core` and optionally `:premium`
+**Enrollment protection** (`BetaEnrollmentService`): Three-layer safety for in-app enrollment:
+- **Mutex**: `Mutex()` serializes concurrent enrollment/leave operations
+- **Rate limit**: 5-second minimum between actions, returns `EnrollmentResult.RateLimited`
+- **CSRF**: Two-step flow — fetch beta page → regex-extract CSRF token → submit with `X-CSRFToken` header
 
-**`core/` module** (all shared code):
+**Beta check caching**: `BetaRepository` uses a 6-hour TTL (`CACHE_MAX_AGE`). Only packages that are stale or missing get rechecked during sync.
 
-- `premium/PremiumFeatures.kt` — Premium features interface
-- `premium/NoOpPremiumFeatures.kt` — Free-tier no-op implementation
-- `di/PremiumModule.kt` — Hilt module providing NoOp by default
-- `data/local/` — Room database (version 3)
-  - `AppDatabase.kt` — Room database definition with MIGRATION_1_2 and MIGRATION_2_3
-  - `PreferencesManager.kt` — DataStore preferences (notifications, check interval, crowdsource, sort, view mode, in-app enrollment, crash reporting, analytics)
-  - `dao/BetaDao.kt` — DAO for beta status (includes hidden apps filtering, slot-opening queries)
-  - `dao/WishlistDao.kt` — DAO for wishlist management
-  - `dao/BetaVersionDao.kt` — DAO for version history tracking
-  - `entity/BetaStatusEntity.kt` — Beta status entity (status, previousStatus, isHidden, currentVersion, versionCode)
-  - `entity/WishlistEntity.kt` — Wishlist entity for monitoring uninstalled packages
-  - `entity/BetaVersionEntity.kt` — Version history entity with changelog
-- `data/model/` — Data models
-  - `BetaStatus.kt` — Enum: OPEN, ENROLLED, FULL, NONE, UNKNOWN
-  - `AppWithBeta.kt` — UI model with status and version info
-  - `SortOption.kt` — Enum: STATUS, NAME_ASC, NAME_DESC, RECENTLY_CHECKED
-- `data/remote/` — Backend sync and beta detection
-  - `BackendSyncService.kt` — Backend API communication
-  - `BetaChecker.kt` — Beta detection (checkBeta, checkBetaDetailed, checkBatch, checkBatchDetailed)
-  - `BetaHtmlParser.kt` — HTML parsing with parse() and parseDetailed() returning BetaInfo (status, version, changelog)
-  - `BetaEnrollmentService.kt` — In-app beta enrollment/leave with CSRF, rate limiting, mutex (experimental)
-  - `CookieStore.kt` — Encrypted cookie management
-  - `DeviceIdStore.kt` — Device UUID storage
-- `data/repository/` — BetaRepository (syncAll returns SyncResult, version tracking, wishlist sync), AppRepository
-- `ui/component/` — Reusable components
-  - `AppBetaCard.kt` — App card with enroll/leave/view buttons, version label, changelog history button, hide context menu, loading state
-  - `AppBetaGridItem.kt` — Grid-view card variant
-  - `BetaStatusChip.kt` — Status chip with icon (PersonAdd, CheckCircle, Lock, etc.)
-  - `AddToWishlistDialog.kt` — Dialog for adding packages to wishlist
-- `ui/navigation/` — Navigation (Screen routes incl. Wishlist, HiddenApps, Changelog; NavGraph)
-- `ui/screen/` — Compose screens with ViewModels
-  - `home/` — HomeScreen (search, filter chips, sort, grid/list toggle, in-app enrollment with confirmation dialogs), HomeViewModel
-  - `login/` — LoginScreen
-  - `settings/` — SettingsScreen (notifications, interval, crowdsource, hidden apps, in-app enrollment, crash reporting, analytics toggles), SettingsViewModel, HiddenAppsScreen, HiddenAppsViewModel
-  - `wishlist/` — WishlistScreen (add/remove packages, auto-monitoring), WishlistViewModel
-  - `changelog/` — ChangelogScreen (version history with relative timestamps), ChangelogViewModel
-- `ui/theme/` — Material 3 Expressive theme (Color, Theme, Type)
-- `di/AppModule.kt` — Hilt DI module (provides DAOs, OkHttpClient, CookieStore, DeviceIdStore)
-- `di/PremiumModule.kt` — Hilt DI module providing NoOpPremiumFeatures (replaced in pro builds)
-- `util/NotificationHelper.kt` — Notifications for new betas, slot openings, and wishlist alerts (wishlist gated on premium)
-- `util/AnalyticsManager.kt` — Singleton wrapper for Sentry (crash reporting) and PostHog (analytics). Hilt-injectable, used by both core and premium modules. Handles opt-out via `PostHog.optIn()`/`optOut()` and Sentry `beforeSend` preference check.
-- `worker/` — WorkManager background sync (BetaSyncWorker syncs installed apps + conditionally wishlist, SyncScheduler)
+**Navigation auth gating**: `NavGraph` checks `cookieStore.hasCookies()` to determine start destination (Login vs Home). Enrollment failures with `NoCookies` trigger reauth via `onNeedReauth` callback that navigates to Login with full back-stack clear.
 
-Build configs:
+**HomeViewModel state**: Uses `SavedStateHandle` for search query and filter persistence across process death. Enrollment events use a buffered `Channel<EnrollmentEvent>` (survives config changes). Filtered app list uses `by lazy` for recomposition efficiency.
 
-- `core/build.gradle.kts` — Library module (minSdk 26, compileSdk 35)
-- `app/build.gradle.kts` — Application module with `free`/`pro` flavors (minSdk 26, targetSdk 35, compileSdk 35)
-- `settings.gradle.kts` — Includes `:app`, `:core`, and optionally `:premium` (if private repo exists)
+**Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync with configurable interval (default 12h, 15min flex). Constraints: network connected + battery not low. Orchestrates three tasks: installed app sync → conditional wishlist sync (premium only) → crowdsource upload (if opted in).
 
-### Design System
-
-- **Theme**: `MaterialExpressiveTheme` with `ExpressiveShapes` and spring-based motion (Compose BOM 2025.12.00, Material3 1.5.0-alpha14)
-- **Font**: Google Sans via downloadable fonts API (`ui-text-google-fonts` 1.10.2), full weight range (Normal through Bold)
-- **Shapes**: Expressive rounded corners with `*Increased` size tokens (up to 36dp); pill shapes (`RoundedCornerShape(50)`) on buttons/chips
-- **Components**: `LoadingIndicator` (shape-morphing), `LargeTopAppBar` with collapsing scroll, `ListItem`, pill `Button`/`OutlinedButton`/`FilterChip`/`FilledTonalButton`, tonal `Surface` containers, `AlertDialog` with Expressive shape tokens, `SnackbarHost`, `CircularProgressIndicator` for inline loading
-- **Colors**: Emerald (primary), Cyan (secondary), Amber (tertiary), Slate (neutrals) + dynamic color (Android 12+)
-- **Progress**: Determinate `LinearWavyProgressIndicator` with "X of Y apps" counter during scanning; `LoadingIndicator` for indeterminate states
+**Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences` with AES256_GCM (Tink/AndroidX Security) for Google Play session cookies. `DeviceIdStore` uses standard SharedPreferences for the anonymous UUID.
 
 ### Database
 
-Room database at version 3 with two migrations:
+Room database at version 3. Schema exports in `core/schemas/`. Three tables:
 
-- **MIGRATION_1_2**: Adds `previousStatus`, `slotOpenedNotifiedAt`, `isHidden` columns to `beta_status`; creates `wishlist` table
-- **MIGRATION_2_3**: Adds `currentVersion`, `versionCode` columns to `beta_status`; creates `beta_versions` table with FK and index
+- **`beta_status`** — Per-package beta status with notification tracking (`previousStatus`, `slotOpenedNotifiedAt`), visibility (`isHidden`), and version info
+- **`wishlist`** — Monitored uninstalled packages (independent from beta_status, no FK)
+- **`beta_versions`** — Version history with changelog (FK to beta_status with CASCADE delete)
 
-### Analytics & Crash Reporting
+Migrations: `MIGRATION_1_2` (notification tracking + wishlist + hidden flag) and `MIGRATION_2_3` (version tracking).
 
-- **Sentry** (crash reporting, free cloud tier): Auto-captures unhandled exceptions + ANRs. Initialized in `BetaMuncherApp.onCreate()` with `beforeSend` callback that checks `CRASH_REPORTING_ENABLED` preference. Sentry Gradle plugin (v6.0.0) handles ProGuard mapping uploads for release builds. SDK: `io.sentry:sentry-android:8.31.0`.
-- **PostHog** (product analytics, free cloud tier): Tracks screen views and key user actions. Initialized in `BetaMuncherApp.onCreate()`, respects `ANALYTICS_ENABLED` preference via `PostHog.optIn()`/`optOut()`. SDK: `com.posthog:posthog-android:3.28.1`.
-- **AnalyticsManager** (`core/util/AnalyticsManager.kt`): `@Singleton` Hilt wrapper used by both core and premium modules. Methods: `capture(event, properties)`, `screen(name)`, `addBreadcrumb(message, category)`, `setAnalyticsEnabled(enabled)`.
-- **Configuration**: `SENTRY_DSN` and `POSTHOG_API_KEY` are stored as BuildConfig fields sourced from `local.properties` (gitignored). Both SDKs gracefully skip initialization when keys are blank (safe for open-source contributors).
-- **Sentry auto-init disabled**: `<meta-data android:name="io.sentry.auto-init" android:value="false" />` in `AndroidManifest.xml` ensures manual init with preference-aware `beforeSend`.
+### Analytics
 
-Tracked events:
+- **Sentry** — Crash reporting. Auto-init disabled in manifest; manual init in `BetaMuncherApp` with `beforeSend` preference check.
+- **PostHog** — Product analytics. Respects `ANALYTICS_ENABLED` preference via `optIn()`/`optOut()`.
+- **AnalyticsManager** — `@Singleton` Hilt wrapper used by both core and premium modules. Gracefully degrades if SDKs not initialized.
 
-| Event | Location | Properties |
-|---|---|---|
-| `sync_completed` | HomeViewModel | `app_count`, `open_count` |
-| `background_sync_completed` | BetaSyncWorker | `new_open_count`, `slot_opened_count` |
-| `beta_enrolled` | HomeViewModel | `package` |
-| `beta_left` | HomeViewModel | `package` |
-| `app_hidden` | HomeViewModel | `package` |
-| `wishlist_added` | WishlistViewModel | `package` |
-| `wishlist_removed` | WishlistViewModel | `package` |
-| Screen views | NavGraph | screen name |
-| `subscription_state_changed` | BillingManager (premium) | `state` |
-| `purchase_flow_launched` | PremiumFeaturesImpl (premium) | — |
-| `auto_enroll_completed` | AutoEnrollWorker (premium) | — |
-| `batch_enroll_completed` | BatchEnrollService (premium) | `count` |
-| `wishlist_check_completed` | WishlistManager (premium) | — |
+Both configured via `BuildConfig` fields sourced from `local.properties`. Safe for open-source builds (blank keys = no-op).
 
 ## Preferences
 
@@ -149,13 +110,6 @@ Uses conventional commits:
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
 - Subject must be lowercase, no period, max 72 chars
 - Example: `feat: add beta notification emails`
-
-### Data Flow
-
-1. Android app detects open betas on-device via Google Play scraping
-2. App reports results to `POST /api/sync` with anonymous device UUID
-3. Backend aggregates reports from all devices into Neon Postgres
-4. `/betas` page and `GET /api/betas` show crowdsourced open beta directory
 
 ## Deployment
 
