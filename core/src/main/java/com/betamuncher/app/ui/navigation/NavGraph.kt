@@ -7,6 +7,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import android.webkit.CookieManager
 import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.ui.screen.changelog.ChangelogScreen
@@ -64,6 +65,7 @@ fun BetaMuncherNavGraph(
                 onBack = { navController.popBackStack() },
                 onLogout = {
                     cookieStore.clear()
+                    CookieManager.getInstance().removeAllCookies(null)
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }
                     }

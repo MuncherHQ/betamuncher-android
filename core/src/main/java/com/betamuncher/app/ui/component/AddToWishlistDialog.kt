@@ -15,9 +15,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-
-private val PACKAGE_NAME_REGEX = Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$")
+import com.betamuncher.app.util.PackageNameValidator
+import com.betamuncher.core.R
 
 @Composable
 fun AddToWishlistDialog(
@@ -25,28 +26,28 @@ fun AddToWishlistDialog(
     onAdd: (String) -> Unit,
 ) {
     var packageName by remember { mutableStateOf("") }
-    val isValid = packageName.matches(PACKAGE_NAME_REGEX)
+    val isValid = PackageNameValidator.isValid(packageName)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
-        title = { Text("Add to Wishlist") },
+        title = { Text(stringResource(R.string.wishlist_dialog_title)) },
         text = {
             Column {
                 Text(
-                    text = "Enter the package name of an app to monitor for beta availability.",
+                    text = stringResource(R.string.wishlist_dialog_description),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 TextField(
                     value = packageName,
                     onValueChange = { packageName = it.lowercase().trim() },
-                    label = { Text("Package name") },
-                    placeholder = { Text("com.example.app") },
+                    label = { Text(stringResource(R.string.wishlist_dialog_label)) },
+                    placeholder = { Text(stringResource(R.string.wishlist_dialog_placeholder)) },
                     singleLine = true,
                     isError = packageName.isNotBlank() && !isValid,
                     supportingText = if (packageName.isNotBlank() && !isValid) {
-                        { Text("Enter a valid package name (e.g. com.example.app)") }
+                        { Text(stringResource(R.string.wishlist_dialog_error)) }
                     } else {
                         null
                     },
@@ -59,12 +60,12 @@ fun AddToWishlistDialog(
                 onClick = { onAdd(packageName) },
                 enabled = isValid,
             ) {
-                Text("Add")
+                Text(stringResource(R.string.action_add))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )

@@ -1,9 +1,11 @@
 package com.betamuncher.app.data.remote
 
+import com.betamuncher.app.util.PackageNameValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,6 +44,10 @@ class BetaEnrollmentService @Inject constructor(
         enroll: Boolean,
     ): EnrollmentResult = mutex.withLock {
         withContext(Dispatchers.IO) {
+            if (!PackageNameValidator.isValid(packageName)) {
+                return@withContext EnrollmentResult.Error("Invalid package name")
+            }
+
             val cookies = cookieStore.getCookies()
                 ?: return@withContext EnrollmentResult.NoCookies
 
@@ -108,7 +114,11 @@ class BetaEnrollmentService @Inject constructor(
 
     private fun buildActionPayload(packageName: String, action: String): String {
         // Google Play uses a batch-execute style payload for opt-in/out
-        return "[[\"$packageName\",\"$action\"]]"
+        val inner = JSONArray().apply {
+            put(packageName)
+            put(action)
+        }
+        return JSONArray().apply { put(inner) }.toString()
     }
 
     companion object {

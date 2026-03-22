@@ -1,6 +1,7 @@
 package com.betamuncher.app.data.remote
 
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.util.PackageNameValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -21,6 +22,7 @@ class BetaChecker @Inject constructor(
      * Returns [BetaStatus.UNKNOWN] if cookies are missing or expired.
      */
     suspend fun checkBeta(packageName: String): BetaStatus = withContext(Dispatchers.IO) {
+        if (!PackageNameValidator.isValid(packageName)) return@withContext BetaStatus.UNKNOWN
         val cookies = cookieStore.getCookies() ?: return@withContext BetaStatus.UNKNOWN
 
         val request = Request.Builder()
@@ -57,6 +59,7 @@ class BetaChecker @Inject constructor(
      * Check beta status for a single package with detailed info (version, changelog).
      */
     suspend fun checkBetaDetailed(packageName: String): BetaInfo = withContext(Dispatchers.IO) {
+        if (!PackageNameValidator.isValid(packageName)) return@withContext BetaInfo(BetaStatus.UNKNOWN)
         val cookies = cookieStore.getCookies() ?: return@withContext BetaInfo(BetaStatus.UNKNOWN)
 
         val request = Request.Builder()

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 23-30 backup rules -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="cookie_store.xml" />
+    <exclude domain="sharedpref" path="device_id_prefs.xml" />
+</full-backup-content>

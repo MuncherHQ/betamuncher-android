@@ -4,8 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,16 +23,22 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -38,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.core.R
 
 @Composable
 fun LoginScreen(
@@ -87,7 +99,7 @@ private fun LoginExplanation(onStart: () -> Unit) {
             Spacer(modifier = Modifier.height(32.dp))
 
             Text(
-                text = "Sign in to Google Play",
+                text = stringResource(R.string.login_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -95,8 +107,7 @@ private fun LoginExplanation(onStart: () -> Unit) {
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "BetaMuncher needs access to your Google Play session to check " +
-                    "which of your installed apps have open beta programs.",
+                text = stringResource(R.string.login_description),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -105,8 +116,7 @@ private fun LoginExplanation(onStart: () -> Unit) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "You'll sign in through Google's official page. " +
-                    "Your credentials are never stored \u2014 only session cookies are kept on-device.",
+                text = stringResource(R.string.login_security_note),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -122,7 +132,7 @@ private fun LoginExplanation(onStart: () -> Unit) {
                     .height(56.dp),
             ) {
                 Text(
-                    text = "Continue with Google",
+                    text = stringResource(R.string.login_continue),
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
@@ -131,8 +141,12 @@ private fun LoginExplanation(onStart: () -> Unit) {
 
             val context = LocalContext.current
             val linkColor = MaterialTheme.colorScheme.primary
+            val legalPrefix = stringResource(R.string.login_legal_prefix)
+            val legalTerms = stringResource(R.string.login_legal_terms)
+            val legalAnd = stringResource(R.string.login_legal_and)
+            val legalPrivacy = stringResource(R.string.login_legal_privacy)
             val legalText = buildAnnotatedString {
-                append("By continuing, you agree to our ")
+                append(legalPrefix)
                 withLink(
                     LinkAnnotation.Clickable("terms") {
                         context.startActivity(
@@ -141,10 +155,10 @@ private fun LoginExplanation(onStart: () -> Unit) {
                     },
                 ) {
                     pushStyle(SpanStyle(color = linkColor))
-                    append("Terms of Use")
+                    append(legalTerms)
                     pop()
                 }
-                append(" and ")
+                append(legalAnd)
                 withLink(
                     LinkAnnotation.Clickable("privacy") {
                         context.startActivity(
@@ -153,7 +167,7 @@ private fun LoginExplanation(onStart: () -> Unit) {
                     },
                 ) {
                     pushStyle(SpanStyle(color = linkColor))
-                    append("Privacy Policy")
+                    append(legalPrivacy)
                     pop()
                 }
             }
@@ -169,30 +183,120 @@ private fun LoginExplanation(onStart: () -> Unit) {
 
 @Composable
 private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
-    AndroidView(
-        factory = { context ->
-            WebView(context).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
+    // Allow all Google-owned domains needed for sign-in (accounts, consent, challenges, gstatic, etc.)
+    val allowedSuffixes = remember {
+        setOf(".google.com", ".google.co.uk", ".google.co.in", ".googleapis.com", ".gstatic.com", ".youtube.com")
+    }
+    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-                CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    // Handle system back button — navigate WebView history first
+    BackHandler(enabled = webViewRef?.canGoBack() == true) {
+        webViewRef?.goBack()
+    }
 
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String) {
-                        if (url.contains("play.google.com/apps/testing")) {
-                            val cookies = CookieManager.getInstance()
-                                .getCookie("https://play.google.com")
-                            if (cookies != null) {
-                                onCookiesObtained(cookies)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Keep WebView always in composition to avoid destroying it on error
+        AndroidView(
+            factory = { context ->
+                WebView(context).apply {
+                    webViewRef = this
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, newProgress: Int) {
+                            isLoading = newProgress < 100
+                        }
+                    }
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): Boolean {
+                            val host = request.url.host?.lowercase() ?: return true
+                            return !allowedSuffixes.any { host.endsWith(it) }
+                        }
+
+                        override fun onPageFinished(view: WebView, url: String) {
+                            if (url.startsWith("https://play.google.com/apps/testing")) {
+                                val cookies = CookieManager.getInstance()
+                                    .getCookie("https://play.google.com")
+                                if (cookies != null) {
+                                    onCookiesObtained(cookies)
+                                }
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView,
+                            request: WebResourceRequest,
+                            error: WebResourceError,
+                        ) {
+                            if (request.isForMainFrame) {
+                                loadError = error.description?.toString() ?: "Failed to load page"
                             }
                         }
                     }
-                }
 
-                loadUrl("https://play.google.com/apps/testing/com.google.android.gms")
+                    loadUrl("https://play.google.com/apps/testing/com.google.android.gms")
+                }
+            },
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Loading indicator overlay
+        if (isLoading && loadError == null) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter),
+            )
+        }
+
+        // Error overlay (WebView stays alive underneath for retry)
+        if (loadError != null) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(48.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_error_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = loadError ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                    FilledTonalButton(onClick = {
+                        loadError = null
+                        isLoading = true
+                        webViewRef?.reload()
+                    }) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                }
             }
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
+        }
+    }
 }
