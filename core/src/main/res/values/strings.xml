@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App name -->
+    <string name="app_name">BetaMuncher</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Cancel</string>
+    <string name="action_ok">OK</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_back">Back</string>
+    <string name="action_enroll">Enroll</string>
+    <string name="action_leave">Leave</string>
+    <string name="action_view">View</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_unhide">Unhide</string>
+    <string name="action_add">Add</string>
+    <string name="action_hide_app">Hide app</string>
+
+    <!-- Home Screen -->
+    <string name="home_title">BetaMuncher</string>
+    <string name="home_upgrade_title">BetaMuncher Pro</string>
+    <string name="home_upgrade_message">Wishlist monitoring, auto-enrollment, and more are available with BetaMuncher Pro.</string>
+    <string name="home_search_placeholder">Search apps\u2026</string>
+    <string name="home_search_clear">Clear</string>
+    <string name="home_apps_count">%1$d of %2$d apps</string>
+    <string name="home_enroll_all_count">Enroll all (%1$d)</string>
+    <string name="home_enroll_confirm_title">Enroll in beta</string>
+    <string name="home_enroll_confirm_message">Join the beta program for %1$s?</string>
+    <string name="home_leave_confirm_title">Leave beta</string>
+    <string name="home_leave_confirm_message">Leave the beta program for %1$s? You may not be able to rejoin if the program is full.</string>
+    <string name="home_toggle_view">Toggle view</string>
+    <string name="home_sort">Sort</string>
+    <string name="home_wishlist">Wishlist</string>
+    <string name="home_refresh">Refresh</string>
+    <string name="home_settings">Settings</string>
+
+    <!-- Home Screen - Loading -->
+    <string name="home_loading_checking">Checking beta programs\u2026</string>
+    <string name="home_loading_apps_count">%1$d of %2$d apps</string>
+    <string name="home_loading_preparing">Preparing\u2026</string>
+
+    <!-- Home Screen - Empty -->
+    <string name="home_empty_title">No beta programs found</string>
+    <string name="home_empty_message">None of your installed apps have open beta programs right now.</string>
+
+    <!-- Home Screen - Error -->
+    <string name="home_error_title">Something went wrong</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_notifications_title">Notifications</string>
+    <string name="settings_notifications_summary">Get notified when new betas open</string>
+    <string name="settings_check_interval_title">Check interval</string>
+    <string name="settings_check_interval_summary">How often to check for new beta programs</string>
+    <string name="settings_check_interval_hours">%1$dh</string>
+    <string name="settings_crowdsource_title">Crowdsource data</string>
+    <string name="settings_crowdsource_summary">Help others discover betas \u2014 only app names and status are shared, never personal data</string>
+    <string name="settings_hidden_apps_title">Manage hidden apps</string>
+    <string name="settings_hidden_apps_summary">View and restore hidden apps</string>
+    <string name="settings_in_app_enrollment_title">In-app enrollment</string>
+    <string name="settings_in_app_enrollment_summary">Enroll/leave betas without opening the browser (Experimental)</string>
+    <string name="settings_privacy_section">Privacy</string>
+    <string name="settings_crash_reporting_title">Crash reporting</string>
+    <string name="settings_crash_reporting_summary">Help improve stability by sending anonymous crash reports</string>
+    <string name="settings_analytics_title">Usage analytics</string>
+    <string name="settings_analytics_summary">Help improve the app by sharing anonymous usage data</string>
+    <string name="settings_privacy_policy">Privacy Policy</string>
+    <string name="settings_terms_of_use">Terms of Use</string>
+    <string name="settings_sign_out">Sign out</string>
+
+    <!-- Hidden Apps Screen -->
+    <string name="hidden_apps_title">Hidden Apps</string>
+    <string name="hidden_apps_empty_title">No hidden apps</string>
+    <string name="hidden_apps_empty_message">Long-press any app in the main list to hide it.</string>
+
+    <!-- Login Screen -->
+    <string name="login_title">Sign in to Google Play</string>
+    <string name="login_description">BetaMuncher needs access to your Google Play session to check which of your installed apps have open beta programs.</string>
+    <string name="login_security_note">You\u2019ll sign in through Google\u2019s official page. Your credentials are never stored \u2014 only session cookies are kept on-device.</string>
+    <string name="login_continue">Continue with Google</string>
+    <string name="login_legal_prefix">By continuing, you agree to our </string>
+    <string name="login_legal_terms">Terms of Use</string>
+    <string name="login_legal_and"> and </string>
+    <string name="login_legal_privacy">Privacy Policy</string>
+
+    <!-- Wishlist Screen -->
+    <string name="wishlist_title">Wishlist</string>
+    <string name="wishlist_add_app">Add app</string>
+    <string name="wishlist_pro_title">BetaMuncher Pro</string>
+    <string name="wishlist_pro_message">Wishlist monitoring is available with BetaMuncher Pro.</string>
+    <string name="wishlist_empty_title">No wishlist items</string>
+    <string name="wishlist_empty_message">Add apps you want to monitor for beta availability, even if they\u2019re not installed.</string>
+
+    <!-- Changelog Screen -->
+    <string name="changelog_empty_title">No version history yet</string>
+    <string name="changelog_empty_message">Version changes will appear here after the next sync.</string>
+    <string name="changelog_version_prefix">v%1$s</string>
+    <string name="changelog_version_code">Code %1$d \u00b7 %2$s</string>
+
+    <!-- AppBetaCard -->
+    <string name="card_version_prefix">v%1$s</string>
+    <string name="card_version_history">Version history</string>
+
+    <!-- AppBetaGridItem -->
+    <string name="grid_menu_enroll">Enroll</string>
+    <string name="grid_menu_leave">Leave</string>
+    <string name="grid_menu_version_history">Version history</string>
+    <string name="grid_menu_hide_app">Hide app</string>
+
+    <!-- BetaStatusChip -->
+    <string name="status_open">Open</string>
+    <string name="status_enrolled">Enrolled</string>
+    <string name="status_full">Full</string>
+    <string name="status_none">None</string>
+    <string name="status_unknown">?</string>
+
+    <!-- AddToWishlistDialog -->
+    <string name="wishlist_dialog_title">Add to Wishlist</string>
+    <string name="wishlist_dialog_description">Enter the package name of an app to monitor for beta availability.</string>
+    <string name="wishlist_dialog_label">Package name</string>
+    <string name="wishlist_dialog_placeholder">com.example.app</string>
+    <string name="wishlist_dialog_error">Enter a valid package name (e.g. com.example.app)</string>
+</resources>
