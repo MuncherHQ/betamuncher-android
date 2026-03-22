@@ -62,7 +62,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,15 +72,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.betamuncher.app.data.local.PreferencesKeys
-import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -99,9 +98,8 @@ fun HomeScreen(
     val context = LocalContext.current
     var showUpgradeDialog by remember { mutableStateOf(false) }
 
-    // Read in-app enrollment preference
-    val prefs by context.settingsDataStore.data.collectAsState(initial = null)
-    val inAppEnrollmentEnabled = prefs?.get(PreferencesKeys.IN_APP_ENROLLMENT) ?: false
+    // Fix 15: Read from ViewModel instead of directly from DataStore
+    val inAppEnrollmentEnabled by viewModel.inAppEnrollmentEnabled.collectAsStateWithLifecycle()
 
     // Enrollment loading states
     val enrollingPackages by viewModel.enrollingPackages.collectAsStateWithLifecycle()
@@ -121,11 +119,11 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showUpgradeDialog = false },
             shape = MaterialTheme.shapes.extraLarge,
-            title = { Text("BetaMuncher Pro") },
-            text = { Text("Wishlist monitoring, auto-enrollment, and more are available with BetaMuncher Pro.") },
+            title = { Text(stringResource(R.string.home_upgrade_title)) },
+            text = { Text(stringResource(R.string.home_upgrade_message)) },
             confirmButton = {
                 TextButton(onClick = { showUpgradeDialog = false }) {
-                    Text("OK")
+                    Text(stringResource(R.string.action_ok))
                 }
             },
         )
@@ -220,7 +218,7 @@ private fun SuccessContent(
             },
             dismissButton = {
                 TextButton(onClick = { confirmAction = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )
@@ -235,7 +233,7 @@ private fun SuccessContent(
                 searchQuery = it
                 viewModel.updateSearchQuery(it)
             },
-            placeholder = { Text("Search apps\u2026") },
+            placeholder = { Text(stringResource(R.string.home_search_placeholder)) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
@@ -243,7 +241,7 @@ private fun SuccessContent(
                         searchQuery = ""
                         viewModel.updateSearchQuery("")
                     }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.home_search_clear))
                     }
                 }
             },
@@ -278,7 +276,7 @@ private fun SuccessContent(
 
         // Result count
         Text(
-            text = "${filteredApps.size} of ${state.apps.size} apps",
+            text = stringResource(R.string.home_apps_count, filteredApps.size, state.apps.size),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -296,10 +294,10 @@ private fun SuccessContent(
                         item(key = "enroll_all") {
                             Button(
                                 onClick = {
-                                    for (app in openBetas) {
-                                        if (inAppEnrollmentEnabled) {
-                                            viewModel.enrollInApp(app.packageName)
-                                        } else {
+                                    if (inAppEnrollmentEnabled) {
+                                        viewModel.enrollAll(openBetas.map { it.packageName })
+                                    } else {
+                                        for (app in openBetas) {
                                             openBetaEnrollment(context, app.packageName)
                                         }
                                     }
@@ -307,20 +305,26 @@ private fun SuccessContent(
                                 shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Enroll all (${openBetas.size})")
+                                Text(stringResource(R.string.home_enroll_all_count, openBetas.size))
                             }
                         }
                     }
                     items(filteredApps, key = { it.packageName }) { app ->
+                        val enrollTitle = stringResource(R.string.home_enroll_confirm_title)
+                        val enrollMessage = stringResource(R.string.home_enroll_confirm_message, app.appName)
+                        val enrollLabel = stringResource(R.string.action_enroll)
+                        val leaveTitle = stringResource(R.string.home_leave_confirm_title)
+                        val leaveMessage = stringResource(R.string.home_leave_confirm_message, app.appName)
+                        val leaveLabel = stringResource(R.string.action_leave)
                         AppBetaCard(
                             app = app,
                             onEnroll = if (app.status == BetaStatus.OPEN) {
                                 if (inAppEnrollmentEnabled) {
                                     {
                                         confirmAction = ConfirmAction(
-                                            title = "Enroll in beta",
-                                            message = "Join the beta program for ${app.appName}?",
-                                            confirmLabel = "Enroll",
+                                            title = enrollTitle,
+                                            message = enrollMessage,
+                                            confirmLabel = enrollLabel,
                                             onConfirm = { viewModel.enrollInApp(app.packageName) },
                                         )
                                     }
@@ -333,9 +337,9 @@ private fun SuccessContent(
                             onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
                                 {
                                     confirmAction = ConfirmAction(
-                                        title = "Leave beta",
-                                        message = "Leave the beta program for ${app.appName}? You may not be able to rejoin if the program is full.",
-                                        confirmLabel = "Leave",
+                                        title = leaveTitle,
+                                        message = leaveMessage,
+                                        confirmLabel = leaveLabel,
                                         onConfirm = { viewModel.leaveApp(app.packageName) },
                                     )
                                 }
@@ -365,6 +369,21 @@ private fun SuccessContent(
                     items(filteredApps, key = { it.packageName }) { app ->
                         AppBetaGridItem(
                             app = app,
+                            onEnroll = if (app.status == BetaStatus.OPEN) {
+                                if (inAppEnrollmentEnabled) {
+                                    { viewModel.enrollInApp(app.packageName) }
+                                } else {
+                                    { openBetaEnrollment(context, app.packageName) }
+                                }
+                            } else null,
+                            onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
+                                { viewModel.leaveApp(app.packageName) }
+                            } else null,
+                            onHide = { viewModel.hideApp(app.packageName) },
+                            onViewChangelog = if (app.currentVersion != null) {
+                                { onNavigateToChangelog(app.packageName, app.appName) }
+                            } else null,
+                            isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -402,7 +421,7 @@ private fun HomeTopBar(
     var showSortMenu by remember { mutableStateOf(false) }
 
     LargeTopAppBar(
-        title = { Text("BetaMuncher") },
+        title = { Text(stringResource(R.string.home_title)) },
         actions = {
             // View mode toggle
             if (viewMode != null) {
@@ -410,14 +429,14 @@ private fun HomeTopBar(
                     Icon(
                         if (viewMode == ViewMode.LIST) Icons.Outlined.GridView
                         else Icons.Outlined.ViewList,
-                        contentDescription = "Toggle view",
+                        contentDescription = stringResource(R.string.home_toggle_view),
                     )
                 }
             }
             // Sort
             Box {
                 IconButton(onClick = { showSortMenu = true }) {
-                    Icon(Icons.Outlined.Sort, contentDescription = "Sort")
+                    Icon(Icons.Outlined.Sort, contentDescription = stringResource(R.string.home_sort))
                 }
                 DropdownMenu(
                     expanded = showSortMenu,
@@ -441,15 +460,15 @@ private fun HomeTopBar(
             }
             // Wishlist
             IconButton(onClick = onWishlist) {
-                Icon(Icons.Outlined.Bookmarks, contentDescription = "Wishlist")
+                Icon(Icons.Outlined.Bookmarks, contentDescription = stringResource(R.string.home_wishlist))
             }
             // Refresh
             IconButton(onClick = onRefresh) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.home_refresh))
             }
             // Settings
             IconButton(onClick = onSettings) {
-                Icon(Icons.Outlined.Settings, contentDescription = "Settings")
+                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.home_settings))
             }
         },
         scrollBehavior = scrollBehavior,
@@ -480,13 +499,13 @@ private fun LoadingContent(
         ) {
             if (total > 0) {
                 Text(
-                    text = "Checking beta programs\u2026",
+                    text = stringResource(R.string.home_loading_checking),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "$checked of $total apps",
+                    text = stringResource(R.string.home_loading_apps_count, checked, total),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -498,7 +517,7 @@ private fun LoadingContent(
                 )
             } else {
                 Text(
-                    text = "Preparing\u2026",
+                    text = stringResource(R.string.home_loading_preparing),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -530,13 +549,13 @@ private fun EmptyContent(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "No beta programs found",
+                text = stringResource(R.string.home_empty_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "None of your installed apps have open beta programs right now.",
+                text = stringResource(R.string.home_empty_message),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -574,7 +593,7 @@ private fun ErrorContent(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "Something went wrong",
+                text = stringResource(R.string.home_error_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -590,7 +609,7 @@ private fun ErrorContent(
                 onClick = onRetry,
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text("Retry")
+                Text(stringResource(R.string.action_retry))
             }
         }
     }
