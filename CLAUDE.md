@@ -6,18 +6,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 # Build
-./gradlew assembleFreeDebug       # Build free debug APK
-./gradlew assembleFreeRelease     # Build free release APK
-./gradlew assembleProDebug        # Build pro debug APK (requires premium module)
-./gradlew assembleProRelease      # Build pro release APK (requires premium module)
+./gradlew assembleFreeDebug       # Free debug APK (no premium module required)
+./gradlew assembleFreeRelease     # Free release APK
+./gradlew assembleProDebug        # Pro debug APK (requires premium module adjacent)
+./gradlew assembleProRelease      # Pro release APK
 
 # Test
-./gradlew :core:testDebugUnitTest                        # Run all unit tests
-./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest"  # Run a single test class
-./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest.parse detects open*"  # Single test method
+./gradlew :core:testDebugUnitTest
+./gradlew :core:testDebugUnitTest --tests "com.betamuncher.app.data.remote.*"
+./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest"
 
 # Lint
-./gradlew lint                    # Run Android lint on all modules
+./gradlew lint
 ```
 
 Requires **JDK 21** (Temurin). Dependencies managed via version catalog at `gradle/libs.versions.toml`.
@@ -40,6 +40,7 @@ SYNC_HMAC_SECRET=your_secret_here   # For crowdsource upload signing
 
 - **`core/`** — Android library module with all shared code (data, UI, DI, workers, theme). GPL-3.0-or-later.
 - **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `free`/`pro` product flavors.
+- **`app/src/free/`** — Free-flavor-only Hilt `PremiumModule` → `NoOpPremiumFeatures`.
 - **`../betamuncher-premium/premium/`** _(private repo)_ — Premium features (billing, auto-enrollment, wishlist). Only included in `pro` flavor when cloned adjacent.
 - **`../betamuncher-web/`** _(private repo)_ — Next.js website + API routes on Vercel.
 
@@ -47,70 +48,98 @@ SYNC_HMAC_SECRET=your_secret_here   # For crowdsource upload signing
 
 Premium code is injected via Hilt module replacement:
 
-1. `core/.../premium/PremiumFeatures.kt` — Interface contract for premium capabilities
-2. `core/.../premium/NoOpPremiumFeatures.kt` — Free-tier no-op (default binding)
-3. `core/.../di/PremiumModule.kt` — Hilt `@Module` providing NoOp in `SingletonComponent`
-4. Private repo's `PremiumModuleOverride.kt` — Replaces binding with real implementation in `pro` builds
+1. `core/.../premium/PremiumFeatures.kt` — Interface contract
+   - **`isProBuild: Boolean`** — Whether this APK is the pro product flavor (controls UI visibility)
+   - **`isPremium: Flow<Boolean>`** — Active subscription (pro builds only)
+2. `core/.../premium/NoOpPremiumFeatures.kt` — Free binding: `isProBuild = false`, all ops no-op
+3. `app/src/free/.../di/PremiumModule.kt` — Hilt module for **free flavor only**
+4. Premium repo's `PremiumModuleOverride` + `PremiumFeaturesImpl` — Pro binding; **must set `isProBuild = true`**
 
-Hilt's last-installed-wins rule handles the override — no `@Qualifier` changes needed. Premium status is exposed as `Flow<Boolean>` via `PremiumFeatures.isPremium`.
+**UI rules:**
+
+- When `!isProBuild` (free flavor): hide wishlist top-bar icon, omit wishlist route from `NavGraph`, no Pro upsell dialogs.
+- When `isProBuild && !isPremium`: show wishlist icon → navigates to `WishlistScreen` with Pro upsell content.
+- When `isProBuild && isPremium`: full wishlist, in-app batch enroll-all, billing.
+
+`MainActivity` passes `proFeaturesEnabled = premiumFeatures.isProBuild` into `BetaMuncherNavGraph`.
+
+### Google Play Auth & Beta Checking
+
+**Login (`LoginScreen` + `PlayCookieHelper`):**
+
+- WebView sign-in at `play.google.com/apps/testing/...`
+- On page finish: `PlayCookieHelper.collectPlayCookies()` merges cookies from play.google.com, google.com, accounts.google.com
+- Login completes only when `PlayCookieHelper.hasAuthCookies()` (SID, SAPISID, etc.)
+- WebView uses `PlayHttpConstants.USER_AGENT` to match OkHttp
+
+**Checking (`BetaChecker` + `BetaHtmlParser`):**
+
+- GET `https://play.google.com/apps/testing/{package}` with stored cookies
+- Redirect (302) or sign-in HTML → `cookieStore.clear()` + `AuthenticationRequiredException`
+- Sign-in detection is strict: authenticated beta pages that link to `accounts.google.com` must **not** trigger auth failure
+- Parse order matters: ineligibility phrases ("app not available", "not eligible") before open-beta phrases ("become a tester")
+- `UNKNOWN` results are rechecked on every sync (not cached for 6h)
+
+**Home re-auth:** `HomeViewModel.refresh()` catches `AuthenticationRequiredException` → `HomeUiState.NeedAuth` → `NavGraph` navigates to Login.
 
 ### Data Flow
 
 1. **Beta detection**: `BetaChecker.checkBatchDetailed()` scrapes Google Play HTML for each installed app
-2. **HTML parsing**: `BetaHtmlParser` uses regex to detect status (OPEN/ENROLLED/FULL/NONE/UNKNOWN), extract version, versionCode, and changelog
-3. **Sync transaction**: `BetaRepository.syncAll()` runs in a Room `withTransaction` block — does a fresh DB read inside the transaction to prevent stale overwrites of notification flags during concurrent background sync
-4. **Slot detection**: Inside the transaction, compares current vs previous status to detect new opens (`newOpenCount`) and slot openings (FULL/NONE → OPEN = `slotOpenedCount`)
-5. **Version tracking**: When `versionCode` changes, inserts into `beta_versions` table for changelog history
-6. **Crowdsource upload**: `BackendSyncService` posts HMAC-signed payloads (`HmacSHA256(timestamp:deviceId:body, secret)`) to `POST /api/sync` with anonymous device UUID
-7. **Notifications**: `BetaSyncWorker` triggers notifications for new betas, slot openings, and wishlist alerts (wishlist gated on premium)
+2. **HTML parsing**: `BetaHtmlParser` detects OPEN/ENROLLED/FULL/NONE/UNKNOWN; decodes `\uXXXX` escapes; extracts version/changelog
+3. **Sync transaction**: `BetaRepository.syncAll()` in Room `withTransaction` — fresh DB read inside transaction to prevent stale notification flag overwrites
+4. **Slot detection**: Compares current vs previous status for `newOpenCount` and FULL/NONE → OPEN `slotOpenedCount`
+5. **Version tracking**: `versionCode` changes → insert into `beta_versions`
+6. **Crowdsource upload**: `BackendSyncService` HMAC-signed chunks to `POST /api/sync`; uses `BetaDao.getAllVisible()` (excludes hidden apps)
+7. **Notifications**: `BetaSyncWorker` — new opens, slot openings; wishlist alerts only when `isPremium`
 
 ### Key Architectural Patterns
 
-**Enrollment protection** (`BetaEnrollmentService`): Three-layer safety for in-app enrollment:
-- **Mutex**: `Mutex()` serializes concurrent enrollment/leave operations
-- **Rate limit**: 5-second minimum between actions, returns `EnrollmentResult.RateLimited`
-- **CSRF**: Two-step flow — fetch beta page → regex-extract CSRF token → submit with `X-CSRFToken` header
+**Enrollment protection** (`BetaEnrollmentService`):
 
-**Beta check caching**: `BetaRepository` uses a 6-hour TTL (`CACHE_MAX_AGE`). Only packages that are stale or missing get rechecked during sync.
+- Mutex serializes enroll/leave
+- 5-second rate limit → `EnrollmentResult.RateLimited`
+- CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`
+- Redirect to sign-in → clear cookies → `EnrollmentResult.NoCookies`
 
-**Navigation auth gating**: `NavGraph` checks `cookieStore.hasCookies()` to determine start destination (Login vs Home). Enrollment failures with `NoCookies` trigger reauth via `onNeedReauth` callback that navigates to Login with full back-stack clear.
+**Beta check caching**: 6-hour TTL for known statuses; **always recheck** packages with status `UNKNOWN`.
 
-**HomeViewModel state**: Uses `SavedStateHandle` for search query and filter persistence across process death. Enrollment events use a buffered `Channel<EnrollmentEvent>` (survives config changes). Filtered app list uses `by lazy` for recomposition efficiency.
+**Navigation**: Start at Login if no cookies; wishlist composable registered only when `proFeaturesEnabled`.
 
-**Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync with configurable interval (default 12h, 15min flex). Constraints: network connected + battery not low. Orchestrates three tasks: installed app sync → conditional wishlist sync (premium only) → crowdsource upload (if opted in).
+**HomeViewModel**: `SavedStateHandle` for search/filters; `Channel` for enrollment events; `isProBuild` from `PremiumFeatures`.
 
-**Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences` with AES256_GCM (Tink/AndroidX Security) for Google Play session cookies. `DeviceIdStore` uses standard SharedPreferences for the anonymous UUID.
+**Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync; wishlist sync only when premium subscriber.
+
+**Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login.
 
 ### Database
 
 Room database at version 3. Schema exports in `core/schemas/`. Three tables:
 
-- **`beta_status`** — Per-package beta status with notification tracking (`previousStatus`, `slotOpenedNotifiedAt`), visibility (`isHidden`), and version info
-- **`wishlist`** — Monitored uninstalled packages (independent from beta_status, no FK)
-- **`beta_versions`** — Version history with changelog (FK to beta_status with CASCADE delete)
+- **`beta_status`** — Per-package status, notification tracking, `isHidden`, version fields
+- **`wishlist`** — Monitored uninstalled packages (pro feature)
+- **`beta_versions`** — Version history with changelog (FK CASCADE)
 
-Migrations: `MIGRATION_1_2` (notification tracking + wishlist + hidden flag) and `MIGRATION_2_3` (version tracking).
+Migrations: `MIGRATION_1_2`, `MIGRATION_2_3`.
 
 ### Analytics
 
-- **Sentry** — Crash reporting. Auto-init disabled in manifest; manual init in `BetaMuncherApp` with `beforeSend` preference check.
-- **PostHog** — Product analytics. Respects `ANALYTICS_ENABLED` preference via `optIn()`/`optOut()`.
-- **AnalyticsManager** — `@Singleton` Hilt wrapper used by both core and premium modules. Gracefully degrades if SDKs not initialized.
-
-Both configured via `BuildConfig` fields sourced from `local.properties`. Safe for open-source builds (blank keys = no-op).
+- **Sentry** — Crash reporting; manual init in `BetaMuncherApp`; `beforeSend` respects opt-out
+- **PostHog** — Product analytics; `AnalyticsManager` respects opt-out
+- Blank `BuildConfig` keys → no SDK init (safe for OSS builds)
 
 ## Preferences
 
-- **Android UI**: Always prefer Material 3 Expressive components whenever they are available over standard Material 3 components.
+- **Android UI**: Prefer Material 3 Expressive components when available.
+- **Free flavor**: Never show Pro-only UI or dead-end upsell dialogs.
 
 ## Commit Convention
 
-Uses conventional commits:
+Conventional commits:
 
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- Subject must be lowercase, no period, max 72 chars
-- Example: `feat: add beta notification emails`
+- Subject: lowercase, no period, max 72 chars
+- Example: `fix: treat ineligible play pages as full not open`
 
 ## Deployment
 
-- **Android**: Google Play Store distribution (pro flavor). F-Droid eligible (free flavor).
+- **Android**: Google Play Store (pro flavor). F-Droid / sideload (free flavor).

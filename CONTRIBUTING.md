@@ -33,13 +33,29 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
 
 ## Building from Source
 
-BetaMuncher uses Sentry (crash reporting) and PostHog (analytics), but **no API keys are required to build or run the app**. When keys are not configured, both SDKs are silently skipped. To build:
+BetaMuncher uses Sentry (crash reporting) and PostHog (analytics), but **no API keys are required to build or run the app**. When keys are not configured, both SDKs are silently skipped.
+
+### Free build (recommended for contributors)
+
+Builds a fully functional app **without** Pro UI (no wishlist icon, no billing upsell):
 
 ```bash
 ./gradlew assembleFreeDebug
 ```
 
-If you want to enable crash reporting or analytics locally, add to `local.properties`:
+APK output: `app/build/outputs/apk/free/debug/app-free-debug.apk`
+
+### Pro build
+
+Requires the private `betamuncher-premium` repo cloned at `../betamuncher-premium/premium`:
+
+```bash
+./gradlew assembleProDebug
+```
+
+The premium module must implement `PremiumFeatures.isProBuild = true` in `PremiumFeaturesImpl`.
+
+### Optional local.properties
 
 ```properties
 SENTRY_DSN=your_dsn_here

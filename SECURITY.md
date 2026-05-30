@@ -36,6 +36,7 @@ This security policy covers:
 
 - Authentication bypass or session hijacking
 - Data leakage (cookie exposure, device ID exposure)
+- Improper handling of Google Play session cookies (`CookieStore`, `PlayCookieHelper`, WebView login flow)
 - SQL injection or other injection attacks
 - Cross-site scripting (XSS) on the website
 - Unauthorized access to user data

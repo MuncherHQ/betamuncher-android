@@ -4,84 +4,181 @@ A free Android app that finds open beta programs for your installed Google Play 
 
 ## Open Core Model
 
-BetaMuncher's core scanning, UI, and privacy-sensitive code (login flow, data sync, cookie handling) are fully open source under GPL-3.0-or-later. Premium features (auto-enrollment, wishlist monitoring, batch operations) are available in the Google Play version. This repo builds a complete, functional free version of the app.
+BetaMuncher's core scanning, UI, and privacy-sensitive code (login flow, data sync, cookie handling) are fully open source under GPL-3.0-or-later. Premium features (wishlist monitoring, auto-enrollment, in-app batch enroll) ship only in the **pro** Play Store flavor. The **free** flavor is a complete app with no Pro upsell UI — wishlist and other Pro entry points are hidden entirely.
 
-| What's Open | What's Premium |
+| Free (`assembleFree*`) | Pro (`assemblePro*`, Play Store) |
 | --- | --- |
-| Beta scanning for installed apps | Wishlist monitoring & auto-checking |
-| Google Play session & cookie handling | Auto-enrollment when slots open |
-| One-click enrollment | Batch enroll/unenroll |
-| Slot-opening notifications | Advanced notification scheduling |
-| Search, filter, sort | Enrollment history |
-| Version changelog tracking | — |
-| Crowdsourced directory | — |
+| Beta scanning for installed apps | Everything in free, plus: |
+| Google Play session & cookie handling | Wishlist monitoring & auto-checking |
+| One-click enrollment (opens Play in browser) | In-app batch enroll/unenroll |
+| In-app enrollment — single app (experimental, Settings) | In-app batch enroll/unenroll (Pro subscription) |
+| Slot-opening notifications | Optional auto-enroll when slots open (Settings, off by default) |
+| Search, filter, sort, grid/list view | Enrollment history & subscription billing |
+| Version changelog tracking | Wishlist screen & slot notifications |
+| App hide list | |
+| Crowdsourced directory | |
+| Configurable scan interval | |
 
 ## How It Works
 
-BetaMuncher runs on your Android device and uses your own Google Play session to detect which of your installed apps have open beta programs available. Discovered betas are anonymously reported to the server, building a crowdsourced directory visible to everyone.
+BetaMuncher runs on your Android device and uses your own Google Play session to detect which of your installed apps have open beta programs available. You sign in once through Google (Chrome Custom Tab with in-app browser fallback); session cookies are stored on-device (encrypted) and used for status checks. Discovered betas can be anonymously reported to the server, building a crowdsourced directory visible to everyone.
 
-## Features
+Status is determined by scraping Google Play's beta testing HTML (`/apps/testing/{package}`). The parser recognizes open, enrolled, full, none, and unknown states, including messages like "already a beta tester" and "account isn't eligible".
 
-- **Beta detection** — Detects open, enrolled, full, and closed beta programs for all installed apps
-- **Search & filter** — Search apps by name or package, filter by beta status
-- **Sort** — Sort by status, name (A-Z/Z-A), or recently checked
-- **Grid/list view** — Toggle between list and grid layouts
-- **One-click enrollment** — Enroll, leave, or view beta programs directly from the app
-- **In-app enrollment** — (Experimental) Enroll/leave betas without opening the browser
-- **Slot-opening notifications** — Get notified when a previously full beta opens slots
-- **App hide list** — Long-press to hide apps you don't want to see
-- **Version changelog tracking** — Track beta version changes with changelog history
-- **Configurable scan interval** — Check for betas every 1, 3, 6, 12, or 24 hours
-- **Crowdsourced directory** — Anonymously contribute to the open betas directory
+## Features (free build)
+
+- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps
+- **Search & filter** — Search by name or package; filter by status
+- **Sort** — By status, name (A–Z / Z–A), or recently checked
+- **Grid/list view** — Toggle layouts from the top bar
+- **One-click enrollment** — Opens the Play beta page in your browser (default)
+- **In-app enrollment** — (Experimental, Settings) Enroll or leave a single app without the browser
+- **Enroll all** — Opens the Play beta page for each open app (browser, not in-app batch)
+- **Slot-opening notifications** — Alert when a full/closed beta opens slots
+- **App hide list** — Long-press to hide apps from the main list
+- **Version changelog** — Track beta version changes per app
+- **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
+- **Crowdsourced directory** — Opt-in anonymous status sharing
+
+Pro-only features (wishlist icon, wishlist screen, in-app batch enroll-all, billing) are **not shown** in the free flavor.
 
 ## Project Structure
 
 ```
 betamuncher-android/        (this repo — public, open source)
-├── app/                    — Application shell (entry point, Hilt app)
-├── core/                   — Shared library module (all features, UI, data layer)
-├── gradle/                 — Gradle wrapper
-├── build.gradle.kts        — Root build config
-├── settings.gradle.kts     — Module includes (app, core, optional premium)
+├── app/
+│   ├── src/main/           — MainActivity, BetaMuncherApp
+│   └── src/free/           — Free-flavor Hilt module (NoOpPremiumFeatures)
+├── core/                   — Shared library (data, UI, workers, theme)
+├── gradle/
+├── build.gradle.kts
+├── settings.gradle.kts     — Includes :premium when sibling repo exists
 ├── LICENSE                 — GPL-3.0-or-later
-├── CLAUDE.md               — AI assistant guidance
-├── AGENTS.md               — AI agent quick reference
+├── CLAUDE.md
+├── AGENTS.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 └── CODE_OF_CONDUCT.md
 
-betamuncher-premium/        (private repo — premium features)
-└── premium/                — Premium Android module (billing, auto-enrollment, wishlist)
+betamuncher-premium/        (private repo — optional for pro builds)
+└── premium/                — Billing, PremiumFeaturesImpl, wishlist logic
 ```
 
-The app uses a multi-module architecture:
-
-- **`core/`** — All shared code: data layer, UI screens, DI, workers, theme. This is what gets audited.
-- **`app/`** — Thin application shell with `BetaMuncherApp` and `MainActivity`. Defines product flavors (`free` and `pro`).
-- **`premium/`** _(private repo)_ — Premium feature implementations. Only included in the Play Store build.
+- **`core/`** — All shared code: data layer, UI, DI (except flavor-specific premium binding), workers.
+- **`app/`** — Application shell. Product flavors: **`free`** (F-Droid / open source) and **`pro`** (Play Store).
+- **`premium/`** _(private)_ — Real premium implementation; linked only for `pro` via `proImplementation`.
 
 ## Development
 
-> Requires **Android Studio** with Kotlin and Compose plugins
+> Requires **Android Studio** with Kotlin and Compose plugins. **JDK 21** recommended.
 
 ```bash
-# Free build (from this repo alone)
+# Free build (this repo alone — no premium module required)
 ./gradlew assembleFreeDebug
 ./gradlew assembleFreeRelease
 
-# Pro build (requires premium module adjacent)
+# Pro build (requires ../betamuncher-premium/premium cloned adjacent)
 ./gradlew assembleProDebug
 ./gradlew assembleProRelease
+
+# Unit tests
+./gradlew :core:testDebugUnitTest
 ```
+
+Output APK (free debug): `app/build/outputs/apk/free/debug/app-free-debug.apk`
+
+### Free vs pro behavior
+
+| | Free flavor | Pro flavor |
+| --- | --- | --- |
+| `PremiumFeatures` binding | `NoOpPremiumFeatures` (`app/src/free/.../PremiumModule.kt`) | `PremiumFeaturesImpl` (premium module) |
+| `isProBuild` | `false` — Pro UI hidden | `true` — wishlist & billing UI shown |
+| `isPremium` | always `false` | subscription state from billing |
+
+When updating the premium module, `PremiumFeaturesImpl` must implement `override val isProBuild = true`.
+
+## Play Store release (pro bundle)
+
+Use the **pro** flavor for Google Play. The **free** flavor is for F-Droid / sideloading and does not include billing or wishlist.
+
+### 1. Clone the premium repo
+
+Both repos must sit side by side:
+
+```
+C:\@Farzad\Repos\betamuncher\
+├── betamuncher-android\
+└── betamuncher-premium\
+    └── premium\
+```
+
+Gradle auto-includes `:premium` when that folder exists (`settings.gradle.kts`).
+
+### 2. Create a release keystore (once)
+
+From PowerShell:
+
+```powershell
+cd C:\@Farzad\Repos\betamuncher\betamuncher-android
+keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
+```
+
+Add signing entries to `local.properties` (see `local.properties.example`). The keystore file is gitignored (`*.jks`).
+
+### 3. Configure Google Play Billing
+
+In [Play Console](https://play.google.com/console) → your app → **Monetize** → **Subscriptions**, create a subscription with product ID **`betamuncher_pro`** (or set `SUBSCRIPTION_PRODUCT_ID` in `gradle.properties` / premium `build.gradle.kts`).
+
+Upload at least one **pro** build before subscriptions can be tested.
+
+### 4. Build the App Bundle (AAB)
+
+```powershell
+cd C:\@Farzad\Repos\betamuncher\betamuncher-android
+.\gradlew.bat bundleProRelease
+```
+
+Output: `app\build\outputs\bundle\proRelease\app-pro-release.aab`
+
+For a local test APK instead:
+
+```powershell
+.\gradlew.bat assembleProDebug
+```
+
+Output: `app\build\outputs\apk\pro\debug\app-pro-debug.apk`
+
+### 5. Upload to Play Console
+
+Play Console → **Release** → **Production** (or internal testing) → **Create new release** → upload `app-pro-release.aab`.
+
+Use **internal testing** first to verify wishlist icon, subscription purchase flow, and in-app batch enroll.
+
+### Troubleshooting
+
+| Issue | Fix |
+| --- | --- |
+| `:premium` not found | Clone `betamuncher-premium` adjacent to android repo |
+| Release build unsigned | Set `RELEASE_*` keys in `local.properties` |
+| Wishlist / billing missing | Must be **pro** flavor (`isProBuild = true`), not free |
+| Purchase flow does nothing | Create subscription `betamuncher_pro` in Play Console; test with licensed tester account |
 
 ## Privacy & Analytics
 
 BetaMuncher uses **Sentry** for crash reporting and **PostHog** for product analytics. Both are opt-out:
 
-- **Crash reporting** (Sentry) — Captures crashes and ANRs to help fix bugs. No personal data is collected. Opt out in Settings > Privacy.
-- **Product analytics** (PostHog) — Tracks anonymous usage events (screen views, sync counts, enrollment actions) to improve the app. Opt out in Settings > Privacy.
+- **Crash reporting** (Sentry) — Crashes and ANRs only. No personal data. Opt out in Settings → Privacy.
+- **Product analytics** (PostHog) — Anonymous usage events (screens, sync counts). Opt out in Settings → Privacy.
 
-Both SDKs are **disabled by default** for open-source builds — they only activate when API keys are configured in `local.properties`. If you build from source without keys, no data is ever sent.
+Both SDKs are **disabled when API keys are blank** in `local.properties`. Open-source builds without keys send no data.
+
+Optional keys (gitignored `local.properties`):
+
+```properties
+SENTRY_DSN=
+POSTHOG_API_KEY=
+SYNC_HMAC_SECRET=    # HMAC signing for crowdsource uploads
+```
 
 ## Legal
 
