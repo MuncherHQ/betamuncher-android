@@ -26,7 +26,14 @@ class BackendSyncService @Inject constructor(
      */
     suspend fun sync(reports: List<BetaStatusEntity>) = withContext(Dispatchers.IO) {
         if (reports.isEmpty()) return@withContext
+        if (BuildConfig.SYNC_HMAC_SECRET.isBlank()) return@withContext
 
+        reports.chunked(MAX_APPS_PER_REQUEST).forEach { chunk ->
+            postChunk(chunk)
+        }
+    }
+
+    private fun postChunk(reports: List<BetaStatusEntity>) {
         try {
             val deviceId = deviceIdStore.getDeviceId()
             val json = buildJsonBody(reports)
@@ -79,5 +86,6 @@ class BackendSyncService @Inject constructor(
     companion object {
         private const val TAG = "BackendSyncService"
         private const val BASE_URL = "https://betamuncher.com"
+        private const val MAX_APPS_PER_REQUEST = 500
     }
 }

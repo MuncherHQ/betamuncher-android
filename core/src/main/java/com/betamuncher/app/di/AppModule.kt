@@ -42,7 +42,8 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient =
+    @Named("play")
+    fun providePlayOkHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
             .followRedirects(false)
             .connectTimeout(10, TimeUnit.SECONDS)

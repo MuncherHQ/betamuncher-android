@@ -17,4 +17,6 @@ object PreferencesKeys {
     val IN_APP_ENROLLMENT = booleanPreferencesKey("in_app_enrollment")
     val CRASH_REPORTING_ENABLED = booleanPreferencesKey("crash_reporting_enabled")
     val ANALYTICS_ENABLED = booleanPreferencesKey("analytics_enabled")
+    val PRIVACY_CONSENT_COMPLETED = booleanPreferencesKey("privacy_consent_completed")
+    val AUTO_ENROLL_ENABLED = booleanPreferencesKey("auto_enroll_enabled")
 }

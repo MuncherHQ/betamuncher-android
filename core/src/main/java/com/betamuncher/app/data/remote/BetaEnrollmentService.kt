@@ -5,12 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 sealed class EnrollmentResult {
@@ -22,7 +22,7 @@ sealed class EnrollmentResult {
 
 @Singleton
 class BetaEnrollmentService @Inject constructor(
-    private val okHttpClient: OkHttpClient,
+    @Named("play") private val okHttpClient: OkHttpClient,
     private val cookieStore: CookieStore,
 ) {
     private val mutex = Mutex()
@@ -62,13 +62,22 @@ class BetaEnrollmentService @Inject constructor(
                 val pageRequest = Request.Builder()
                     .url("https://play.google.com/apps/testing/$packageName")
                     .header("Cookie", cookies)
-                    .header("User-Agent", USER_AGENT)
+                    .header("User-Agent", PlayHttpConstants.USER_AGENT)
                     .build()
 
                 val pageResponse = okHttpClient.newCall(pageRequest).execute()
                 val pageBody = pageResponse.use { resp ->
+                    // followRedirects(false) — session expiry surfaces as redirect, not final URL
+                    if (resp.isRedirect || resp.code in REDIRECT_CODES) {
+                        cookieStore.clear()
+                        return@withContext EnrollmentResult.NoCookies
+                    }
                     if (!resp.isSuccessful) {
                         return@withContext EnrollmentResult.Error("Failed to load beta page (${resp.code})")
+                    }
+                    if (resp.request.url.host.contains("accounts.google.com")) {
+                        cookieStore.clear()
+                        return@withContext EnrollmentResult.NoCookies
                     }
                     resp.body?.string()
                         ?: return@withContext EnrollmentResult.Error("Empty response")
@@ -86,7 +95,7 @@ class BetaEnrollmentService @Inject constructor(
                 val actionRequest = Request.Builder()
                     .url("https://play.google.com/apps/testing/$packageName")
                     .header("Cookie", cookies)
-                    .header("User-Agent", USER_AGENT)
+                    .header("User-Agent", PlayHttpConstants.USER_AGENT)
                     .header("X-Same-Domain", "1")
                     .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
                     .header("X-CSRFToken", csrfToken)
@@ -112,20 +121,12 @@ class BetaEnrollmentService @Inject constructor(
         return CSRF_REGEX.find(html)?.groupValues?.get(1)
     }
 
-    private fun buildActionPayload(packageName: String, action: String): String {
-        // Google Play uses a batch-execute style payload for opt-in/out
-        val inner = JSONArray().apply {
-            put(packageName)
-            put(action)
-        }
-        return JSONArray().apply { put(inner) }.toString()
-    }
+    private fun buildActionPayload(packageName: String, action: String): String =
+        """[["$packageName","$action"]]"""
 
     companion object {
         private const val RATE_LIMIT_MS = 5_000L
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val CSRF_REGEX = Regex("""CSRFToken['":\s]+['"]([^'"]+)['"]""")
+        private val REDIRECT_CODES = 301..303
     }
 }

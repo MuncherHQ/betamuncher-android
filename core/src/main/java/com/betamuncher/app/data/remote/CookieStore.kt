@@ -20,7 +20,7 @@ class CookieStore(context: Context) {
     )
 
     fun saveCookies(cookies: String) {
-        prefs.edit().putString(KEY_COOKIES, cookies).apply()
+        prefs.edit().putString(KEY_COOKIES, cookies).commit()
     }
 
     fun getCookies(): String? = prefs.getString(KEY_COOKIES, null)
@@ -28,7 +28,7 @@ class CookieStore(context: Context) {
     fun hasCookies(): Boolean = getCookies() != null
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
     }
 
     companion object {

@@ -10,6 +10,7 @@ import com.betamuncher.app.data.local.entity.BetaVersionEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
 import javax.inject.Inject
 
 data class SyncResult(
@@ -25,6 +26,8 @@ class BetaRepository @Inject constructor(
     private val db: AppDatabase,
 ) {
 
+    private val syncMutex = Mutex()
+
     fun getAllBetaStatusFlow(): Flow<List<BetaStatusEntity>> = betaDao.getAllFlow()
 
     suspend fun getAllBetaStatuses(): List<BetaStatusEntity> = betaDao.getAll()
@@ -35,6 +38,18 @@ class BetaRepository @Inject constructor(
      */
     suspend fun syncAll(
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
+    ): SyncResult {
+        // Skip if a sync is already in flight (e.g. Worker + ViewModel racing)
+        if (!syncMutex.tryLock()) return SyncResult(0, 0)
+        return try {
+            doSyncAll(onProgress)
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun doSyncAll(
+        onProgress: (checked: Int, total: Int) -> Unit,
     ): SyncResult {
         val installed = appRepository.getInstalledUserApps()
         val installedPackages = installed.map { it.packageName }
@@ -51,7 +66,9 @@ class BetaRepository @Inject constructor(
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
             val existing = existingMap[app.packageName]
-            existing == null || (now - existing.checkedAt) > CACHE_MAX_AGE
+            existing == null ||
+                existing.status == BetaStatus.UNKNOWN.name ||
+                (now - existing.checkedAt) > CACHE_MAX_AGE
         }
 
         if (toCheck.isEmpty()) {

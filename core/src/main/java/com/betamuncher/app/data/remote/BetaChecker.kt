@@ -9,50 +9,21 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import javax.inject.Inject
+import javax.inject.Named
 import kotlin.random.Random
 
 class BetaChecker @Inject constructor(
-    private val okHttpClient: OkHttpClient,
+    @Named("play") private val okHttpClient: OkHttpClient,
     private val cookieStore: CookieStore,
     private val parser: BetaHtmlParser,
 ) {
 
     /**
      * Check beta status for a single package.
-     * Returns [BetaStatus.UNKNOWN] if cookies are missing or expired.
+     * Throws [AuthenticationRequiredException] when cookies are missing or expired.
      */
     suspend fun checkBeta(packageName: String): BetaStatus = withContext(Dispatchers.IO) {
-        if (!PackageNameValidator.isValid(packageName)) return@withContext BetaStatus.UNKNOWN
-        val cookies = cookieStore.getCookies() ?: return@withContext BetaStatus.UNKNOWN
-
-        val request = Request.Builder()
-            .url("https://play.google.com/apps/testing/$packageName")
-            .header("Cookie", cookies)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-            )
-            .build()
-
-        try {
-            val response = okHttpClient.newCall(request).execute()
-            response.use { resp ->
-                // 302 redirect means cookies expired
-                if (resp.isRedirect) {
-                    return@withContext BetaStatus.UNKNOWN
-                }
-
-                if (resp.code == 404) {
-                    return@withContext BetaStatus.NONE
-                }
-
-                val body = resp.body?.string() ?: return@withContext BetaStatus.UNKNOWN
-                parser.parse(body)
-            }
-        } catch (_: IOException) {
-            BetaStatus.UNKNOWN
-        }
+        checkBetaDetailed(packageName).status
     }
 
     /**
@@ -60,32 +31,41 @@ class BetaChecker @Inject constructor(
      */
     suspend fun checkBetaDetailed(packageName: String): BetaInfo = withContext(Dispatchers.IO) {
         if (!PackageNameValidator.isValid(packageName)) return@withContext BetaInfo(BetaStatus.UNKNOWN)
-        val cookies = cookieStore.getCookies() ?: return@withContext BetaInfo(BetaStatus.UNKNOWN)
+        val cookies = cookieStore.getCookies() ?: throw AuthenticationRequiredException()
 
         val request = Request.Builder()
             .url("https://play.google.com/apps/testing/$packageName")
             .header("Cookie", cookies)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-            )
+            .header("User-Agent", PlayHttpConstants.USER_AGENT)
             .build()
 
         try {
             val response = okHttpClient.newCall(request).execute()
             response.use { resp ->
-                if (resp.isRedirect) {
-                    return@withContext BetaInfo(BetaStatus.UNKNOWN)
+                if (resp.isRedirect || resp.code in REDIRECT_CODES) {
+                    cookieStore.clear()
+                    throw AuthenticationRequiredException()
                 }
 
                 if (resp.code == 404) {
                     return@withContext BetaInfo(BetaStatus.NONE)
                 }
 
+                if (resp.request.url.host.contains("accounts.google.com")) {
+                    cookieStore.clear()
+                    throw AuthenticationRequiredException()
+                }
+
                 val body = resp.body?.string() ?: return@withContext BetaInfo(BetaStatus.UNKNOWN)
-                parser.parseDetailed(body)
+                val info = parser.parseDetailed(body)
+                if (info.status == BetaStatus.UNKNOWN && parser.isSignInPage(body)) {
+                    cookieStore.clear()
+                    throw AuthenticationRequiredException()
+                }
+                info
             }
+        } catch (e: AuthenticationRequiredException) {
+            throw e
         } catch (_: IOException) {
             BetaInfo(BetaStatus.UNKNOWN)
         }
@@ -126,5 +106,9 @@ class BetaChecker @Inject constructor(
             }
         }
         results
+    }
+
+    companion object {
+        private val REDIRECT_CODES = 301..303
     }
 }
