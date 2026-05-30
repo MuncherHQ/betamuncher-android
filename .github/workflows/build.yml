@@ -24,8 +24,49 @@ jobs:
       - name: Build free debug APK
         run: ./gradlew assembleFreeDebug
 
+      - name: Build pro debug APK
+        run: |
+          if [ -d "../betamuncher-premium/premium" ]; then
+            ./gradlew assembleProDebug
+          else
+            echo "Premium module not present — skipping pro build"
+          fi
+
+      - name: Bundle pro release (Play Store)
+        run: |
+          if [ -d "../betamuncher-premium/premium" ]; then
+            if [ -n "${{ secrets.RELEASE_STORE_FILE }}" ]; then
+              cat >> local.properties <<EOF
+          RELEASE_STORE_FILE=${{ secrets.RELEASE_STORE_FILE }}
+          RELEASE_STORE_PASSWORD=${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD=${{ secrets.RELEASE_KEY_PASSWORD }}
+          EOF
+              ./gradlew bundleProRelease
+            else
+              echo "Release signing secrets not configured — skipping bundleProRelease"
+            fi
+          else
+            echo "Premium module not present — skipping bundleProRelease"
+          fi
+
       - name: Run unit tests
         run: ./gradlew :core:testDebugUnitTest
+
+      - name: Run premium unit tests
+        run: |
+          if [ -d "../betamuncher-premium/premium" ]; then
+            cd ../betamuncher-premium && ./gradlew :premium:testDebugUnitTest
+          else
+            echo "Premium module not present — skipping premium tests"
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: '**/build/test-results/**/*.xml'
 
       - name: Run lint
         run: ./gradlew lint

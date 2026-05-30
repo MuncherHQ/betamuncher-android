@@ -1,0 +1,24 @@
+# Copy to local.properties (gitignored) and fill in values.
+
+sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+
+# Optional — crash reporting & analytics (leave blank for OSS builds)
+SENTRY_DSN=
+POSTHOG_API_KEY=
+SYNC_HMAC_SECRET=
+
+# Optional — Sentry ProGuard upload (leave blank to skip mapping upload on release builds)
+SENTRY_ORG=
+SENTRY_PROJECT=
+SENTRY_AUTH_TOKEN=
+
+# Required for Play Store release upload (bundleProRelease / assembleProRelease)
+# Generate keystore (PowerShell, from repo root):
+#   keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
+RELEASE_STORE_FILE=C\:\\path\\to\\betamuncher-release.jks
+RELEASE_STORE_PASSWORD=your_store_password
+RELEASE_KEY_ALIAS=betamuncher
+RELEASE_KEY_PASSWORD=your_key_password
+
+# Optional — premium subscription product id (default in premium module: betamuncher_pro)
+# SUBSCRIPTION_PRODUCT_ID=betamuncher_pro

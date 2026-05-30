@@ -1,5 +1,20 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+fun readLocalProperty(key: String): String? {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        props.load(file.inputStream())
+    }
+    return props.getProperty(key)
+}
+
+fun secretProperty(key: String): String =
+    findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+        ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
+        ?: ""
 
 plugins {
     id("com.android.library")
@@ -10,7 +25,7 @@ plugins {
 
 android {
     namespace = "com.betamuncher.core"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26
@@ -18,9 +33,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
-        buildConfigField("String", "SYNC_HMAC_SECRET", "\"${findProperty("SYNC_HMAC_SECRET") ?: ""}\"")
-        buildConfigField("String", "SENTRY_DSN", "\"${findProperty("SENTRY_DSN") ?: ""}\"")
-        buildConfigField("String", "POSTHOG_API_KEY", "\"${findProperty("POSTHOG_API_KEY") ?: ""}\"")
+        buildConfigField("String", "SYNC_HMAC_SECRET", "\"${secretProperty("SYNC_HMAC_SECRET")}\"")
+        buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
+        buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
     }
 
     compileOptions {
@@ -99,8 +114,9 @@ dependencies {
     // Security (encrypted cookie storage)
     implementation(libs.security.crypto)
 
-    // WebView
+    // WebView + Custom Tabs
     implementation(libs.webkit)
+    implementation(libs.browser)
 
     // Sentry (crash reporting)
     api(libs.sentry.android)

@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -9,18 +10,44 @@ plugins {
     id("io.sentry.android.gradle")
 }
 
+fun readLocalProperty(key: String): String? {
+    val props = Properties()
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        props.load(file.inputStream())
+    }
+    return props.getProperty(key)
+}
+
+fun secretProperty(key: String): String =
+    findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+        ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
+        ?: ""
+
 android {
     namespace = "com.betamuncher.app"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.betamuncher.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storeFilePath = readLocalProperty("RELEASE_STORE_FILE")
+            if (storeFilePath != null) {
+                storeFile = file(storeFilePath)
+                storePassword = readLocalProperty("RELEASE_STORE_PASSWORD")
+                keyAlias = readLocalProperty("RELEASE_KEY_ALIAS")
+                keyPassword = readLocalProperty("RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -31,6 +58,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            val releaseSigning = signingConfigs.findByName("release")
+            if (releaseSigning?.storeFile?.exists() == true) {
+                signingConfig = releaseSigning
+            }
         }
     }
 
@@ -92,10 +123,22 @@ dependencies {
 }
 
 sentry {
-    org.set(findProperty("SENTRY_ORG")?.toString() ?: "")
-    projectName.set(findProperty("SENTRY_PROJECT")?.toString() ?: "")
-    authToken.set(findProperty("SENTRY_AUTH_TOKEN")?.toString() ?: "")
-    autoUploadProguardMapping.set(true)
+    org.set(secretProperty("SENTRY_ORG"))
+    projectName.set(secretProperty("SENTRY_PROJECT"))
+    authToken.set(secretProperty("SENTRY_AUTH_TOKEN"))
+    autoUploadProguardMapping.set(secretProperty("SENTRY_AUTH_TOKEN").isNotBlank())
     autoInstallation.enabled.set(false)
     tracingInstrumentation.enabled.set(false)
+}
+
+tasks.matching { it.name == "bundleProRelease" || it.name == "assembleProRelease" }.configureEach {
+    doFirst {
+        val releaseSigning = android.signingConfigs.findByName("release")
+        if (releaseSigning?.storeFile?.exists() != true) {
+            error(
+                "Release signing is not configured. Add RELEASE_* keys to local.properties " +
+                    "(see local.properties.example) before building for Play Store upload.",
+            )
+        }
+    }
 }
