@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -65,7 +66,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +80,7 @@ import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
+import com.betamuncher.app.ui.component.ProUpgradeDialog
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -92,11 +93,13 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isProBuild = viewModel.isProBuild
     val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
+    val subscriptionPriceLabel by viewModel.subscriptionPriceLabel.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
     var showUpgradeDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     // Fix 15: Read from ViewModel instead of directly from DataStore
     val inAppEnrollmentEnabled by viewModel.inAppEnrollmentEnabled.collectAsStateWithLifecycle()
@@ -114,18 +117,20 @@ fun HomeScreen(
         }
     }
 
-    // Premium upgrade dialog
+    LaunchedEffect(Unit) {
+        viewModel.billingMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     if (showUpgradeDialog) {
-        AlertDialog(
-            onDismissRequest = { showUpgradeDialog = false },
-            shape = MaterialTheme.shapes.extraLarge,
-            title = { Text(stringResource(R.string.home_upgrade_title)) },
-            text = { Text(stringResource(R.string.home_upgrade_message)) },
-            confirmButton = {
-                TextButton(onClick = { showUpgradeDialog = false }) {
-                    Text(stringResource(R.string.action_ok))
-                }
+        ProUpgradeDialog(
+            onDismiss = { showUpgradeDialog = false },
+            onSubscribe = {
+                showUpgradeDialog = false
+                (context as? Activity)?.let { viewModel.launchUpgrade(it) }
             },
+            priceLabel = subscriptionPriceLabel,
         )
     }
 
@@ -140,7 +145,7 @@ fun HomeScreen(
                     if (isPremium) onNavigateToWishlist()
                     else showUpgradeDialog = true
                 },
-                isPremium = isPremium,
+                showWishlist = isProBuild,
                 sortOption = (uiState as? HomeUiState.Success)?.sortOption,
                 onSortChanged = { viewModel.setSortOption(it) },
                 viewMode = (uiState as? HomeUiState.Success)?.viewMode,
@@ -165,6 +170,9 @@ fun HomeScreen(
                         viewModel = viewModel,
                         onNavigateToChangelog = onNavigateToChangelog,
                         inAppEnrollmentEnabled = inAppEnrollmentEnabled,
+                        isProBuild = isProBuild,
+                        isSubscribed = isPremium,
+                        onRequestUpgrade = { showUpgradeDialog = true },
                         enrollingPackages = enrollingPackages,
                         modifier = Modifier.padding(padding),
                     )
@@ -172,6 +180,12 @@ fun HomeScreen(
             }
             is HomeUiState.NeedAuth -> {
                 LaunchedEffect(Unit) { onNeedReauth() }
+                LoadingContent(
+                    progress = 0f,
+                    checked = 0,
+                    total = 0,
+                    modifier = Modifier.padding(padding),
+                )
             }
             is HomeUiState.Error -> ErrorContent(
                 message = state.message,
@@ -189,6 +203,9 @@ private fun SuccessContent(
     viewModel: HomeViewModel,
     onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
     inAppEnrollmentEnabled: Boolean,
+    isProBuild: Boolean,
+    isSubscribed: Boolean,
+    onRequestUpgrade: () -> Unit,
     enrollingPackages: Set<String>,
     modifier: Modifier = Modifier,
 ) {
@@ -226,21 +243,14 @@ private fun SuccessContent(
 
     Column(modifier = modifier.fillMaxSize()) {
         // Search bar
-        var searchQuery by rememberSaveable { mutableStateOf(state.searchQuery) }
         TextField(
-            value = searchQuery,
-            onValueChange = {
-                searchQuery = it
-                viewModel.updateSearchQuery(it)
-            },
+            value = state.searchQuery,
+            onValueChange = { viewModel.updateSearchQuery(it) },
             placeholder = { Text(stringResource(R.string.home_search_placeholder)) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = {
-                        searchQuery = ""
-                        viewModel.updateSearchQuery("")
-                    }) {
+                if (state.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.updateSearchQuery("") }) {
                         Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.home_search_clear))
                     }
                 }
@@ -294,11 +304,20 @@ private fun SuccessContent(
                         item(key = "enroll_all") {
                             Button(
                                 onClick = {
-                                    if (inAppEnrollmentEnabled) {
-                                        viewModel.enrollAll(openBetas.map { it.packageName })
-                                    } else {
-                                        for (app in openBetas) {
-                                            openBetaEnrollment(context, app.packageName)
+                                    when {
+                                        isProBuild && isSubscribed -> {
+                                            viewModel.enrollAll(openBetas.map { it.packageName })
+                                        }
+                                        isProBuild && !isSubscribed -> {
+                                            onRequestUpgrade()
+                                        }
+                                        inAppEnrollmentEnabled -> {
+                                            viewModel.enrollAll(openBetas.map { it.packageName })
+                                        }
+                                        else -> {
+                                            for (app in openBetas) {
+                                                openBetaEnrollment(context, app.packageName)
+                                            }
                                         }
                                     }
                                 },
@@ -412,7 +431,7 @@ private fun HomeTopBar(
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
     onWishlist: () -> Unit,
-    isPremium: Boolean,
+    showWishlist: Boolean,
     sortOption: SortOption?,
     onSortChanged: (SortOption) -> Unit,
     viewMode: ViewMode?,
@@ -458,9 +477,11 @@ private fun HomeTopBar(
                     }
                 }
             }
-            // Wishlist
-            IconButton(onClick = onWishlist) {
-                Icon(Icons.Outlined.Bookmarks, contentDescription = stringResource(R.string.home_wishlist))
+            // Wishlist (Pro builds only)
+            if (showWishlist) {
+                IconButton(onClick = onWishlist) {
+                    Icon(Icons.Outlined.Bookmarks, contentDescription = stringResource(R.string.home_wishlist))
+                }
             }
             // Refresh
             IconButton(onClick = onRefresh) {

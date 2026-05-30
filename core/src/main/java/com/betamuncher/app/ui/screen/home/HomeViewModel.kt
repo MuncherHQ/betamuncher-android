@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
+import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -10,7 +11,9 @@ import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.model.SortOption
+import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.EnrollmentResult
@@ -92,10 +95,15 @@ class HomeViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    val isProBuild: Boolean = premiumFeatures.isProBuild
+
     val isPremium: StateFlow<Boolean> = premiumFeatures.isPremium
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    // Fix 17: Channel instead of SharedFlow — events survive config changes
+    val subscriptionPriceLabel: StateFlow<String?> = premiumFeatures.subscriptionPriceLabel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val billingMessages = premiumFeatures.billingMessages
     private val _enrollmentEvents = Channel<EnrollmentEvent>(Channel.BUFFERED)
     val enrollmentEvents = _enrollmentEvents.receiveAsFlow()
 
@@ -138,7 +146,7 @@ class HomeViewModel @Inject constructor(
                         AppWithBeta(
                             packageName = entity.packageName,
                             appName = entity.appName,
-                            status = BetaStatus.valueOf(entity.status),
+                            status = entity.status.toBetaStatusOrUnknown(),
                             checkedAt = entity.checkedAt,
                             currentVersion = entity.currentVersion,
                         )
@@ -196,7 +204,7 @@ class HomeViewModel @Inject constructor(
                         AppWithBeta(
                             packageName = entity.packageName,
                             appName = entity.appName,
-                            status = BetaStatus.valueOf(entity.status),
+                            status = entity.status.toBetaStatusOrUnknown(),
                             checkedAt = entity.checkedAt,
                             currentVersion = entity.currentVersion,
                         )
@@ -225,6 +233,8 @@ class HomeViewModel @Inject constructor(
                     )
                     analyticsManager.addBreadcrumb("Sync completed: ${currentState.apps.size} apps", "sync")
                 }
+            } catch (_: AuthenticationRequiredException) {
+                _uiState.value = HomeUiState.NeedAuth
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Error(
                     message = e.message ?: "Failed to check betas",
@@ -343,9 +353,38 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    // Fix 10: Sequential enrollment with rate limit handling
     fun enrollAll(packages: List<String>) {
         viewModelScope.launch {
+            if (isProBuild && !premiumFeatures.isPremium.first()) {
+                _enrollmentEvents.send(
+                    EnrollmentEvent.Error("BetaMuncher Pro subscription required for batch enrollment"),
+                )
+                return@launch
+            }
+
+            if (isProBuild) {
+                for (packageName in packages) {
+                    _enrollingPackages.update { it + packageName }
+                }
+                val results = premiumFeatures.batchEnroll(packages)
+                results.forEach { (packageName, result) ->
+                    result.fold(
+                        onSuccess = {
+                            _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
+                            analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
+                        },
+                        onFailure = { error ->
+                            val message = error.message ?: "Enrollment failed"
+                            _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: $message"))
+                        },
+                    )
+                    _enrollingPackages.update { it - packageName }
+                }
+                delay(2000)
+                refresh()
+                return@launch
+            }
+
             for (packageName in packages) {
                 _enrollingPackages.update { it + packageName }
                 when (val result = enrollmentService.enroll(packageName)) {
@@ -357,7 +396,7 @@ class HomeViewModel @Inject constructor(
                         _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: ${result.message}"))
                     }
                     is EnrollmentResult.RateLimited -> {
-                        // Wait for rate limit then retry once
+                        // Shouldn't happen with the 5.1s inter-package delay, but retry as safety net
                         delay(5_500)
                         when (val retry = enrollmentService.enroll(packageName)) {
                             is EnrollmentResult.Success -> {
@@ -376,10 +415,17 @@ class HomeViewModel @Inject constructor(
                     }
                 }
                 _enrollingPackages.update { it - packageName }
-                delay(1000)
+                // 5.1s clears the service's 5s rate-limit window, avoiding redundant retries
+                delay(5_100L)
             }
             delay(2000)
             refresh()
+        }
+    }
+
+    fun launchUpgrade(activity: Activity) {
+        viewModelScope.launch {
+            premiumFeatures.launchPurchaseFlow(activity)
         }
     }
 }
