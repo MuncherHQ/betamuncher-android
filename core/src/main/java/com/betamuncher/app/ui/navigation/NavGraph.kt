@@ -13,6 +13,7 @@ import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.ui.screen.changelog.ChangelogScreen
 import com.betamuncher.app.ui.screen.home.HomeScreen
 import com.betamuncher.app.ui.screen.login.LoginScreen
+import com.betamuncher.app.ui.screen.enrollmenthistory.EnrollmentHistoryScreen
 import com.betamuncher.app.ui.screen.settings.HiddenAppsScreen
 import com.betamuncher.app.ui.screen.settings.SettingsScreen
 import com.betamuncher.app.ui.screen.wishlist.WishlistScreen
@@ -22,6 +23,7 @@ fun BetaMuncherNavGraph(
     navController: NavHostController,
     cookieStore: CookieStore,
     analyticsManager: AnalyticsManager,
+    proFeaturesEnabled: Boolean,
 ) {
     val startDestination = if (cookieStore.hasCookies()) {
         Screen.Home.route
@@ -73,13 +75,24 @@ fun BetaMuncherNavGraph(
                 onNavigateToHiddenApps = {
                     navController.navigate(Screen.HiddenApps.route)
                 },
+                onNavigateToEnrollmentHistory = {
+                    navController.navigate(Screen.EnrollmentHistory.route)
+                },
             )
         }
-        composable(Screen.Wishlist.route) {
-            LaunchedEffect(Unit) { analyticsManager.screen("Wishlist") }
-            WishlistScreen(
-                onBack = { navController.popBackStack() },
-            )
+        if (proFeaturesEnabled) {
+            composable(Screen.EnrollmentHistory.route) {
+                LaunchedEffect(Unit) { analyticsManager.screen("EnrollmentHistory") }
+                EnrollmentHistoryScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Screen.Wishlist.route) {
+                LaunchedEffect(Unit) { analyticsManager.screen("Wishlist") }
+                WishlistScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
         composable(Screen.HiddenApps.route) {
             LaunchedEffect(Unit) { analyticsManager.screen("HiddenApps") }

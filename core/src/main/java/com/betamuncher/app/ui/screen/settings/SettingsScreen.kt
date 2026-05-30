@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Policy
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +45,15 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,11 +72,20 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onLogout: () -> Unit,
     onNavigateToHiddenApps: () -> Unit,
+    onNavigateToEnrollmentHistory: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val isProBuild = viewModel.isProBuild
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        viewModel.billingMessages.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
 
     // Request notification permission when the user enables notifications
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -81,6 +96,7 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LargeTopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
@@ -220,31 +236,115 @@ fun SettingsScreen(
                 ),
             )
 
-            // In-app enrollment (experimental)
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_in_app_enrollment_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_in_app_enrollment_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Science,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.inAppEnrollmentEnabled,
-                        onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
-            )
+            // In-app enrollment (experimental) — free builds only; Pro uses batch enroll when subscribed
+            if (!isProBuild) {
+                ListItem(
+                    headlineContent = {
+                        Text(stringResource(R.string.settings_in_app_enrollment_title))
+                    },
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_in_app_enrollment_summary))
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Science,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = state.inAppEnrollmentEnabled,
+                            onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
+            }
+
+            if (isProBuild) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_pro_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_manage_subscription_title)) },
+                    supportingContent = { Text(stringResource(R.string.settings_manage_subscription_summary)) },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Subscriptions,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/account/subscriptions"),
+                            ),
+                        )
+                    },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_restore_purchases_title)) },
+                    supportingContent = { Text(stringResource(R.string.settings_restore_purchases_summary)) },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Subscriptions,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    modifier = Modifier.clickable { viewModel.restorePurchases() },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_auto_enroll_title)) },
+                    supportingContent = { Text(stringResource(R.string.settings_auto_enroll_summary)) },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Science,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = state.autoEnrollEnabled,
+                            onCheckedChange = { viewModel.setAutoEnrollEnabled(it) },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_enrollment_history_title)) },
+                    supportingContent = { Text(stringResource(R.string.settings_enrollment_history_summary)) },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.History,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    modifier = Modifier.clickable { onNavigateToEnrollmentHistory() },
+                    colors = ListItemDefaults.colors(
+                        containerColor = Color.Transparent,
+                    ),
+                )
+            }
 
             // Privacy
             Spacer(modifier = Modifier.height(8.dp))

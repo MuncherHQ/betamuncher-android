@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.wishlist
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AddToWishlistDialog
 import com.betamuncher.app.ui.component.BetaStatusChip
+import com.betamuncher.app.ui.component.ProUpgradeDialog
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -64,6 +67,24 @@ fun WishlistScreen(
     val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showAddDialog by remember { mutableStateOf(false) }
+    var showUpgradeDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    LaunchedEffect(isPremium) {
+        showUpgradeDialog = !isPremium
+    }
+
+    if (showUpgradeDialog) {
+        ProUpgradeDialog(
+            onDismiss = {
+                showUpgradeDialog = false
+                onBack()
+            },
+            onSubscribe = {
+                (context as? Activity)?.let { viewModel.launchUpgrade(it) }
+            },
+        )
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -90,37 +111,12 @@ fun WishlistScreen(
         },
     ) { padding ->
         if (!isPremium) {
+            // Upgrade dialog handles non-subscribers; keep screen shell for back navigation.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Bookmarks,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(R.string.wishlist_pro_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.wishlist_pro_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
+            )
         } else if (items.isEmpty()) {
             Box(
                 modifier = Modifier

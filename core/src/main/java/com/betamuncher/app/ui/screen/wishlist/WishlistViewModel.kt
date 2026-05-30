@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.wishlist
 
+import android.app.Activity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.dao.WishlistDao
@@ -30,12 +31,6 @@ class WishlistViewModel @Inject constructor(
     fun addToWishlist(packageName: String) {
         viewModelScope.launch {
             premiumFeatures.addToWishlist(packageName)
-            wishlistDao.upsert(
-                WishlistEntity(
-                    packageName = packageName,
-                    addedAt = System.currentTimeMillis(),
-                ),
-            )
             analyticsManager.capture("wishlist_added", mapOf("package" to packageName))
         }
     }
@@ -43,8 +38,13 @@ class WishlistViewModel @Inject constructor(
     fun removeFromWishlist(packageName: String) {
         viewModelScope.launch {
             premiumFeatures.removeFromWishlist(packageName)
-            wishlistDao.remove(packageName)
             analyticsManager.capture("wishlist_removed", mapOf("package" to packageName))
+        }
+    }
+
+    fun launchUpgrade(activity: Activity) {
+        viewModelScope.launch {
+            premiumFeatures.launchPurchaseFlow(activity)
         }
     }
 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +22,7 @@ data class SettingsState(
     val checkIntervalHours: Long = 12,
     val crowdsourceEnabled: Boolean = true,
     val inAppEnrollmentEnabled: Boolean = false,
+    val autoEnrollEnabled: Boolean = false,
     val crashReportingEnabled: Boolean = true,
     val analyticsEnabled: Boolean = true,
 )
@@ -30,7 +32,18 @@ class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val syncScheduler: SyncScheduler,
     private val analyticsManager: AnalyticsManager,
+    private val premiumFeatures: PremiumFeatures,
 ) : ViewModel() {
+
+    val isProBuild: Boolean = premiumFeatures.isProBuild
+
+    fun restorePurchases() {
+        viewModelScope.launch {
+            premiumFeatures.restorePurchases(notifyUser = true)
+        }
+    }
+
+    val billingMessages = premiumFeatures.billingMessages
 
     val state = context.settingsDataStore.data
         .map { prefs ->
@@ -39,6 +52,7 @@ class SettingsViewModel @Inject constructor(
                 checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
                 crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
+                autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,
                 crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,
                 analyticsEnabled = prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true,
             )
@@ -74,6 +88,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             context.settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.IN_APP_ENROLLMENT] = enabled
+            }
+        }
+    }
+
+    fun setAutoEnrollEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            context.settingsDataStore.edit { prefs ->
+                prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] = enabled
             }
         }
     }
