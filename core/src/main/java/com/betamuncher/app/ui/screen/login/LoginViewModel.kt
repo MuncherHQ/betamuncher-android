@@ -1,15 +1,25 @@
 package com.betamuncher.app.ui.screen.login
 
+import android.content.Context
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.lifecycle.ViewModel
 import com.betamuncher.app.data.remote.CookieStore
+import com.betamuncher.app.data.remote.PlayCookieHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 
+enum class LoginMode {
+    EXPLANATION,
+    CUSTOM_TAB,
+    WEB_VIEW,
+}
+
 data class LoginState(
-    val showWebView: Boolean = false,
+    val loginMode: LoginMode = LoginMode.EXPLANATION,
+    val awaitingCustomTabReturn: Boolean = false,
     val loginComplete: Boolean = false,
 )
 
@@ -21,12 +31,35 @@ class LoginViewModel @Inject constructor(
     private val _state = MutableStateFlow(LoginState())
     val state: StateFlow<LoginState> = _state.asStateFlow()
 
-    fun startLogin() {
-        _state.value = _state.value.copy(showWebView = true)
+    fun startLogin(context: Context) {
+        val customTabsAvailable = CustomTabsClient.getPackageName(context, null) != null
+        _state.value = if (customTabsAvailable) {
+            LoginState(loginMode = LoginMode.CUSTOM_TAB, awaitingCustomTabReturn = true)
+        } else {
+            LoginState(loginMode = LoginMode.WEB_VIEW)
+        }
+    }
+
+    fun useWebViewFallback() {
+        _state.value = _state.value.copy(
+            loginMode = LoginMode.WEB_VIEW,
+            awaitingCustomTabReturn = false,
+        )
+    }
+
+    fun checkCustomTabLogin() {
+        if (!_state.value.awaitingCustomTabReturn || _state.value.loginComplete) return
+        val cookies = PlayCookieHelper.collectPlayCookies() ?: return
+        if (PlayCookieHelper.hasAuthCookies(cookies)) {
+            onCookiesObtained(cookies)
+        }
     }
 
     fun onCookiesObtained(cookies: String) {
         cookieStore.saveCookies(cookies)
-        _state.value = _state.value.copy(loginComplete = true)
+        _state.value = _state.value.copy(
+            loginComplete = true,
+            awaitingCustomTabReturn = false,
+        )
     }
 }
