@@ -6,6 +6,7 @@ import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.util.NotificationHelper
+import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.core.BuildConfig
 import com.posthog.PostHog
 import com.posthog.android.PostHogAndroid
@@ -30,6 +31,9 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     @Inject
     lateinit var notificationHelper: NotificationHelper
 
+    @Inject
+    lateinit var premiumFeatures: PremiumFeatures
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // Default to DISABLED until preferences confirm opt-in.
@@ -51,14 +55,18 @@ class BetaMuncherApp : Application(), Configuration.Provider {
         initSentry()
         initPostHog()
         loadPreferencesAndObserve()
+        appScope.launch { premiumFeatures.initialize() }
     }
 
     private fun loadPreferencesAndObserve() {
         appScope.launch {
             // First emission: apply stored preferences before any events can leak
             val initialPrefs = settingsDataStore.data.first()
-            val crashEnabled = initialPrefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true
-            val analytEnabled = initialPrefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true
+            val consentCompleted = initialPrefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
+            val crashEnabled = consentCompleted &&
+                (initialPrefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: false)
+            val analytEnabled = consentCompleted &&
+                (initialPrefs[PreferencesKeys.ANALYTICS_ENABLED] ?: false)
 
             crashReportingEnabled = crashEnabled
             analyticsEnabled = analytEnabled
@@ -69,9 +77,10 @@ class BetaMuncherApp : Application(), Configuration.Provider {
             // Then observe ongoing changes
             settingsDataStore.data
                 .map { prefs ->
+                    val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
                     Pair(
-                        prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,
-                        prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true,
+                        consentCompleted && (prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: false),
+                        consentCompleted && (prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: false),
                     )
                 }
                 .collect { (crashEn, analytEn) ->
