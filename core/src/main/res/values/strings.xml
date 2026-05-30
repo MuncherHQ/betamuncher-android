@@ -19,7 +19,9 @@
     <!-- Home Screen -->
     <string name="home_title">BetaMuncher</string>
     <string name="home_upgrade_title">BetaMuncher Pro</string>
-    <string name="home_upgrade_message">Wishlist monitoring, auto-enrollment, and more are available with BetaMuncher Pro.</string>
+    <string name="home_upgrade_message">Wishlist monitoring and batch enrollment are available with BetaMuncher Pro.</string>
+    <string name="home_upgrade_subscribe">Subscribe</string>
+    <string name="home_upgrade_subscribe_price">Subscribe (%1$s)</string>
     <string name="home_search_placeholder">Search apps\u2026</string>
     <string name="home_search_clear">Clear</string>
     <string name="home_apps_count">%1$d of %2$d apps</string>
@@ -67,6 +69,11 @@
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_terms_of_use">Terms of Use</string>
     <string name="settings_sign_out">Sign out</string>
+    <string name="settings_manage_subscription_title">Manage subscription</string>
+    <string name="settings_manage_subscription_summary">View or cancel BetaMuncher Pro in Google Play</string>
+    <string name="settings_restore_purchases_title">Restore purchases</string>
+    <string name="settings_restore_purchases_summary">Re-check your BetaMuncher Pro subscription</string>
+    <string name="settings_pro_section">BetaMuncher Pro</string>
 
     <!-- Hidden Apps Screen -->
     <string name="hidden_apps_title">Hidden Apps</string>
@@ -78,16 +85,20 @@
     <string name="login_description">BetaMuncher needs access to your Google Play session to check which of your installed apps have open beta programs.</string>
     <string name="login_security_note">You\u2019ll sign in through Google\u2019s official page. Your credentials are never stored \u2014 only session cookies are kept on-device.</string>
     <string name="login_continue">Continue with Google</string>
+    <string name="login_continue_after_auth">Finished signing in? Continue</string>
+    <string name="login_2fa_hint">If prompted for 2-Step Verification, approve the notification on this device, then tap Continue below.</string>
     <string name="login_legal_prefix">By continuing, you agree to our </string>
     <string name="login_legal_terms">Terms of Use</string>
     <string name="login_legal_and"> and </string>
     <string name="login_legal_privacy">Privacy Policy</string>
+    <string name="login_custom_tab_title">Sign in with Google</string>
+    <string name="login_custom_tab_message">Complete sign-in in your browser, then return here. BetaMuncher will detect your Google Play session automatically.</string>
+    <string name="login_custom_tab_reopen">Reopen sign-in page</string>
+    <string name="login_custom_tab_fallback">Use in-app browser instead</string>
 
     <!-- Wishlist Screen -->
     <string name="wishlist_title">Wishlist</string>
     <string name="wishlist_add_app">Add app</string>
-    <string name="wishlist_pro_title">BetaMuncher Pro</string>
-    <string name="wishlist_pro_message">Wishlist monitoring is available with BetaMuncher Pro.</string>
     <string name="wishlist_empty_title">No wishlist items</string>
     <string name="wishlist_empty_message">Add apps you want to monitor for beta availability, even if they\u2019re not installed.</string>
 
@@ -120,4 +131,19 @@
     <string name="wishlist_dialog_label">Package name</string>
     <string name="wishlist_dialog_placeholder">com.example.app</string>
     <string name="wishlist_dialog_error">Enter a valid package name (e.g. com.example.app)</string>
+
+    <string name="settings_auto_enroll_title">Auto-enroll when slots open</string>
+    <string name="settings_auto_enroll_summary">Automatically join betas when a slot opens (installed apps and wishlist)</string>
+    <string name="settings_enrollment_history_title">Enrollment history</string>
+    <string name="settings_enrollment_history_summary">View recent in-app enrollments</string>
+
+    <!-- Enrollment history -->
+    <string name="enrollment_history_title">Enrollment history</string>
+    <string name="enrollment_history_empty">No enrollments recorded yet.</string>
+
+    <!-- Privacy consent (first run) -->
+    <string name="privacy_consent_title">Privacy choices</string>
+    <string name="privacy_consent_message">Before you start, choose whether to share optional diagnostic data. You can change these anytime in Settings.</string>
+    <string name="privacy_consent_legal_prefix">See our </string>
+    <string name="privacy_consent_continue">Continue</string>
 </resources>
