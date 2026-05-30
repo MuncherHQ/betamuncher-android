@@ -10,7 +10,13 @@ import kotlinx.coroutines.flow.flowOf
  */
 class NoOpPremiumFeatures : PremiumFeatures {
 
+    override val isProBuild: Boolean = false
+
     override val isPremium: Flow<Boolean> = flowOf(false)
+
+    override val subscriptionPriceLabel: Flow<String?> = flowOf(null)
+
+    override val billingMessages: Flow<String> = flowOf()
 
     override suspend fun autoEnroll(packageName: String): Result<Unit> =
         Result.failure(PremiumRequiredException())
@@ -31,4 +37,8 @@ class NoOpPremiumFeatures : PremiumFeatures {
     override suspend fun launchPurchaseFlow(activity: Activity) {
         // Open Play Store listing or show "premium not available" message
     }
+
+    override suspend fun initialize() = Unit
+
+    override suspend fun restorePurchases(notifyUser: Boolean) = Unit
 }

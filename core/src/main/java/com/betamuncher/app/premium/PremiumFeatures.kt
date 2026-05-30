@@ -10,8 +10,17 @@ import java.time.Instant
  */
 interface PremiumFeatures {
 
+    /** Whether this APK includes Pro-tier features (Play Store pro flavor). */
+    val isProBuild: Boolean
+
     /** Whether the user has an active premium subscription */
     val isPremium: Flow<Boolean>
+
+    /** Formatted subscription price from Play (e.g. "$2.99/month"), null until loaded */
+    val subscriptionPriceLabel: Flow<String?>
+
+    /** User-visible billing messages (restore result, purchase errors). */
+    val billingMessages: Flow<String>
 
     /** Auto-enroll in a beta when a slot opens */
     suspend fun autoEnroll(packageName: String): Result<Unit>
@@ -36,6 +45,12 @@ interface PremiumFeatures {
 
     /** Launch the subscription purchase flow */
     suspend fun launchPurchaseFlow(activity: Activity)
+
+    /** Restore billing state (pro builds). No-op on free tier. */
+    suspend fun initialize()
+
+    /** Re-query Play for active subscriptions (restore purchases). */
+    suspend fun restorePurchases(notifyUser: Boolean = false)
 }
 
 data class EnrollmentRecord(
