@@ -1,0 +1,62 @@
+{
+  "name": "Play Store Readiness",
+  "description": "High and medium priority items from Play readiness audit",
+  "tasks": [
+    {
+      "id": "1",
+      "title": "BillingManager: price label, restore, reconnect",
+      "priority": "high",
+      "status": "done",
+      "description": "Subscription price Flow, restorePurchases(), reconnect on billing disconnect"
+    },
+    {
+      "id": "2",
+      "title": "ProUpgradeDialog subscription price",
+      "priority": "high",
+      "status": "done",
+      "description": "Show formatted price from BillingManager in upsell dialog"
+    },
+    {
+      "id": "3",
+      "title": "Custom Tabs login with WebView fallback",
+      "priority": "high",
+      "status": "done",
+      "description": "Prefer Chrome Custom Tabs for Google sign-in; fall back to embedded WebView"
+    },
+    {
+      "id": "4",
+      "title": "First-run privacy consent dialog",
+      "priority": "high",
+      "status": "done",
+      "description": "Privacy consent on first launch using PreferencesKeys.PRIVACY_CONSENT_COMPLETED"
+    },
+    {
+      "id": "5",
+      "title": "WishlistManager syncWishlist wiring",
+      "priority": "medium",
+      "status": "done",
+      "description": "Wire WishlistManager.checkAllWishlistItems to BetaRepository.syncWishlist"
+    },
+    {
+      "id": "6",
+      "title": "Premium stub implementations",
+      "priority": "medium",
+      "status": "done",
+      "description": "autoEnroll, scheduleSlotNotification, getEnrollmentHistory stubs in premium module"
+    },
+    {
+      "id": "7",
+      "title": "Billing and premium unit tests",
+      "priority": "medium",
+      "status": "done",
+      "description": "Unit tests for BillingManager and PremiumFeaturesImpl"
+    },
+    {
+      "id": "8",
+      "title": "CI bundleProRelease step",
+      "priority": "medium",
+      "status": "done",
+      "description": "Add conditional bundleProRelease to GitHub Actions workflow"
+    }
+  ]
+}
