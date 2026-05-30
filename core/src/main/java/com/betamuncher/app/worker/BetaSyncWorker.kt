@@ -38,6 +38,9 @@ class BetaSyncWorker @AssistedInject constructor(
 
             // Sync wishlist items (premium only)
             val isPremium = premiumFeatures.isPremium.first()
+            val autoEnrollEnabled = applicationContext.settingsDataStore.data
+                .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
+                .first()
             if (isPremium) {
                 betaRepository.syncWishlist(wishlistDao)
             }
@@ -48,7 +51,7 @@ class BetaSyncWorker @AssistedInject constructor(
                 .first()
 
             if (crowdsourceEnabled) {
-                val betaReports = betaDao.getAll()
+                val betaReports = betaDao.getAllVisible()
                 backendSyncService.sync(betaReports)
             }
 
@@ -73,6 +76,11 @@ class BetaSyncWorker @AssistedInject constructor(
                 // Notify for SLOT OPENINGS (FULL/NONE → OPEN transitions)
                 val slotOpened = betaDao.getSlotOpenedBetas()
                 if (slotOpened.isNotEmpty()) {
+                    if (isPremium && autoEnrollEnabled) {
+                        slotOpened.forEach { entity ->
+                            premiumFeatures.autoEnroll(entity.packageName)
+                        }
+                    }
                     notificationHelper.showSlotOpenedNotification(slotOpened)
                     betaDao.markSlotOpenedNotified(
                         packages = slotOpened.map { it.packageName },
@@ -84,6 +92,11 @@ class BetaSyncWorker @AssistedInject constructor(
                 if (isPremium) {
                     val wishlistOpen = wishlistDao.getUnnotifiedOpenWishlist()
                     if (wishlistOpen.isNotEmpty()) {
+                        if (autoEnrollEnabled) {
+                            wishlistOpen.forEach { item ->
+                                premiumFeatures.autoEnroll(item.packageName)
+                            }
+                        }
                         notificationHelper.showWishlistOpenNotification(wishlistOpen)
                         wishlistDao.markNotified(
                             packages = wishlistOpen.map { it.packageName },
