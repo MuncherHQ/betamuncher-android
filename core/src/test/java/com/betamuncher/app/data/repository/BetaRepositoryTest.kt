@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.betamuncher.app.data.local.AppDatabase
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.BetaVersionDao
+import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
@@ -19,6 +20,7 @@ class BetaRepositoryTest {
 
     private val betaDao = mockk<BetaDao>()
     private val betaVersionDao = mockk<BetaVersionDao>()
+    private val wishlistDao = mockk<WishlistDao>()
     private val betaChecker = mockk<BetaChecker>()
     private val appRepository = mockk<AppRepository>()
     private val db = mockk<AppDatabase>()
@@ -42,7 +44,7 @@ class BetaRepositoryTest {
         coEvery { betaVersionDao.insertAll(any()) } just Runs
         coEvery { betaDao.removeUninstalled(any()) } just Runs
 
-        repository = BetaRepository(betaDao, betaVersionDao, betaChecker, appRepository, db)
+        repository = BetaRepository(betaDao, betaVersionDao, wishlistDao, betaChecker, appRepository, db)
     }
 
     @Test
