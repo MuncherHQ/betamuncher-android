@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
@@ -33,9 +34,18 @@ class SettingsViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val analyticsManager: AnalyticsManager,
     private val premiumFeatures: PremiumFeatures,
+    private val sessionRepository: SessionRepository,
 ) : ViewModel() {
 
     val isProBuild: Boolean = premiumFeatures.isProBuild
+
+    /** Clears the login session (cookie store + WebView cookies). Navigation is handled by the caller. */
+    fun logout(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            sessionRepository.logout()
+            onComplete()
+        }
+    }
 
     fun restorePurchases() {
         viewModelScope.launch {

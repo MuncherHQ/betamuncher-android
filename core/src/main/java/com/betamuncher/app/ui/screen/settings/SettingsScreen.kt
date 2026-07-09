@@ -448,9 +448,9 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Sign out
+            // Sign out — clear the session via the ViewModel, then navigate.
             OutlinedButton(
-                onClick = onLogout,
+                onClick = { viewModel.logout(onLogout) },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()

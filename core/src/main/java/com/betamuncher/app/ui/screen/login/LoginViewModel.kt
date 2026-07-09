@@ -3,12 +3,14 @@ package com.betamuncher.app.ui.screen.login
 import android.content.Context
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.lifecycle.ViewModel
-import com.betamuncher.app.data.remote.CookieStore
+import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.remote.PlayCookieHelper
+import com.betamuncher.app.data.repository.SessionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class LoginMode {
@@ -25,7 +27,7 @@ data class LoginState(
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val cookieStore: CookieStore,
+    private val sessionRepository: SessionRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LoginState())
@@ -56,10 +58,12 @@ class LoginViewModel @Inject constructor(
     }
 
     fun onCookiesObtained(cookies: String) {
-        cookieStore.saveCookies(cookies)
-        _state.value = _state.value.copy(
-            loginComplete = true,
-            awaitingCustomTabReturn = false,
-        )
+        viewModelScope.launch {
+            sessionRepository.saveSession(cookies)
+            _state.value = _state.value.copy(
+                loginComplete = true,
+                awaitingCustomTabReturn = false,
+            )
+        }
     }
 }
