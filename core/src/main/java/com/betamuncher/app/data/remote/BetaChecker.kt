@@ -66,8 +66,10 @@ class BetaChecker @Inject constructor(
             }
         } catch (e: AuthenticationRequiredException) {
             throw e
-        } catch (_: IOException) {
-            BetaInfo(BetaStatus.UNKNOWN)
+        } catch (e: IOException) {
+            // Transient failure (connectivity blip, timeout). Do NOT return UNKNOWN —
+            // the caller would persist it and clobber a previously-known status.
+            throw BetaCheckUnavailableException(packageName, e)
         }
     }
 
@@ -80,7 +82,11 @@ class BetaChecker @Inject constructor(
     ): Map<String, BetaStatus> = withContext(Dispatchers.IO) {
         val results = mutableMapOf<String, BetaStatus>()
         packages.forEachIndexed { index, pkg ->
-            results[pkg] = checkBeta(pkg)
+            try {
+                results[pkg] = checkBeta(pkg)
+            } catch (_: BetaCheckUnavailableException) {
+                // Skip transient failures — leave the cached status untouched.
+            }
             onProgress(index + 1, packages.size)
             if (index < packages.lastIndex) {
                 delay(Random.nextLong(200, 500))
@@ -99,7 +105,11 @@ class BetaChecker @Inject constructor(
     ): Map<String, BetaInfo> = withContext(Dispatchers.IO) {
         val results = mutableMapOf<String, BetaInfo>()
         packages.forEachIndexed { index, pkg ->
-            results[pkg] = checkBetaDetailed(pkg)
+            try {
+                results[pkg] = checkBetaDetailed(pkg)
+            } catch (_: BetaCheckUnavailableException) {
+                // Skip transient failures — leave the cached status untouched.
+            }
             onProgress(index + 1, packages.size)
             if (index < packages.lastIndex) {
                 delay(Random.nextLong(200, 500))
@@ -112,3 +122,13 @@ class BetaChecker @Inject constructor(
         private val REDIRECT_CODES = 301..303
     }
 }
+
+/**
+ * Thrown when a beta check fails for a transient reason (network error, timeout).
+ * Callers should skip the package and preserve any previously cached status rather
+ * than downgrading it to [BetaStatus.UNKNOWN].
+ */
+class BetaCheckUnavailableException(
+    packageName: String,
+    cause: Throwable,
+) : Exception("Beta check unavailable for $packageName", cause)

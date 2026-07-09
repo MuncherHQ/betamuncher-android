@@ -1,8 +1,8 @@
 package com.betamuncher.app.data.remote
 
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -57,7 +57,7 @@ class BetaCheckerTest {
             checker.checkBetaDetailed("com.example.app")
             error("Expected AuthenticationRequiredException")
         } catch (_: AuthenticationRequiredException) {
-            verify { cookieStore.clear() }
+            coVerify { cookieStore.clear() }
         }
     }
 
@@ -77,7 +77,7 @@ class BetaCheckerTest {
             checker.checkBetaDetailed("com.example.app")
             error("Expected AuthenticationRequiredException")
         } catch (_: AuthenticationRequiredException) {
-            verify { cookieStore.clear() }
+            coVerify { cookieStore.clear() }
         }
     }
 
@@ -116,7 +116,7 @@ class BetaCheckerTest {
         val info = checker.checkBetaDetailed("com.example.app")
 
         assertEquals(com.betamuncher.app.data.model.BetaStatus.ENROLLED, info.status)
-        verify(exactly = 0) { cookieStore.clear() }
+        coVerify(exactly = 0) { cookieStore.clear() }
     }
 
     @Test
@@ -126,6 +126,37 @@ class BetaCheckerTest {
         val status = checker.checkBeta("invalid package!")
 
         assertEquals(com.betamuncher.app.data.model.BetaStatus.UNKNOWN, status)
+    }
+
+    @Test
+    fun `checkBetaDetailed throws BetaCheckUnavailableException on network failure`() = runTest {
+        every { cookieStore.getCookies() } returns "valid=cookie"
+
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(any()) } returns call
+        every { call.execute() } throws java.io.IOException("timeout")
+
+        try {
+            checker.checkBetaDetailed("com.example.app")
+            error("Expected BetaCheckUnavailableException")
+        } catch (_: BetaCheckUnavailableException) {
+            // expected — must NOT clear cookies for a transient failure
+            coVerify(exactly = 0) { cookieStore.clear() }
+        }
+    }
+
+    @Test
+    fun `checkBatchDetailed skips packages that fail transiently`() = runTest {
+        every { cookieStore.getCookies() } returns "valid=cookie"
+
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(any()) } returns call
+        every { call.execute() } throws java.io.IOException("timeout")
+
+        val results = checker.checkBatchDetailed(listOf("com.example.app"))
+
+        // Failed package is absent from the map so the caller preserves its cached status.
+        assertEquals(emptyMap<String, BetaInfo>(), results)
     }
 
     private fun fakeResponse(
