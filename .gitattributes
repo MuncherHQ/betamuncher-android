@@ -1,0 +1,22 @@
+# Normalize line endings: store LF in the repo, check out native on each OS.
+# Ends the perpetual "modified" noise for Windows checkouts (autocrlf).
+* text=auto eol=lf
+
+# Scripts that must keep their platform-native endings.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+gradlew text eol=lf
+*.sh    text eol=lf
+
+# Binary assets: never touch.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.webp  binary
+*.gif   binary
+*.ico   binary
+*.jar   binary
+*.keystore binary
+*.jks   binary
+*.ttf   binary
+*.otf   binary
