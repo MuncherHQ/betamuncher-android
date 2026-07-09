@@ -92,7 +92,7 @@
     <string name="login_legal_and"> and </string>
     <string name="login_legal_privacy">Privacy Policy</string>
     <string name="login_custom_tab_title">Sign in with Google</string>
-    <string name="login_custom_tab_message">Complete sign-in in your browser, then return here. BetaMuncher will detect your Google Play session automatically.</string>
+    <string name="login_custom_tab_message">Finish signing in from your browser, then return here. BetaMuncher will detect your Google Play session automatically.</string>
     <string name="login_custom_tab_reopen">Reopen sign-in page</string>
     <string name="login_custom_tab_fallback">Use in-app browser instead</string>
 

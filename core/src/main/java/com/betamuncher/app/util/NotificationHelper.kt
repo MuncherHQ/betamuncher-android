@@ -1,6 +1,7 @@
 package com.betamuncher.app.util
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -75,6 +76,10 @@ class NotificationHelper @Inject constructor(
         showNotification(NOTIFICATION_ID_WISHLIST, title, body, highPriority = true)
     }
 
+    // The notify() call below is guarded by an explicit POST_NOTIFICATIONS runtime check,
+    // but lint's data-flow analysis doesn't credit the guard on pre-API-33 paths (where the
+    // permission is implicitly granted), so it is suppressed here.
+    @SuppressLint("MissingPermission")
     private fun showNotification(
         id: Int,
         title: String,

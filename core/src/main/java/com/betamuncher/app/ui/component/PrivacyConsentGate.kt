@@ -3,6 +3,7 @@ package com.betamuncher.app.ui.component
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,9 +20,12 @@ fun PrivacyConsentGate(
     content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val consentCompleted by context.settingsDataStore.data
-        .map { prefs -> prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false }
-        .collectAsStateWithLifecycle(initialValue = false)
+    // Hoist the flow with remember so the map operator isn't re-invoked on every recomposition.
+    val consentFlow = remember(context) {
+        context.settingsDataStore.data
+            .map { prefs -> prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false }
+    }
+    val consentCompleted by consentFlow.collectAsStateWithLifecycle(initialValue = false)
 
     if (!consentCompleted) {
         PrivacyConsentDialog(
