@@ -1,8 +1,8 @@
 package com.betamuncher.app.data.remote
 
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -96,7 +96,7 @@ class BetaEnrollmentServiceTest {
         val result = service.enroll("com.example.app")
 
         assertTrue(result is EnrollmentResult.NoCookies)
-        verify { cookieStore.clear() }
+        coVerify { cookieStore.clear() }
     }
 
     @Test
@@ -115,7 +115,7 @@ class BetaEnrollmentServiceTest {
         val result = service.enroll("com.example.app")
 
         assertTrue(result is EnrollmentResult.NoCookies)
-        verify { cookieStore.clear() }
+        coVerify { cookieStore.clear() }
     }
 
     @Test
