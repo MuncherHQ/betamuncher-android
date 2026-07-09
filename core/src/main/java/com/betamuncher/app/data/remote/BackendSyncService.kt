@@ -38,7 +38,7 @@ class BackendSyncService @Inject constructor(
             val deviceId = deviceIdStore.getDeviceId()
             val json = buildJsonBody(reports)
             val timestamp = System.currentTimeMillis().toString()
-            val signature = computeHmac(timestamp, deviceId, json)
+            val signature = signPayload(BuildConfig.SYNC_HMAC_SECRET, timestamp, deviceId, json)
 
             val request = Request.Builder()
                 .url("$BASE_URL/api/sync")
@@ -52,21 +52,13 @@ class BackendSyncService @Inject constructor(
             val response = okHttpClient.newCall(request).execute()
             response.use {
                 if (!it.isSuccessful) {
-                    Log.w(TAG, "Backend sync returned HTTP ${it.code}: ${it.body?.string()?.take(200)}")
+                    // Log the status only — response bodies can contain data and are readable via logcat.
+                    Log.w(TAG, "Backend sync returned HTTP ${it.code}")
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Backend sync failed", e)
         }
-    }
-
-    private fun computeHmac(timestamp: String, deviceId: String, body: String): String {
-        val secret = BuildConfig.SYNC_HMAC_SECRET
-        val message = "$timestamp:$deviceId:$body"
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        return mac.doFinal(message.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
     }
 
     private fun buildJsonBody(reports: List<BetaStatusEntity>): String {
@@ -87,5 +79,17 @@ class BackendSyncService @Inject constructor(
         private const val TAG = "BackendSyncService"
         private const val BASE_URL = "https://betamuncher.com"
         private const val MAX_APPS_PER_REQUEST = 500
+
+        /**
+         * HMAC-SHA256 over "timestamp:deviceId:body", hex-encoded. Pure and deterministic so
+         * the signing scheme can be verified in isolation.
+         */
+        fun signPayload(secret: String, timestamp: String, deviceId: String, body: String): String {
+            val message = "$timestamp:$deviceId:$body"
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+            return mac.doFinal(message.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
     }
 }

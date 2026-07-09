@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.login
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
@@ -276,6 +277,9 @@ private fun LoginCustomTabFlow(
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+// JavaScript is required for the Google sign-in flow. File/content access is explicitly
+// disabled below and navigation is restricted to Google domains, mitigating the XSS surface.
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
     val playTestingUrl = PLAY_TESTING_URL
@@ -334,6 +338,16 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.userAgentString = PlayHttpConstants.USER_AGENT
+
+                    // Defense-in-depth: this WebView holds live Google auth cookies, so deny
+                    // all file/content access. None of it is needed for the https:// login flow,
+                    // and allowFileAccess defaults to true on API 26-29.
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    settings.allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    settings.allowUniversalAccessFromFileURLs = false
 
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
