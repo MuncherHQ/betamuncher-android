@@ -123,9 +123,13 @@ Migrations: `MIGRATION_1_2`, `MIGRATION_2_3`.
 
 ### Analytics
 
-- **Sentry** — Crash reporting; manual init in `BetaMuncherApp`; `beforeSend` respects opt-out
-- **PostHog** — Product analytics; `AnalyticsManager` respects opt-out
-- Blank `BuildConfig` keys → no SDK init (safe for OSS builds)
+`AnalyticsManager` (in `core`) is an **SDK-free interface**, bound per flavor so the free/F-Droid APK never links Sentry or PostHog:
+
+- **Free flavor** → `NoOpAnalyticsManager` (core), bound by `app/src/free/.../di/AnalyticsModule.kt`. No analytics dependency on the classpath.
+- **Pro flavor** → `RealAnalyticsManager` (`app/src/pro/.../analytics/`), bound by `app/src/pro/.../di/AnalyticsModule.kt`. The only place that references the SDKs; `proImplementation` in `app/build.gradle.kts` supplies them.
+- `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
+- **Sentry** — Crash reporting; `beforeSend` respects the crash-reporting flag. **PostHog** — Product analytics; opt-in/out driven by consent.
+- Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
 
 ## Preferences
 
