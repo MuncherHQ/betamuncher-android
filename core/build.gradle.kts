@@ -33,7 +33,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
-        buildConfigField("String", "SYNC_HMAC_SECRET", "\"${secretProperty("SYNC_HMAC_SECRET")}\"")
         buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
         buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
     }
@@ -46,6 +45,22 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkDependencies = true
+        sarifReport = true
+        htmlReport = true
+        lintConfig = file("lint.xml")
+        // ExperimentalDetector crashes on Kotlin 2.3.x FIR resolution (a lint-engine bug,
+        // not a code issue). Disable it so lint can run and catch real problems.
+        disable += setOf("UnsafeOptInUsageError", "UnsafeOptInUsageWarning")
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -118,11 +133,8 @@ dependencies {
     implementation(libs.webkit)
     implementation(libs.browser)
 
-    // Sentry (crash reporting)
-    api(libs.sentry.android)
-
-    // PostHog (analytics)
-    api(libs.posthog.android)
+    // Analytics SDKs (Sentry/PostHog) are pro-flavor only — see app/build.gradle.kts.
+    // The free flavor binds NoOpAnalyticsManager and never links them (F-Droid clean).
 
     // Testing
     testImplementation(libs.junit)
@@ -130,4 +142,6 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.room.testing)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

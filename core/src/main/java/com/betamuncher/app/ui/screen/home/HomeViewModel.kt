@@ -1,23 +1,19 @@
 package com.betamuncher.app.ui.screen.home
 
 import android.app.Activity
-import android.content.Context
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dagger.hilt.android.qualifiers.ApplicationContext
-import com.betamuncher.app.data.local.PreferencesKeys
-import com.betamuncher.app.data.local.dao.BetaDao
-import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
-import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
+import com.betamuncher.app.data.repository.SessionRepository
+import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
@@ -81,11 +77,10 @@ sealed interface HomeUiState {
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val savedStateHandle: SavedStateHandle,
     private val betaRepository: BetaRepository,
-    private val betaDao: BetaDao,
-    private val cookieStore: CookieStore,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val sessionRepository: SessionRepository,
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
     private val premiumFeatures: PremiumFeatures,
@@ -115,6 +110,9 @@ class HomeViewModel @Inject constructor(
     private val _inAppEnrollmentEnabled = MutableStateFlow(false)
     val inAppEnrollmentEnabled: StateFlow<Boolean> = _inAppEnrollmentEnabled.asStateFlow()
 
+    private val _notificationsEnabled = MutableStateFlow(true)
+    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
+
     private var initialSortOption = SortOption.STATUS
     private var initialViewMode = ViewMode.LIST
 
@@ -128,16 +126,15 @@ class HomeViewModel @Inject constructor(
         // Load preferences FIRST, then start Room observer — prevents race where
         // Room emits cached data before sort/view prefs are loaded.
         viewModelScope.launch {
-            val prefs = context.settingsDataStore.data.first()
-            initialSortOption = prefs[PreferencesKeys.SORT_OPTION]?.let {
+            val prefs = userPreferencesRepository.getHomePreferences()
+            initialSortOption = prefs.sortOption?.let {
                 try { SortOption.valueOf(it) } catch (_: Exception) { null }
             } ?: SortOption.STATUS
-            initialViewMode = prefs[PreferencesKeys.VIEW_MODE]?.let {
+            initialViewMode = prefs.viewMode?.let {
                 try { ViewMode.valueOf(it) } catch (_: Exception) { null }
             } ?: ViewMode.LIST
 
-            val intervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L
-            syncScheduler.schedulePeriodicSync(intervalHours)
+            syncScheduler.schedulePeriodicSync(prefs.checkIntervalHours)
 
             // Now that prefs are loaded, start observing Room
             betaRepository.getAllBetaStatusFlow()
@@ -172,9 +169,13 @@ class HomeViewModel @Inject constructor(
 
         // Observe in-app enrollment preference
         viewModelScope.launch {
-            context.settingsDataStore.data
-                .map { it[PreferencesKeys.IN_APP_ENROLLMENT] ?: false }
+            userPreferencesRepository.inAppEnrollmentEnabled
                 .collect { _inAppEnrollmentEnabled.value = it }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.notificationsEnabled
+                .collect { _notificationsEnabled.value = it }
         }
 
         // Trigger initial sync
@@ -182,7 +183,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
-        if (!cookieStore.hasCookies()) {
+        if (!sessionRepository.isLoggedIn()) {
             _uiState.value = HomeUiState.NeedAuth
             return
         }
@@ -192,7 +193,7 @@ class HomeViewModel @Inject constructor(
             try {
                 betaRepository.syncAll { checked, total ->
                     _uiState.value = HomeUiState.Loading(
-                        progress = checked.toFloat() / total,
+                        progress = if (total > 0) checked.toFloat() / total else 0f,
                         checked = checked,
                         total = total,
                     )
@@ -273,11 +274,7 @@ class HomeViewModel @Inject constructor(
             _uiState.value = current.copy(sortOption = option)
         }
         viewModelScope.launch {
-            context.settingsDataStore.updateData { prefs ->
-                prefs.toMutablePreferences().apply {
-                    set(PreferencesKeys.SORT_OPTION, option.name)
-                }
-            }
+            userPreferencesRepository.setSortOption(option.name)
         }
     }
 
@@ -288,18 +285,14 @@ class HomeViewModel @Inject constructor(
             initialViewMode = newMode
             _uiState.value = current.copy(viewMode = newMode)
             viewModelScope.launch {
-                context.settingsDataStore.updateData { prefs ->
-                    prefs.toMutablePreferences().apply {
-                        set(PreferencesKeys.VIEW_MODE, newMode.name)
-                    }
-                }
+                userPreferencesRepository.setViewMode(newMode.name)
             }
         }
     }
 
     fun hideApp(packageName: String) {
         viewModelScope.launch {
-            betaDao.setHidden(packageName, true)
+            betaRepository.setHidden(packageName, true)
             analyticsManager.capture("app_hidden", mapOf("package" to packageName))
         }
     }

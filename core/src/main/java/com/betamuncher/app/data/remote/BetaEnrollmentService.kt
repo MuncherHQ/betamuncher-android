@@ -26,6 +26,8 @@ class BetaEnrollmentService @Inject constructor(
     private val cookieStore: CookieStore,
 ) {
     private val mutex = Mutex()
+
+    @Volatile
     private var lastActionTime = 0L
 
     /**
@@ -42,21 +44,29 @@ class BetaEnrollmentService @Inject constructor(
     private suspend fun performAction(
         packageName: String,
         enroll: Boolean,
-    ): EnrollmentResult = mutex.withLock {
-        withContext(Dispatchers.IO) {
-            if (!PackageNameValidator.isValid(packageName)) {
-                return@withContext EnrollmentResult.Error("Invalid package name")
-            }
+    ): EnrollmentResult {
+        if (!PackageNameValidator.isValid(packageName)) {
+            return EnrollmentResult.Error("Invalid package name")
+        }
 
-            val cookies = cookieStore.getCookies()
-                ?: return@withContext EnrollmentResult.NoCookies
+        val cookies = cookieStore.getCookies()
+            ?: return EnrollmentResult.NoCookies
 
-            // Rate limit: 1 action per 5 seconds
+        // Rate limit: 1 action per 5 seconds. Only the reservation is guarded by the mutex —
+        // the network round-trips below run unlocked so a manual enroll never blocks behind a
+        // background auto-enroll's in-flight request.
+        val reserved = mutex.withLock {
             val now = System.currentTimeMillis()
             if (now - lastActionTime < RATE_LIMIT_MS) {
-                return@withContext EnrollmentResult.RateLimited
+                false
+            } else {
+                lastActionTime = now
+                true
             }
+        }
+        if (!reserved) return EnrollmentResult.RateLimited
 
+        return withContext(Dispatchers.IO) {
             try {
                 // Step 1: Fetch the beta page to extract CSRF token
                 val pageRequest = Request.Builder()

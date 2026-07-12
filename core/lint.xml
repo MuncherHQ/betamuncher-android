@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- font_certs.xml holds Google Fonts certificate hashes (base64 blobs), not prose;
+         the Typos detector flags them as misspellings. -->
+    <issue id="Typos">
+        <ignore path="**/font_certs.xml" />
+    </issue>
+</lint>

@@ -7,8 +7,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import android.webkit.CookieManager
-import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.ui.screen.changelog.ChangelogScreen
 import com.betamuncher.app.ui.screen.home.HomeScreen
@@ -21,11 +19,11 @@ import com.betamuncher.app.ui.screen.wishlist.WishlistScreen
 @Composable
 fun BetaMuncherNavGraph(
     navController: NavHostController,
-    cookieStore: CookieStore,
+    isLoggedIn: Boolean,
     analyticsManager: AnalyticsManager,
     proFeaturesEnabled: Boolean,
 ) {
-    val startDestination = if (cookieStore.hasCookies()) {
+    val startDestination = if (isLoggedIn) {
         Screen.Home.route
     } else {
         Screen.Login.route
@@ -66,8 +64,6 @@ fun BetaMuncherNavGraph(
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onLogout = {
-                    cookieStore.clear()
-                    CookieManager.getInstance().removeAllCookies(null)
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }
                     }

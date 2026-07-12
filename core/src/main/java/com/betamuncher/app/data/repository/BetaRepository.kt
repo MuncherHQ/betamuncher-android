@@ -21,6 +21,7 @@ data class SyncResult(
 class BetaRepository @Inject constructor(
     private val betaDao: BetaDao,
     private val betaVersionDao: BetaVersionDao,
+    private val wishlistDao: WishlistDao,
     private val betaChecker: BetaChecker,
     private val appRepository: AppRepository,
     private val db: AppDatabase,
@@ -31,6 +32,9 @@ class BetaRepository @Inject constructor(
     fun getAllBetaStatusFlow(): Flow<List<BetaStatusEntity>> = betaDao.getAllFlow()
 
     suspend fun getAllBetaStatuses(): List<BetaStatusEntity> = betaDao.getAll()
+
+    suspend fun setHidden(packageName: String, hidden: Boolean) =
+        betaDao.setHidden(packageName, hidden)
 
     /**
      * Full sync: scan installed apps, check beta status for each, update DB.
@@ -142,36 +146,62 @@ class BetaRepository @Inject constructor(
     /**
      * Sync wishlist items: check beta status for each wishlisted package.
      * Returns count of newly discovered open betas in wishlist.
+     *
+     * Mirrors [syncAll]'s protections: guarded by [syncMutex] (dropped if a sync is already
+     * in flight), skips packages checked within [CACHE_MAX_AGE], and writes results in a
+     * single transaction.
      */
     suspend fun syncWishlist(
-        wishlistDao: WishlistDao,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
+    ): Int {
+        if (!syncMutex.tryLock()) return 0
+        return try {
+            doSyncWishlist(onProgress)
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
+    private suspend fun doSyncWishlist(
+        onProgress: (checked: Int, total: Int) -> Unit,
     ): Int {
         val wishlistItems = wishlistDao.getAll()
         if (wishlistItems.isEmpty()) return 0
 
+        val now = System.currentTimeMillis()
+        val toCheck = wishlistItems.filter { item ->
+            item.currentStatus == null ||
+                item.currentStatus == BetaStatus.UNKNOWN.name ||
+                item.lastCheckedAt == null ||
+                (now - item.lastCheckedAt) > CACHE_MAX_AGE
+        }
+        if (toCheck.isEmpty()) {
+            onProgress(wishlistItems.size, wishlistItems.size)
+            return 0
+        }
+
         val results = betaChecker.checkBatch(
-            packages = wishlistItems.map { it.packageName },
+            packages = toCheck.map { it.packageName },
             onProgress = onProgress,
         )
 
-        val now = System.currentTimeMillis()
         var newOpenCount = 0
+        db.withTransaction {
+            for ((pkg, status) in results) {
+                val existing = wishlistItems.firstOrNull { it.packageName == pkg } ?: continue
 
-        results.forEach { (pkg, status) ->
-            val existing = wishlistItems.first { it.packageName == pkg }
+                if (status == BetaStatus.OPEN && existing.currentStatus != "OPEN") {
+                    newOpenCount++
+                }
 
-            if (status == BetaStatus.OPEN && existing.currentStatus != "OPEN") {
-                newOpenCount++
+                wishlistDao.upsert(
+                    existing.copy(
+                        currentStatus = status.name,
+                        lastCheckedAt = now,
+                        appName = existing.appName ?: pkg,
+                    ),
+                )
             }
-
-            wishlistDao.upsert(
-                existing.copy(
-                    currentStatus = status.name,
-                    lastCheckedAt = now,
-                    appName = existing.appName ?: pkg,
-                ),
-            )
         }
 
         return newOpenCount

@@ -55,6 +55,10 @@ Requires the private `betamuncher-premium` repo cloned at `../betamuncher-premiu
 
 The premium module must implement `PremiumFeatures.isProBuild = true` in `PremiumFeaturesImpl`.
 
+### Release versioning
+
+Before building for Play upload, bump `versionCode` in `app/build.gradle.kts`; it must increase for every upload. The current scheme is `major*10000 + minor*100 + patch`, so `0.1.0` uses `versionCode = 100`.
+
 ### Optional local.properties
 
 ```properties

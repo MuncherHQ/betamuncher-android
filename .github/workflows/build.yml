@@ -24,6 +24,19 @@ jobs:
       - name: Build free debug APK
         run: ./gradlew assembleFreeDebug
 
+      # Minified + resource-shrunk build so R8/keep-rule breakage surfaces in CI
+      # rather than at Play/F-Droid upload time.
+      - name: Build free release APK (minified)
+        run: ./gradlew assembleFreeRelease
+
+      - name: Upload free APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-apks
+          path: app/build/outputs/apk/free/**/*.apk
+          if-no-files-found: warn
+
       - name: Build pro debug APK
         run: |
           if [ -d "../betamuncher-premium/premium" ]; then
@@ -70,3 +83,11 @@ jobs:
 
       - name: Run lint
         run: ./gradlew lint
+
+      - name: Upload lint results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-results
+          path: '**/build/reports/lint-results-*.*'
+          if-no-files-found: warn

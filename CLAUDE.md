@@ -29,7 +29,6 @@ No API keys are required to build. Both Sentry and PostHog skip initialization w
 ```properties
 SENTRY_DSN=your_dsn_here
 POSTHOG_API_KEY=your_key_here
-SYNC_HMAC_SECRET=your_secret_here   # For crowdsource upload signing
 ```
 
 ## Architecture
@@ -89,7 +88,7 @@ Premium code is injected via Hilt module replacement:
 3. **Sync transaction**: `BetaRepository.syncAll()` in Room `withTransaction` — fresh DB read inside transaction to prevent stale notification flag overwrites
 4. **Slot detection**: Compares current vs previous status for `newOpenCount` and FULL/NONE → OPEN `slotOpenedCount`
 5. **Version tracking**: `versionCode` changes → insert into `beta_versions`
-6. **Crowdsource upload**: `BackendSyncService` HMAC-signed chunks to `POST /api/sync`; uses `BetaDao.getAllVisible()` (excludes hidden apps)
+6. **Crowdsource upload**: `BackendSyncService` HMAC-signed chunks to `POST /api/sync` with a per-device encrypted signing key; uses `BetaDao.getAllVisible()` (excludes hidden apps)
 7. **Notifications**: `BetaSyncWorker` — new opens, slot openings; wishlist alerts only when `isPremium`
 
 ### Key Architectural Patterns
@@ -123,9 +122,13 @@ Migrations: `MIGRATION_1_2`, `MIGRATION_2_3`.
 
 ### Analytics
 
-- **Sentry** — Crash reporting; manual init in `BetaMuncherApp`; `beforeSend` respects opt-out
-- **PostHog** — Product analytics; `AnalyticsManager` respects opt-out
-- Blank `BuildConfig` keys → no SDK init (safe for OSS builds)
+`AnalyticsManager` (in `core`) is an **SDK-free interface**, bound per flavor so the free/F-Droid APK never links Sentry or PostHog:
+
+- **Free flavor** → `NoOpAnalyticsManager` (core), bound by `app/src/free/.../di/AnalyticsModule.kt`. No analytics dependency on the classpath.
+- **Pro flavor** → `RealAnalyticsManager` (`app/src/pro/.../analytics/`), bound by `app/src/pro/.../di/AnalyticsModule.kt`. The only place that references the SDKs; `proImplementation` in `app/build.gradle.kts` supplies them.
+- `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
+- **Sentry** — Crash reporting; `beforeSend` respects the crash-reporting flag. **PostHog** — Product analytics; opt-in/out driven by consent.
+- Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
 
 ## Preferences
 

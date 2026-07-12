@@ -5,7 +5,6 @@ sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
 # Optional — crash reporting & analytics (leave blank for OSS builds)
 SENTRY_DSN=
 POSTHOG_API_KEY=
-SYNC_HMAC_SECRET=
 
 # Optional — Sentry ProGuard upload (leave blank to skip mapping upload on release builds)
 SENTRY_ORG=

@@ -1,61 +1,30 @@
 package com.betamuncher.app.util
 
-import android.content.Context
-import com.posthog.PostHog
-import dagger.hilt.android.qualifiers.ApplicationContext
-import io.sentry.Breadcrumb
-import io.sentry.Sentry
-import io.sentry.SentryLevel
-import javax.inject.Inject
-import javax.inject.Singleton
+/**
+ * Analytics/crash-reporting contract. Kept free of any SDK types so the free flavor can
+ * bind a no-op implementation and never link Sentry/PostHog (an F-Droid anti-feature).
+ *
+ * - Free flavor  → [NoOpAnalyticsManager] (bound in app/src/free)
+ * - Pro  flavor  → RealAnalyticsManager  (bound in app/src/pro, links the SDKs)
+ *
+ * All methods have no-op defaults so the free binding is trivial.
+ */
+interface AnalyticsManager {
 
-@Singleton
-class AnalyticsManager @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+    /** Initialize the underlying SDKs. Called once from Application.onCreate(). */
+    fun initialize() {}
 
-    fun capture(event: String, properties: Map<String, Any>? = null) {
-        try {
-            if (PostHog.isOptOut()) return
-            if (properties != null) {
-                PostHog.capture(event, properties = properties)
-            } else {
-                PostHog.capture(event)
-            }
-        } catch (_: Exception) {
-            // PostHog not initialized, ignore
-        }
-    }
+    /**
+     * Apply the user's privacy choices. [crashReporting] gates crash-report delivery,
+     * [analytics] gates product-analytics capture.
+     */
+    fun setConsent(crashReporting: Boolean, analytics: Boolean) {}
 
-    fun screen(screenName: String, properties: Map<String, Any>? = null) {
-        try {
-            if (PostHog.isOptOut()) return
-            PostHog.screen(screenName, properties = properties)
-        } catch (_: Exception) {
-            // PostHog not initialized, ignore
-        }
-    }
+    fun capture(event: String, properties: Map<String, Any>? = null) {}
 
-    fun addBreadcrumb(message: String, category: String = "app") {
-        if (Sentry.isEnabled()) {
-            val breadcrumb = Breadcrumb().apply {
-                this.message = message
-                this.category = category
-                this.level = SentryLevel.INFO
-            }
-            Sentry.addBreadcrumb(breadcrumb)
-        }
-    }
+    fun screen(screenName: String, properties: Map<String, Any>? = null) {}
 
-    fun setAnalyticsEnabled(enabled: Boolean) {
-        try {
-            if (enabled) {
-                PostHog.optIn()
-            } else {
-                PostHog.optOut()
-            }
-        } catch (_: Exception) {
-            // PostHog not initialized, ignore
-        }
-    }
+    fun addBreadcrumb(message: String, category: String = "app") {}
+
+    fun setAnalyticsEnabled(enabled: Boolean) {}
 }

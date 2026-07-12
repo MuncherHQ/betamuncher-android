@@ -172,12 +172,13 @@ BetaMuncher uses **Sentry** for crash reporting and **PostHog** for product anal
 
 Both SDKs are **disabled when API keys are blank** in `local.properties`. Open-source builds without keys send no data.
 
+Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret.
+
 Optional keys (gitignored `local.properties`):
 
 ```properties
 SENTRY_DSN=
 POSTHOG_API_KEY=
-SYNC_HMAC_SECRET=    # HMAC signing for crowdsource uploads
 ```
 
 ## Legal

@@ -15,6 +15,7 @@ import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -31,6 +32,10 @@ class BetaSyncWorker @AssistedInject constructor(
     private val analyticsManager: AnalyticsManager,
 ) : CoroutineWorker(context, params) {
 
+    // Timestamp of the last auto-enroll call in this sync run, used to space calls past
+    // BetaEnrollmentService's 5s rate-limit window so more than one enrollment succeeds.
+    private var lastAutoEnrollAt = 0L
+
     override suspend fun doWork(): Result {
         return try {
             // Sync installed apps
@@ -42,15 +47,17 @@ class BetaSyncWorker @AssistedInject constructor(
                 .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
                 .first()
             if (isPremium) {
-                betaRepository.syncWishlist(wishlistDao)
+                betaRepository.syncWishlist()
             }
 
-            // Send all results to the backend if crowdsourcing is enabled
-            val crowdsourceEnabled = applicationContext.settingsDataStore.data
-                .map { prefs -> prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true }
-                .first()
+            // Send all results to the backend only if crowdsourcing is enabled AND the
+            // user has completed the privacy consent flow. Gating on consent prevents any
+            // installed-app data from being uploaded before the user has made a choice.
+            val prefs = applicationContext.settingsDataStore.data.first()
+            val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
+            val crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
 
-            if (crowdsourceEnabled) {
+            if (consentCompleted && crowdsourceEnabled) {
                 val betaReports = betaDao.getAllVisible()
                 backendSyncService.sync(betaReports)
             }
@@ -78,7 +85,7 @@ class BetaSyncWorker @AssistedInject constructor(
                 if (slotOpened.isNotEmpty()) {
                     if (isPremium && autoEnrollEnabled) {
                         slotOpened.forEach { entity ->
-                            premiumFeatures.autoEnroll(entity.packageName)
+                            autoEnrollSpaced(entity.packageName)
                         }
                     }
                     notificationHelper.showSlotOpenedNotification(slotOpened)
@@ -94,7 +101,7 @@ class BetaSyncWorker @AssistedInject constructor(
                     if (wishlistOpen.isNotEmpty()) {
                         if (autoEnrollEnabled) {
                             wishlistOpen.forEach { item ->
-                                premiumFeatures.autoEnroll(item.packageName)
+                                autoEnrollSpaced(item.packageName)
                             }
                         }
                         notificationHelper.showWishlistOpenNotification(wishlistOpen)
@@ -123,5 +130,30 @@ class BetaSyncWorker @AssistedInject constructor(
             analyticsManager.addBreadcrumb("Background sync failed: ${e.message}", "worker")
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
+    }
+
+    /**
+     * Auto-enroll a package, spacing consecutive calls past the enrollment service's 5s
+     * rate-limit window. Without this, multiple slots opening in one sync would return
+     * RateLimited for all but the first and silently drop the rest. Failures are recorded
+     * as breadcrumbs rather than aborting the remaining enrollments.
+     */
+    private suspend fun autoEnrollSpaced(packageName: String) {
+        val elapsed = System.currentTimeMillis() - lastAutoEnrollAt
+        if (lastAutoEnrollAt != 0L && elapsed < AUTO_ENROLL_SPACING_MS) {
+            delay(AUTO_ENROLL_SPACING_MS - elapsed)
+        }
+        premiumFeatures.autoEnroll(packageName).onFailure { error ->
+            analyticsManager.addBreadcrumb(
+                "Auto-enroll failed for $packageName: ${error.message}",
+                "worker",
+            )
+        }
+        lastAutoEnrollAt = System.currentTimeMillis()
+    }
+
+    companion object {
+        // 5.1s clears BetaEnrollmentService's 5s rate-limit window.
+        private const val AUTO_ENROLL_SPACING_MS = 5_100L
     }
 }

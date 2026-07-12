@@ -11,3 +11,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Analytics SDKs — pro flavor only. No-ops on the free flavor (classes absent).
+-keep class io.sentry.** { *; }
+-dontwarn io.sentry.**
+-keep class com.posthog.** { *; }
+-dontwarn com.posthog.**

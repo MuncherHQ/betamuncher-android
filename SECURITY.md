@@ -32,6 +32,36 @@ This security policy covers:
 - Crash reporting data sent to Sentry (opt-out available)
 - Product analytics data sent to PostHog (opt-out available)
 
+## Backend Certificate Pinning
+
+The Android app pins only the `betamuncher.com` backend client. Do not pin Google Play hosts because Google rotates certificates frequently and pinning them would break login and beta checks.
+
+When rotating backend TLS certificates, update the OkHttp `CertificatePinner` pins in `core/src/main/java/com/betamuncher/app/di/AppModule.kt` before the old certificate chain expires. Keep at least one backup pin for the active issuing chain.
+
+To compute a leaf SPKI pin on Windows with Git for Windows OpenSSL:
+
+```powershell
+"Q" | openssl s_client -servername betamuncher.com -connect betamuncher.com:443 2>$null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64
+```
+
+If OpenSSL is unavailable, use Python with the `cryptography` package:
+
+```powershell
+python -c "import base64,hashlib,ssl,socket; from cryptography import x509; from cryptography.hazmat.primitives import serialization; ctx=ssl.create_default_context(); s=ctx.wrap_socket(socket.create_connection(('betamuncher.com',443)), server_hostname='betamuncher.com'); cert=x509.load_der_x509_certificate(s.getpeercert(True)); spki=cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo); print('sha256/'+base64.b64encode(hashlib.sha256(spki).digest()).decode())"
+```
+
+## Crowdsource Sync Signing
+
+Crowdsource uploads use per-device HMAC signing. The Android app generates a 32-byte random signing key on first use, stores it in encrypted device storage, and signs each sync chunk with `X-Device-Id`, `X-Timestamp`, and `X-Signature` headers.
+
+The APK does not contain a shared client signing secret. If the backend returns HTTP 401 because the device key is not registered yet, the app retries that chunk once with `X-Device-Signing-Key` so the server can register the key for that device. The signing key is not logged.
+
+## QUERY_ALL_PACKAGES
+
+BetaMuncher keeps `android.permission.QUERY_ALL_PACKAGES` because scanning installed apps is core app functionality: each installed package name is checked against the corresponding Google Play beta testing page, and app labels are used only for local display and sorting.
+
+The app does not upload the full installed-app inventory for advertising or profiling. Crowdsource sync sends visible beta status records for beta discovery, and hidden apps are excluded. Play Store releases must keep the QUERY_ALL_PACKAGES policy declaration aligned with this behavior and explain that the permission is required for installed-app beta program detection.
+
 ## What We Consider In-Scope
 
 - Authentication bypass or session hijacking

@@ -1,7 +1,9 @@
 package com.betamuncher.app.ui.screen.login
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import androidx.browser.customtabs.CustomTabsIntent
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -202,6 +204,24 @@ private fun LoginExplanation(onStart: () -> Unit) {
 
 private const val PLAY_TESTING_URL = "https://play.google.com/apps/testing/com.google.android.gms"
 
+@Suppress("DEPRECATION")
+private fun clearSuccessfulLoginWebViewState(webView: WebView?) {
+    CookieManager.getInstance().apply {
+        removeAllCookies(null)
+        flush()
+    }
+    webView?.clearCache(true)
+    webView?.clearHistory()
+    webView?.clearFormData()
+}
+
+private fun destroyLoginWebView(webView: WebView?) {
+    webView ?: return
+    webView.stopLoading()
+    (webView.parent as? ViewGroup)?.removeView(webView)
+    webView.destroy()
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LoginCustomTabFlow(
@@ -275,7 +295,15 @@ private fun LoginCustomTabFlow(
     }
 }
 
+/**
+ * WebView login is a fallback for cases where Custom Tabs cannot complete the flow.
+ * The residual risk is accepted because Google auth cookies are copied immediately,
+ * then WebView cookies and local state are cleared before the fallback view is destroyed.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+// JavaScript is required for the Google sign-in flow. File/content access is explicitly
+// disabled below and navigation is restricted to Google domains, mitigating the XSS surface.
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
     val playTestingUrl = PLAY_TESTING_URL
@@ -290,6 +318,12 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
     var currentUrl by remember { mutableStateOf<String?>(null) }
     var redirectedToPlay by remember { mutableStateOf(false) }
 
+    fun completeLogin(webView: WebView?, cookies: String) {
+        loginCompleted = true
+        onCookiesObtained(cookies)
+        clearSuccessfulLoginWebViewState(webView)
+    }
+
     fun attemptLoginCompletion(webView: WebView?, pageUrl: String?) {
         if (loginCompleted) return
         val cookies = PlayCookieHelper.collectPlayCookies() ?: return
@@ -297,12 +331,10 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
 
         when {
             pageUrl?.startsWith("https://play.google.com/apps/testing") == true -> {
-                loginCompleted = true
-                onCookiesObtained(cookies)
+                completeLogin(webView, cookies)
             }
             pageUrl?.startsWith("https://play.google.com") == true -> {
-                loginCompleted = true
-                onCookiesObtained(cookies)
+                completeLogin(webView, cookies)
             }
             pageUrl?.contains("accounts.google.com") == true && !redirectedToPlay -> {
                 // Signed in (incl. after 2FA) but still on account/challenge page — open Play once.
@@ -325,6 +357,13 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
         webViewRef?.goBack()
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            destroyLoginWebView(webViewRef)
+            webViewRef = null
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Keep WebView always in composition to avoid destroying it on error
         AndroidView(
@@ -334,6 +373,16 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.userAgentString = PlayHttpConstants.USER_AGENT
+
+                    // Defense-in-depth: this WebView holds live Google auth cookies, so deny
+                    // all file/content access. None of it is needed for the https:// login flow,
+                    // and allowFileAccess defaults to true on API 26-29.
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    @Suppress("DEPRECATION")
+                    settings.allowFileAccessFromFileURLs = false
+                    @Suppress("DEPRECATION")
+                    settings.allowUniversalAccessFromFileURLs = false
 
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -373,8 +422,8 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                 }
             },
             onRelease = { webView ->
-                webView.stopLoading()
-                webView.destroy()
+                if (webViewRef === webView) webViewRef = null
+                destroyLoginWebView(webView)
             },
             modifier = Modifier.fillMaxSize(),
         )

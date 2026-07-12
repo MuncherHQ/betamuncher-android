@@ -5,15 +5,10 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
-import com.betamuncher.app.util.NotificationHelper
 import com.betamuncher.app.premium.PremiumFeatures
-import com.betamuncher.core.BuildConfig
-import com.posthog.PostHog
-import com.posthog.android.PostHogAndroid
-import com.posthog.android.PostHogAndroidConfig
+import com.betamuncher.app.util.AnalyticsManager
+import com.betamuncher.app.util.NotificationHelper
 import dagger.hilt.android.HiltAndroidApp
-import io.sentry.SentryOptions
-import io.sentry.android.core.SentryAndroid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,15 +29,10 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     @Inject
     lateinit var premiumFeatures: PremiumFeatures
 
+    @Inject
+    lateinit var analyticsManager: AnalyticsManager
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    // Default to DISABLED until preferences confirm opt-in.
-    // This prevents any telemetry from leaking during the startup window.
-    @Volatile
-    private var crashReportingEnabled = false
-
-    @Volatile
-    private var analyticsEnabled = false
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -52,77 +42,41 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         notificationHelper.createChannel()
-        initSentry()
-        initPostHog()
+        // No-op on the free flavor; initializes Sentry/PostHog on the pro flavor.
+        analyticsManager.initialize()
         loadPreferencesAndObserve()
         appScope.launch { premiumFeatures.initialize() }
     }
 
     private fun loadPreferencesAndObserve() {
         appScope.launch {
-            // First emission: apply stored preferences before any events can leak
+            // First emission: apply stored consent before any events can be captured.
             val initialPrefs = settingsDataStore.data.first()
-            val consentCompleted = initialPrefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
-            val crashEnabled = consentCompleted &&
-                (initialPrefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: false)
-            val analytEnabled = consentCompleted &&
-                (initialPrefs[PreferencesKeys.ANALYTICS_ENABLED] ?: false)
+            analyticsManager.setConsent(
+                crashReporting = consentedFlag(initialPrefs, PreferencesKeys.CRASH_REPORTING_ENABLED),
+                analytics = consentedFlag(initialPrefs, PreferencesKeys.ANALYTICS_ENABLED),
+            )
 
-            crashReportingEnabled = crashEnabled
-            analyticsEnabled = analytEnabled
-            try {
-                if (analytEnabled) PostHog.optIn() else PostHog.optOut()
-            } catch (_: Exception) { /* PostHog DSN blank */ }
-
-            // Then observe ongoing changes
+            // Then observe ongoing changes.
             settingsDataStore.data
                 .map { prefs ->
-                    val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
                     Pair(
-                        consentCompleted && (prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: false),
-                        consentCompleted && (prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: false),
+                        consentedFlag(prefs, PreferencesKeys.CRASH_REPORTING_ENABLED),
+                        consentedFlag(prefs, PreferencesKeys.ANALYTICS_ENABLED),
                     )
                 }
-                .collect { (crashEn, analytEn) ->
-                    crashReportingEnabled = crashEn
-                    analyticsEnabled = analytEn
-                    try {
-                        if (analytEn) PostHog.optIn() else PostHog.optOut()
-                    } catch (_: Exception) { /* PostHog DSN blank */ }
+                .collect { (crashEnabled, analyticsEnabled) ->
+                    analyticsManager.setConsent(crashEnabled, analyticsEnabled)
                 }
         }
     }
 
-    private fun initSentry() {
-        val dsn = BuildConfig.SENTRY_DSN
-        if (dsn.isBlank()) return
-
-        SentryAndroid.init(this) { options ->
-            options.dsn = dsn
-            options.isAnrEnabled = true
-            options.environment = if (BuildConfig.DEBUG) "debug" else "production"
-
-            options.beforeSend = SentryOptions.BeforeSendCallback { event, _ ->
-                if (crashReportingEnabled) event else null
-            }
-
-            options.tracesSampleRate = 0.0
-            options.sampleRate = 1.0
-        }
-    }
-
-    private fun initPostHog() {
-        val apiKey = BuildConfig.POSTHOG_API_KEY
-        if (apiKey.isBlank()) return
-
-        val config = PostHogAndroidConfig(apiKey, host = "https://us.i.posthog.com").apply {
-            captureApplicationLifecycleEvents = true
-            captureDeepLinks = false
-            debug = BuildConfig.DEBUG
-            // Start opted out — loadPreferencesAndObserve() will opt in if allowed
-            optOut = true
-        }
-
-        PostHogAndroid.setup(this, config)
+    /** A telemetry flag is only honored once the user has completed the privacy consent flow. */
+    private fun consentedFlag(
+        prefs: androidx.datastore.preferences.core.Preferences,
+        key: androidx.datastore.preferences.core.Preferences.Key<Boolean>,
+    ): Boolean {
+        val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
+        return consentCompleted && (prefs[key] ?: false)
     }
 }

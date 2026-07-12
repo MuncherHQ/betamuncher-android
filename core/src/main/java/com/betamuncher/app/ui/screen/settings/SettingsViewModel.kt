@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
@@ -20,7 +21,7 @@ import javax.inject.Inject
 data class SettingsState(
     val notificationsEnabled: Boolean = true,
     val checkIntervalHours: Long = 12,
-    val crowdsourceEnabled: Boolean = true,
+    val crowdsourceEnabled: Boolean = false,
     val inAppEnrollmentEnabled: Boolean = false,
     val autoEnrollEnabled: Boolean = false,
     val crashReportingEnabled: Boolean = true,
@@ -33,9 +34,18 @@ class SettingsViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val analyticsManager: AnalyticsManager,
     private val premiumFeatures: PremiumFeatures,
+    private val sessionRepository: SessionRepository,
 ) : ViewModel() {
 
     val isProBuild: Boolean = premiumFeatures.isProBuild
+
+    /** Clears the login session (cookie store + WebView cookies). Navigation is handled by the caller. */
+    fun logout(onComplete: () -> Unit) {
+        viewModelScope.launch {
+            sessionRepository.logout()
+            onComplete()
+        }
+    }
 
     fun restorePurchases() {
         viewModelScope.launch {
@@ -50,7 +60,7 @@ class SettingsViewModel @Inject constructor(
             SettingsState(
                 notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
                 checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
-                crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true,
+                crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
                 autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,
                 crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,

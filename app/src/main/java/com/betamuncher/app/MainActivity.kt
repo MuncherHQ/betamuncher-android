@@ -6,7 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
-import com.betamuncher.app.data.remote.CookieStore
+import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.ui.navigation.BetaMuncherNavGraph
 import com.betamuncher.app.ui.component.PrivacyConsentGate
@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     @Inject
-    lateinit var cookieStore: CookieStore
+    lateinit var sessionRepository: SessionRepository
 
     @Inject
     lateinit var analyticsManager: AnalyticsManager
@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     BetaMuncherNavGraph(
                         navController = navController,
-                        cookieStore = cookieStore,
+                        isLoggedIn = sessionRepository.isLoggedIn(),
                         analyticsManager = analyticsManager,
                         proFeaturesEnabled = premiumFeatures.isProBuild,
                     )

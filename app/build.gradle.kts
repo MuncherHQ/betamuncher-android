@@ -32,7 +32,8 @@ android {
         applicationId = "com.betamuncher.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        // versionCode MUST increase for every Play upload. Scheme: major*10000 + minor*100 + patch.
+        versionCode = 100 // 0.1.0
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -86,6 +87,17 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkDependencies = true
+        sarifReport = true
+        htmlReport = true
+        // ExperimentalDetector crashes on Kotlin 2.3.x FIR resolution (a lint-engine bug,
+        // not a code issue). Disable it so lint can run and catch real problems.
+        disable += setOf("UnsafeOptInUsageError", "UnsafeOptInUsageWarning")
+    }
 }
 
 // Configuring Kotlin compiler options via tasks
@@ -103,6 +115,10 @@ dependencies {
     if (findProject(":premium") != null) {
         "proImplementation"(project(":premium"))
     }
+
+    // Analytics SDKs — pro flavor only, so the free/F-Droid APK never links them.
+    "proImplementation"(libs.sentry.android)
+    "proImplementation"(libs.posthog.android)
 
     // Hilt (needed in app module for @HiltAndroidApp)
     implementation(libs.hilt.android)
