@@ -62,7 +62,7 @@ The free flavor binds `NoOpPremiumFeatures` from `app/src/free/java/.../di/Premi
 - `ui/screen/` — Home, Login (WebView + cookie capture), Settings, Wishlist, HiddenApps, Changelog + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
 - `util/NotificationHelper.kt` — New beta, slot opened, wishlist (premium) notifications
-- `util/AnalyticsManager.kt` — Sentry + PostHog wrapper; respects opt-out
+- `util/AnalyticsManager.kt` — Sentry + PostHog wrapper (pro only); opt-in via privacy consent
 - `worker/` — `BetaSyncWorker`, `SyncScheduler`
 
 ### Key Files (`app/` module)

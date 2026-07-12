@@ -143,7 +143,7 @@
 
     <!-- Privacy consent (first run) -->
     <string name="privacy_consent_title">Privacy choices</string>
-    <string name="privacy_consent_message">Before you start, choose whether to share optional diagnostic data. You can change these anytime in Settings.</string>
+    <string name="privacy_consent_message">Before you start, choose what optional data to share. Everything below is off by default. You can change these anytime in Settings.</string>
     <string name="privacy_consent_legal_prefix">See our </string>
     <string name="privacy_consent_continue">Continue</string>
 </resources>

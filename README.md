@@ -165,12 +165,15 @@ Use **internal testing** first to verify wishlist icon, subscription purchase fl
 
 ## Privacy & Analytics
 
-BetaMuncher uses **Sentry** for crash reporting and **PostHog** for product analytics. Both are opt-out:
+Optional data sharing is **opt-in and off by default**. On first launch you choose what to enable; change anytime in Settings → Privacy.
 
-- **Crash reporting** (Sentry) — Crashes and ANRs only. No personal data. Opt out in Settings → Privacy.
-- **Product analytics** (PostHog) — Anonymous usage events (screens, sync counts). Opt out in Settings → Privacy.
+| Feature | Build | Default | What is sent |
+| --- | --- | --- | --- |
+| **Crash reporting** (Sentry) | Pro only | Off | Anonymous crashes and ANRs |
+| **Usage analytics** (PostHog) | Pro only | Off | Anonymous screens and events |
+| **Crowdsource data** | Free & Pro | Off | App package names and beta status to betamuncher.com |
 
-Both SDKs are **disabled when API keys are blank** in `local.properties`. Open-source builds without keys send no data.
+The free/F-Droid APK never links Sentry or PostHog. Pro builds skip SDK init when API keys are blank in `local.properties`.
 
 Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret.
 

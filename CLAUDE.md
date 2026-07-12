@@ -127,7 +127,7 @@ Migrations: `MIGRATION_1_2`, `MIGRATION_2_3`.
 - **Free flavor** → `NoOpAnalyticsManager` (core), bound by `app/src/free/.../di/AnalyticsModule.kt`. No analytics dependency on the classpath.
 - **Pro flavor** → `RealAnalyticsManager` (`app/src/pro/.../analytics/`), bound by `app/src/pro/.../di/AnalyticsModule.kt`. The only place that references the SDKs; `proImplementation` in `app/build.gradle.kts` supplies them.
 - `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
-- **Sentry** — Crash reporting; `beforeSend` respects the crash-reporting flag. **PostHog** — Product analytics; opt-in/out driven by consent.
+- **Sentry** — Crash reporting (pro only); `beforeSend` respects opt-in crash-reporting flag. **PostHog** — Product analytics (pro only); opt-in via consent. **Crowdsource** — Backend sync (free & pro); opt-in via first-run dialog + Settings, default off.
 - Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
 
 ## Preferences

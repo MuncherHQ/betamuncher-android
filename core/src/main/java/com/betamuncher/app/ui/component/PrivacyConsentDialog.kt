@@ -32,10 +32,15 @@ import com.betamuncher.core.R
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PrivacyConsentDialog(
-    onAccept: (crashReportingEnabled: Boolean, analyticsEnabled: Boolean) -> Unit,
+    onAccept: (
+        crashReportingEnabled: Boolean,
+        analyticsEnabled: Boolean,
+        crowdsourceEnabled: Boolean,
+    ) -> Unit,
 ) {
     var crashReporting by remember { mutableStateOf(false) }
     var analytics by remember { mutableStateOf(false) }
+    var crowdsource by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val linkColor = MaterialTheme.colorScheme.primary
 
@@ -63,6 +68,13 @@ fun PrivacyConsentDialog(
                     checked = analytics,
                     onCheckedChange = { analytics = it },
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                PrivacyToggleRow(
+                    title = stringResource(R.string.settings_crowdsource_title),
+                    summary = stringResource(R.string.settings_crowdsource_summary),
+                    checked = crowdsource,
+                    onCheckedChange = { crowdsource = it },
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 val legalText = buildAnnotatedString {
                     append(stringResource(R.string.privacy_consent_legal_prefix))
@@ -87,7 +99,7 @@ fun PrivacyConsentDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onAccept(crashReporting, analytics) },
+                onClick = { onAccept(crashReporting, analytics, crowdsource) },
                 shapes = ButtonDefaults.shapes(),
             ) {
                 Text(stringResource(R.string.privacy_consent_continue))

@@ -24,8 +24,8 @@ data class SettingsState(
     val crowdsourceEnabled: Boolean = false,
     val inAppEnrollmentEnabled: Boolean = false,
     val autoEnrollEnabled: Boolean = false,
-    val crashReportingEnabled: Boolean = true,
-    val analyticsEnabled: Boolean = true,
+    val crashReportingEnabled: Boolean = false,
+    val analyticsEnabled: Boolean = false,
 )
 
 @HiltViewModel
@@ -63,8 +63,8 @@ class SettingsViewModel @Inject constructor(
                 crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
                 autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,
-                crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,
-                analyticsEnabled = prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: true,
+                crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: false,
+                analyticsEnabled = prefs[PreferencesKeys.ANALYTICS_ENABLED] ?: false,
             )
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SettingsState())

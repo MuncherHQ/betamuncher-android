@@ -33,7 +33,7 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
 
 ## Building from Source
 
-BetaMuncher uses Sentry (crash reporting) and PostHog (analytics), but **no API keys are required to build or run the app**. When keys are not configured, both SDKs are silently skipped.
+BetaMuncher uses Sentry (crash reporting) and PostHog (analytics) on **pro builds only**, with **opt-in consent** (default off). **No API keys are required to build or run the app**; when keys are not configured, both SDKs are silently skipped on pro.
 
 ### Free build (recommended for contributors)
 
