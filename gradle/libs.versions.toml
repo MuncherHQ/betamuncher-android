@@ -2,7 +2,10 @@
 # Kotlin / Compose
 kotlin = "2.3.10"
 composeBom = "2025.12.00"
-material3 = "1.5.0-alpha14"
+# Material3 1.5 alpha required: app uses ExperimentalMaterial3ExpressiveApi
+# (MaterialExpressiveTheme, LoadingIndicator, LinearWavyProgressIndicator,
+# FilledTonalButton expressive variants). Stable 1.4.0 lacks these APIs.
+material3 = "1.5.0-alpha23"
 composeGoogleFonts = "1.10.2"
 
 # AndroidX
@@ -12,7 +15,7 @@ lifecycleKtx = "2.9.0"
 navigationCompose = "2.9.0"
 workRuntime = "2.10.1"
 datastorePreferences = "1.1.4"
-securityCrypto = "1.1.0-alpha06"
+securityCrypto = "1.1.0"
 webkit = "1.13.0"
 browser = "1.8.0"
 hiltNavigationCompose = "1.3.0"

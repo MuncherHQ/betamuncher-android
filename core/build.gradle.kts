@@ -33,7 +33,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
-        buildConfigField("String", "SYNC_HMAC_SECRET", "\"${secretProperty("SYNC_HMAC_SECRET")}\"")
         buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
         buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
     }

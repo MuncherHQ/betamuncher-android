@@ -39,6 +39,9 @@ class UserPreferencesRepository @Inject constructor(
     val inAppEnrollmentEnabled: Flow<Boolean> = context.settingsDataStore.data
         .map { it[PreferencesKeys.IN_APP_ENROLLMENT] ?: false }
 
+    val notificationsEnabled: Flow<Boolean> = context.settingsDataStore.data
+        .map { it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true }
+
     suspend fun setSortOption(option: String) {
         context.settingsDataStore.edit { it[PreferencesKeys.SORT_OPTION] = option }
     }

@@ -9,6 +9,7 @@ class BackendSyncServiceTest {
 
     @Test
     fun `signPayload matches independently computed HMAC-SHA256 vector`() {
+        // Production passes a per-device encrypted secret; the HMAC scheme stays unchanged.
         // Expected value computed independently:
         //   printf '1700000000:device-abc:{"apps":[]}' | openssl dgst -sha256 -hmac 'test-secret'
         val expected = "717751cc5806196351d552b52e1df2a2930f2ff855482dfe522f0820caf67aa9"

@@ -10,9 +10,9 @@ import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
-import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
+import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
@@ -80,7 +80,7 @@ class HomeViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val betaRepository: BetaRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val cookieStore: CookieStore,
+    private val sessionRepository: SessionRepository,
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
     private val premiumFeatures: PremiumFeatures,
@@ -109,6 +109,9 @@ class HomeViewModel @Inject constructor(
     // Fix 15: In-app enrollment preference exposed from ViewModel
     private val _inAppEnrollmentEnabled = MutableStateFlow(false)
     val inAppEnrollmentEnabled: StateFlow<Boolean> = _inAppEnrollmentEnabled.asStateFlow()
+
+    private val _notificationsEnabled = MutableStateFlow(true)
+    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
 
     private var initialSortOption = SortOption.STATUS
     private var initialViewMode = ViewMode.LIST
@@ -170,12 +173,17 @@ class HomeViewModel @Inject constructor(
                 .collect { _inAppEnrollmentEnabled.value = it }
         }
 
+        viewModelScope.launch {
+            userPreferencesRepository.notificationsEnabled
+                .collect { _notificationsEnabled.value = it }
+        }
+
         // Trigger initial sync
         refresh()
     }
 
     fun refresh() {
-        if (!cookieStore.hasCookies()) {
+        if (!sessionRepository.isLoggedIn()) {
             _uiState.value = HomeUiState.NeedAuth
             return
         }

@@ -55,7 +55,7 @@ class BetaSyncWorker @AssistedInject constructor(
             // installed-app data from being uploaded before the user has made a choice.
             val prefs = applicationContext.settingsDataStore.data.first()
             val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
-            val crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true
+            val crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
 
             if (consentCompleted && crowdsourceEnabled) {
                 val betaReports = betaDao.getAllVisible()

@@ -21,7 +21,7 @@ import javax.inject.Inject
 data class SettingsState(
     val notificationsEnabled: Boolean = true,
     val checkIntervalHours: Long = 12,
-    val crowdsourceEnabled: Boolean = true,
+    val crowdsourceEnabled: Boolean = false,
     val inAppEnrollmentEnabled: Boolean = false,
     val autoEnrollEnabled: Boolean = false,
     val crashReportingEnabled: Boolean = true,
@@ -60,7 +60,7 @@ class SettingsViewModel @Inject constructor(
             SettingsState(
                 notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
                 checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
-                crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: true,
+                crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
                 autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,
                 crashReportingEnabled = prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] ?: true,

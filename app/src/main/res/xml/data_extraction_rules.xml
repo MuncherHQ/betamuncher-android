@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API 31+ backup/transfer rules -->
+<!-- API 31+ backup/transfer rules. Backup and device transfer are disabled. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="cookie_store.xml" />
-        <exclude domain="sharedpref" path="device_id.xml" />
+        <exclude domain="root" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="cookie_store.xml" />
-        <exclude domain="sharedpref" path="device_id.xml" />
+        <exclude domain="root" />
     </device-transfer>
 </data-extraction-rules>

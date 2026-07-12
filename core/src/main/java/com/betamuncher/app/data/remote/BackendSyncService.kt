@@ -1,7 +1,6 @@
 package com.betamuncher.app.data.remote
 
 import android.util.Log
-import com.betamuncher.core.BuildConfig
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,8 +16,9 @@ import javax.inject.Inject
 import javax.inject.Named
 
 class BackendSyncService @Inject constructor(
-    @Named("backend") private val okHttpClient: OkHttpClient,
+    @param:Named("backend") private val okHttpClient: OkHttpClient,
     private val deviceIdStore: DeviceIdStore,
+    private val syncSigningKeyStore: SyncSigningKeyStore,
 ) {
 
     /**
@@ -26,7 +26,6 @@ class BackendSyncService @Inject constructor(
      */
     suspend fun sync(reports: List<BetaStatusEntity>) = withContext(Dispatchers.IO) {
         if (reports.isEmpty()) return@withContext
-        if (BuildConfig.SYNC_HMAC_SECRET.isBlank()) return@withContext
 
         reports.chunked(MAX_APPS_PER_REQUEST).forEach { chunk ->
             postChunk(chunk)
@@ -36,30 +35,65 @@ class BackendSyncService @Inject constructor(
     private fun postChunk(reports: List<BetaStatusEntity>) {
         try {
             val deviceId = deviceIdStore.getDeviceId()
+            val secret = syncSigningKeyStore.getOrCreateSecret()
             val json = buildJsonBody(reports)
             val timestamp = System.currentTimeMillis().toString()
-            val signature = signPayload(BuildConfig.SYNC_HMAC_SECRET, timestamp, deviceId, json)
+            val signature = signPayload(secret, timestamp, deviceId, json)
 
-            val request = Request.Builder()
-                .url("$BASE_URL/api/sync")
-                .header("X-Device-Id", deviceId)
-                .header("X-Timestamp", timestamp)
-                .header("X-Signature", signature)
-                .header("Content-Type", "application/json")
-                .post(json.toRequestBody("application/json".toMediaType()))
-                .build()
+            val request = buildSyncRequest(
+                deviceId = deviceId,
+                timestamp = timestamp,
+                signature = signature,
+                json = json,
+            )
 
-            val response = okHttpClient.newCall(request).execute()
-            response.use {
-                if (!it.isSuccessful) {
-                    // Log the status only — response bodies can contain data and are readable via logcat.
-                    Log.w(TAG, "Backend sync returned HTTP ${it.code}")
+            val shouldRegisterSigningKey = okHttpClient.newCall(request).execute().use {
+                if (it.code == HTTP_UNAUTHORIZED) {
+                    true
+                } else {
+                    if (!it.isSuccessful) {
+                        // Log the status only — response bodies can contain data and are readable via logcat.
+                        Log.w(TAG, "Backend sync returned HTTP ${it.code}")
+                    }
+                    false
                 }
+            }
+
+            if (shouldRegisterSigningKey) {
+                retryWithSigningKey(request, secret)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Backend sync failed", e)
         }
     }
+
+    private fun retryWithSigningKey(request: Request, secret: String) {
+        val retryRequest = request.newBuilder()
+            .header("X-Device-Signing-Key", secret)
+            .build()
+
+        okHttpClient.newCall(retryRequest).execute().use {
+            if (!it.isSuccessful) {
+                // Log the status only — response bodies can contain data and are readable via logcat.
+                Log.w(TAG, "Backend sync returned HTTP ${it.code}")
+            }
+        }
+    }
+
+    private fun buildSyncRequest(
+        deviceId: String,
+        timestamp: String,
+        signature: String,
+        json: String,
+    ): Request =
+        Request.Builder()
+            .url("$BASE_URL/api/sync")
+            .header("X-Device-Id", deviceId)
+            .header("X-Timestamp", timestamp)
+            .header("X-Signature", signature)
+            .header("Content-Type", JSON_CONTENT_TYPE)
+            .post(json.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
+            .build()
 
     private fun buildJsonBody(reports: List<BetaStatusEntity>): String {
         val appsArray = JSONArray()
@@ -79,6 +113,8 @@ class BackendSyncService @Inject constructor(
         private const val TAG = "BackendSyncService"
         private const val BASE_URL = "https://betamuncher.com"
         private const val MAX_APPS_PER_REQUEST = 500
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val JSON_CONTENT_TYPE = "application/json"
 
         /**
          * HMAC-SHA256 over "timestamp:deviceId:body", hex-encoded. Pure and deterministic so

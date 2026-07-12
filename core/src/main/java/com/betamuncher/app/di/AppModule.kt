@@ -10,11 +10,13 @@ import com.betamuncher.app.data.local.dao.BetaVersionDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.DeviceIdStore
+import com.betamuncher.app.data.remote.SyncSigningKeyStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Named
@@ -23,6 +25,16 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    private const val BACKEND_HOST = "betamuncher.com"
+
+    // Pins generated from the live betamuncher.com TLS chain on 2026-07-12.
+    private val backendCertificatePinner = CertificatePinner.Builder()
+        .add(BACKEND_HOST, "sha256/2qNiQzaSyCMzdjb0Zg2euaOorFO9RvNfKF2IkTqHzLE=")
+        .add(BACKEND_HOST, "sha256/nWN7PSep5XDQdge5zK24CnCRXHr3KvzhKEGxsdqCX9E=")
+        .add(BACKEND_HOST, "sha256/fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=")
+        .add(BACKEND_HOST, "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=")
+        .build()
 
     @Provides
     @Singleton
@@ -55,6 +67,7 @@ object AppModule {
     @Named("backend")
     fun provideBackendOkHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
+            .certificatePinner(backendCertificatePinner)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
@@ -68,4 +81,9 @@ object AppModule {
     @Singleton
     fun provideDeviceIdStore(@ApplicationContext context: Context): DeviceIdStore =
         DeviceIdStore(context)
+
+    @Provides
+    @Singleton
+    fun provideSyncSigningKeyStore(@ApplicationContext context: Context): SyncSigningKeyStore =
+        SyncSigningKeyStore(context)
 }
