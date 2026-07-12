@@ -34,7 +34,7 @@ coil = "2.7.0"
 # Analytics & Crash Reporting
 sentry = "8.31.0"
 sentryGradle = "6.0.0"
-posthog = "3.28.1"
+posthog = "3.53.6"
 
 # Build plugins
 agp = "9.2.1"
