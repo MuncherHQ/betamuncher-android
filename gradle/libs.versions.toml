@@ -26,7 +26,7 @@ room = "2.8.4"
 hilt = "2.60.1"
 
 # Network
-okhttp = "4.12.0"
+okhttp = "5.4.0"
 
 # Image loading
 coil = "2.7.0"
