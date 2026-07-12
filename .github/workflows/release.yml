@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        run: ./gradlew :core:testDebugUnitTest
+
+      - name: Build free release APK
+        run: ./gradlew assembleFreeRelease
+
+      - name: Prepare release asset
+        run: |
+          APK=$(find app/build/outputs/apk/free/release -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "No free release APK found under app/build/outputs/apk/free/release"
+            exit 1
+          fi
+          ASSET="betamuncher-${{ github.ref_name }}-free.apk"
+          cp "$APK" "$ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          files: ${{ env.ASSET }}
+          generate_release_notes: true
+          append_body: true
+          body: |
+            ## Free APK
+
+            Attached: **free flavor** release APK (no Sentry, PostHog, or premium features).
+
+            F-Droid builds from source; this APK is for sideloading and quick testing.
