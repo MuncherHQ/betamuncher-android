@@ -179,9 +179,13 @@ class BackendSyncDeviceDeletionTest {
     }
 
     private companion object {
-        const val SIGNING_KEY = "aay7Hnkv_UkWZjwniD39aljeDAJ91ZnOxaCyVfScyjA="
-        const val DEVICE_ID = "4f3c2b1a-9d8e-4c7b-8a6f-1e2d3c4b5a60"
-        const val VECTOR_TIMESTAMP = "1740000000000"
+        // Read from the shared fixture rather than restated here: a second inline copy can
+        // drift from the JSON, and a hardcoded key is indistinguishable from a live credential
+        // to a secret scanner (gitleaks flagged exactly this).
+        private val VECTOR = HmacVector.load()
+        val SIGNING_KEY: String = VECTOR.signingKey
+        val DEVICE_ID: String = VECTOR.deviceId
+        val VECTOR_TIMESTAMP: String = VECTOR.timestamp
         const val EXPECTED_EMPTY_BODY_SIGNATURE =
             "b9093d8ee2b3e7aca7ca1b7b87b07735e1d58f4560c1b3ba11cfff08403b4e7a"
     }
