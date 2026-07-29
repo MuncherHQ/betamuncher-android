@@ -1,6 +1,8 @@
 package com.betamuncher.app.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import com.betamuncher.app.data.local.AppDatabase
 import com.betamuncher.app.data.local.MIGRATION_1_2
@@ -10,6 +12,7 @@ import com.betamuncher.app.data.local.dao.BetaVersionDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.remote.CookieStore
 import com.betamuncher.app.data.remote.DeviceIdStore
+import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.remote.SyncSigningKeyStore
 import dagger.Module
 import dagger.Provides
@@ -86,4 +89,15 @@ object AppModule {
     @Singleton
     fun provideSyncSigningKeyStore(@ApplicationContext context: Context): SyncSigningKeyStore =
         SyncSigningKeyStore(context)
+
+    /**
+     * The app's settings DataStore, exposed through Hilt so consumers don't have to reach for the
+     * `Context.settingsDataStore` delegate. The delegate caches one instance per process, which
+     * makes anything using it directly untestable under Robolectric (the cached store outlives the
+     * Context it was built from). Same store, injectable.
+     */
+    @Provides
+    @Singleton
+    fun provideSettingsDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        context.settingsDataStore
 }

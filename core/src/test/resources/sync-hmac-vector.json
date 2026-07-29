@@ -1,0 +1,10 @@
+{
+  "_readme": "CROSS-REPO CONTRACT FIXTURE. Identical copies live in betamuncher-android at core/src/test/resources/sync-hmac-vector.json and in betamuncher-web at src/lib/__fixtures__/sync-hmac-vector.json. If you change one, change both in the same change-set or the Android client and the /api/sync backend will silently stop agreeing.",
+  "_scheme": "signature = lowercase-hex HMAC-SHA256(key = base64url-decoded signingKey, message = UTF-8 of \"<timestamp>:<deviceId>:<body>\")",
+  "signingKey": "aay7Hnkv_UkWZjwniD39aljeDAJ91ZnOxaCyVfScyjA=",
+  "signingKeyRawHex": "69acbb1e792ffd4916663c27883dfd6a58de0c027dd599cec5a0b255f49cca30",
+  "timestamp": "1740000000000",
+  "deviceId": "4f3c2b1a-9d8e-4c7b-8a6f-1e2d3c4b5a60",
+  "requestBody": "{\"apps\":[{\"packageName\":\"com.spotify.music\",\"appName\":\"Spotify\",\"status\":\"OPEN\"},{\"packageName\":\"com.reddit.frontpage\",\"appName\":\"Reddit\",\"status\":\"FULL\"}]}",
+  "expectedSignature": "7191a3cbd1509e93b73cfe994fd633a20c6a2c8a1df8008af105bbf91a3e8185"
+}

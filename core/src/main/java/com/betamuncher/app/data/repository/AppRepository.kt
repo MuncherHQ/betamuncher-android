@@ -2,7 +2,7 @@ package com.betamuncher.app.data.repository
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
+import com.betamuncher.app.util.DemoMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,8 +18,15 @@ class AppRepository @Inject constructor(
 ) {
 
     suspend fun getInstalledUserApps(): List<InstalledApp> = withContext(Dispatchers.IO) {
+        // Debug-only demo mode. Folds away in release builds (IS_SUPPORTED is a const false).
+        if (DemoMode.IS_SUPPORTED && DemoMode.isActive) {
+            return@withContext DemoMode.installedApps()
+        }
+
         val pm = context.packageManager
-        val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        // Flags 0: only packageName/flags/label are read below, so never request the metadata
+        // Bundle — it is unused and inflating it for every installed app is pure overhead.
+        val packages = pm.getInstalledApplications(0)
 
         packages
             .filter { appInfo ->

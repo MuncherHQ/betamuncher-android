@@ -1,10 +1,9 @@
 package com.betamuncher.app.data.repository
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.betamuncher.app.data.local.PreferencesKeys
-import com.betamuncher.app.data.local.settingsDataStore
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -17,7 +16,10 @@ import javax.inject.Singleton
  */
 @Singleton
 class UserPreferencesRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+    // Injected rather than reached for via the `Context.settingsDataStore` delegate, which caches
+    // one instance per process and so outlives the Context it was built from — the reason anything
+    // depending on it directly is untestable under Robolectric. Same store in production.
+    private val settingsDataStore: DataStore<Preferences>,
 ) {
 
     data class HomePreferences(
@@ -28,7 +30,7 @@ class UserPreferencesRepository @Inject constructor(
 
     /** One-shot read of the preferences needed to initialize the home screen. */
     suspend fun getHomePreferences(): HomePreferences {
-        val prefs = context.settingsDataStore.data.first()
+        val prefs = settingsDataStore.data.first()
         return HomePreferences(
             sortOption = prefs[PreferencesKeys.SORT_OPTION],
             viewMode = prefs[PreferencesKeys.VIEW_MODE],
@@ -36,18 +38,18 @@ class UserPreferencesRepository @Inject constructor(
         )
     }
 
-    val inAppEnrollmentEnabled: Flow<Boolean> = context.settingsDataStore.data
+    val inAppEnrollmentEnabled: Flow<Boolean> = settingsDataStore.data
         .map { it[PreferencesKeys.IN_APP_ENROLLMENT] ?: false }
 
-    val notificationsEnabled: Flow<Boolean> = context.settingsDataStore.data
+    val notificationsEnabled: Flow<Boolean> = settingsDataStore.data
         .map { it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true }
 
     suspend fun setSortOption(option: String) {
-        context.settingsDataStore.edit { it[PreferencesKeys.SORT_OPTION] = option }
+        settingsDataStore.edit { it[PreferencesKeys.SORT_OPTION] = option }
     }
 
     suspend fun setViewMode(mode: String) {
-        context.settingsDataStore.edit { it[PreferencesKeys.VIEW_MODE] = mode }
+        settingsDataStore.edit { it[PreferencesKeys.VIEW_MODE] = mode }
     }
 
     companion object {

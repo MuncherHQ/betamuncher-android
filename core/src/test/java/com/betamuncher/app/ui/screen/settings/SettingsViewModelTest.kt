@@ -1,0 +1,182 @@
+package com.betamuncher.app.ui.screen.settings
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import com.betamuncher.app.data.local.PreferencesKeys
+import com.betamuncher.app.data.repository.SessionRepository
+import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.util.AnalyticsManager
+import com.betamuncher.app.worker.DeviceDataDeletionScheduler
+import com.betamuncher.app.worker.SyncScheduler
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Turning crowdsourcing off has two independent obligations: sharing stops **immediately and
+ * unconditionally**, and the user is offered — but never forced into — deletion of what was
+ * already shared. These tests pin both, plus the "don't ask when there is nothing to delete" rule.
+ *
+ * The DataStore is built per-test against a temp file rather than using the process-wide
+ * `Context.settingsDataStore` delegate. That delegate caches a single instance for the lifetime of
+ * the process, so it outlives the Robolectric Context it was created from, and from the second
+ * test onwards every read hangs on a store pointing at a torn-down directory.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SettingsViewModelTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    /** Plain (non-test) scope: DataStore's internal coroutines must not be awaited by `runTest`. */
+    private val dataStoreScope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+
+    private lateinit var dataStore: DataStore<Preferences>
+
+    private val syncScheduler = mockk<SyncScheduler>(relaxed = true)
+    private val analyticsManager = mockk<AnalyticsManager>(relaxed = true)
+    private val sessionRepository = mockk<SessionRepository>(relaxed = true)
+    private val deletionScheduler = mockk<DeviceDataDeletionScheduler>(relaxed = true)
+    private val premiumFeatures = mockk<PremiumFeatures>(relaxed = true).also {
+        every { it.isProBuild } returns false
+        every { it.billingMessages } returns emptyFlow()
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        val file = tempFolder.newFile("settings.preferences_pb")
+        // PreferenceDataStoreFactory insists on creating the file itself.
+        file.delete()
+        dataStore = PreferenceDataStoreFactory.create(scope = dataStoreScope) { file }
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        dataStoreScope.cancel()
+    }
+
+    @Test
+    fun `turning crowdsourcing off disables it and offers deletion`() = runTest {
+        givenPreviouslyCrowdsourcing()
+        val viewModel = viewModel()
+
+        viewModel.setCrowdsourceEnabled(false)
+
+        assertFalse(crowdsourceEnabled())
+        assertTrue(viewModel.showDeleteSharedDataPrompt.value)
+    }
+
+    @Test
+    fun `no prompt when crowdsourcing was never enabled`() = runTest {
+        dataStore.edit {
+            it[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
+            it[PreferencesKeys.CROWDSOURCE_ENABLED] = false
+        }
+        val viewModel = viewModel()
+
+        viewModel.setCrowdsourceEnabled(false)
+
+        assertFalse(crowdsourceEnabled())
+        assertFalse(viewModel.showDeleteSharedDataPrompt.value)
+    }
+
+    @Test
+    fun `no prompt when consent was never completed`() = runTest {
+        // Nothing can have been uploaded before the consent flow finishes, so there is nothing
+        // to offer to delete even if the flag somehow reads as on.
+        dataStore.edit {
+            it[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = false
+            it[PreferencesKeys.CROWDSOURCE_ENABLED] = true
+        }
+        val viewModel = viewModel()
+
+        viewModel.setCrowdsourceEnabled(false)
+
+        assertFalse(crowdsourceEnabled())
+        assertFalse(viewModel.showDeleteSharedDataPrompt.value)
+    }
+
+    @Test
+    fun `turning crowdsourcing on never prompts`() = runTest {
+        givenPreviouslyCrowdsourcing()
+        val viewModel = viewModel()
+
+        viewModel.setCrowdsourceEnabled(true)
+
+        assertTrue(crowdsourceEnabled())
+        assertFalse(viewModel.showDeleteSharedDataPrompt.value)
+    }
+
+    @Test
+    fun `confirming enqueues the deletion work and closes the prompt`() = runTest {
+        givenPreviouslyCrowdsourcing()
+        val viewModel = viewModel()
+        viewModel.setCrowdsourceEnabled(false)
+
+        viewModel.confirmDeleteSharedData()
+
+        verify(exactly = 1) { deletionScheduler.requestDeletion() }
+        assertFalse(viewModel.showDeleteSharedDataPrompt.value)
+        assertFalse(crowdsourceEnabled())
+    }
+
+    @Test
+    fun `dismissing keeps the shared data and leaves crowdsourcing off`() = runTest {
+        givenPreviouslyCrowdsourcing()
+        val viewModel = viewModel()
+        viewModel.setCrowdsourceEnabled(false)
+
+        viewModel.dismissDeleteSharedDataPrompt()
+
+        verify(exactly = 0) { deletionScheduler.requestDeletion() }
+        assertFalse(viewModel.showDeleteSharedDataPrompt.value)
+        // The toggle stands regardless of the dialog outcome.
+        assertFalse(crowdsourceEnabled())
+    }
+
+    private suspend fun givenPreviouslyCrowdsourcing() {
+        dataStore.edit {
+            it[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
+            it[PreferencesKeys.CROWDSOURCE_ENABLED] = true
+        }
+    }
+
+    private suspend fun crowdsourceEnabled(): Boolean =
+        dataStore.data.first()[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
+
+    private fun viewModel() = SettingsViewModel(
+        settingsDataStore = dataStore,
+        syncScheduler = syncScheduler,
+        analyticsManager = analyticsManager,
+        premiumFeatures = premiumFeatures,
+        sessionRepository = sessionRepository,
+        deviceDataDeletionScheduler = deletionScheduler,
+    )
+}

@@ -1,0 +1,94 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Tag pushes always run on the base repo, so the premium secret is available.
+      # The release gate builds the pro flavor too — a release that only ever compiled
+      # the free flavor cannot vouch for the Play Store artifact.
+      - name: Check out premium module
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ github.repository_owner }}/betamuncher-premium
+          token: ${{ secrets.PREMIUM_REPO_TOKEN }}
+          path: betamuncher-premium-checkout
+          persist-credentials: false
+
+      - name: Position premium module as sibling
+        run: mv betamuncher-premium-checkout ../betamuncher-premium
+
+      - name: Verify premium module presence
+        run: |
+          if [ ! -d "../betamuncher-premium/premium" ]; then
+            echo "::error::../betamuncher-premium/premium is missing — check the PREMIUM_REPO_TOKEN secret."
+            exit 1
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - name: Run lint
+        run: ./gradlew lint
+
+      - name: Upload lint results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-lint-results
+          path: '**/build/reports/lint-results-*.*'
+          if-no-files-found: warn
+
+      - name: Run unit tests
+        run: ./gradlew :core:testDebugUnitTest
+
+      - name: Run premium unit tests
+        working-directory: ../betamuncher-premium
+        run: ./gradlew :premium:testDebugUnitTest
+
+      - name: Build free release APK
+        run: ./gradlew assembleFreeRelease
+
+      - name: Build pro debug APK
+        run: ./gradlew assembleProDebug
+
+      - name: Prepare release asset
+        run: |
+          APK=$(find app/build/outputs/apk/free/release -name '*.apk' | head -1)
+          if [ -z "$APK" ]; then
+            echo "No free release APK found under app/build/outputs/apk/free/release"
+            exit 1
+          fi
+          ASSET="betamuncher-${{ github.ref_name }}-free.apk"
+          cp "$APK" "$ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          name: ${{ github.ref_name }}
+          files: ${{ env.ASSET }}
+          generate_release_notes: true
+          append_body: true
+          body: |
+            ## Free APK
+
+            Attached: **free flavor** release APK (no Sentry, PostHog, or premium features).
+
+            F-Droid builds from source; this APK is for sideloading and quick testing.

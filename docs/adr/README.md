@@ -1,0 +1,54 @@
+# Architecture Decision Records
+
+This directory records the architectural decisions behind BetaMuncher Android — the choices that
+are expensive to reverse, that a reader cannot infer from the code, or that look wrong until you
+know what they are defending against.
+
+## Format
+
+Each record is a numbered Markdown file using a lightweight MADR structure:
+
+| Section | Purpose |
+| --- | --- |
+| **Status** | `Accepted`, `Superseded by ADR-NNNN`, or `Deprecated` |
+| **Context** | The forces in play — constraints, failure modes, prior incidents |
+| **Decision** | What was chosen, stated in the active voice |
+| **Consequences** | What this buys, what it costs, what it forbids |
+| **Enforced by** | The files/tests that hold the decision in place |
+
+## Conventions
+
+- ADRs are **immutable once accepted**. To change a decision, write a new ADR and mark the old one
+  `Superseded by ADR-NNNN`.
+- Number sequentially. Never reuse a number.
+- If a code comment explains *why*, and the reason outlives the function it sits in, it belongs
+  here — link the ADR from the comment rather than duplicating prose.
+
+## Index
+
+| # | Title | Status |
+| --- | --- | --- |
+| [0001](0001-open-core-module-split.md) | Open-core split via Hilt module replacement | Accepted |
+| [0002](0002-play-html-scraping-with-user-session.md) | Detect betas by scraping Play with the user's own session | Accepted |
+| [0003](0003-custom-tabs-primary-webview-fallback-login.md) | Custom Tabs as primary login, WebView as fallback | Superseded by 0011 |
+| [0004](0004-encrypted-store-isolation-and-recovery.md) | Per-secret keystore aliases with recover-once, fail-closed access | Accepted |
+| [0005](0005-per-device-hmac-sync-signing.md) | Per-device HMAC signing instead of a shipped shared secret | Accepted |
+| [0006](0006-beta-check-resilience-and-rate-limiting.md) | Transient check failures must not overwrite known status | Accepted |
+| [0007](0007-single-transaction-sync-with-fresh-reads.md) | Sync writes in one transaction over re-read state | Accepted |
+| [0008](0008-enrollment-serialization-and-rate-limits.md) | Enrollment reserves under a mutex but performs I/O unlocked | Accepted |
+| [0009](0009-room-plus-datastore-persistence-split.md) | Room for entities, Preferences DataStore for settings | Accepted |
+| [0010](0010-platform-baseline-and-release-shrinking.md) | minSdk 26 baseline and R8 on release builds | Accepted |
+| [0011](0011-webview-as-sole-login-surface.md) | WebView is the only login surface | Accepted |
+
+## Decisions documented elsewhere
+
+These are already covered in depth and are deliberately **not** duplicated as ADRs. Treat the
+linked document as authoritative:
+
+| Decision | Authoritative source |
+| --- | --- |
+| Backend-only certificate pinning (never pin Google hosts) | [SECURITY.md](../../SECURITY.md#backend-certificate-pinning) |
+| Crowdsource data minimization and `QUERY_ALL_PACKAGES` justification | [SECURITY.md](../../SECURITY.md#query_all_packages) |
+| Debug-only demo mode confined by source set | [SECURITY.md](../../SECURITY.md#developer-demo-mode) |
+| Flavor-bound analytics with no SDK on the free classpath | [CLAUDE.md](../../CLAUDE.md#analytics) |
+| Premium feature gating and UI rules | [CLAUDE.md](../../CLAUDE.md#premium-feature-gating) |

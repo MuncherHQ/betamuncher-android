@@ -15,11 +15,24 @@ interface BetaDao {
     @Query("SELECT * FROM beta_status")
     suspend fun getAll(): List<BetaStatusEntity>
 
+    /**
+     * Every non-hidden record — including apps with **no** beta program (`NONE`/`UNKNOWN`), i.e.
+     * effectively the installed-app inventory.
+     *
+     * NEVER use this for crowdsource upload. Uploading it would ship the user's full app list to
+     * the backend paired with a stable device id, contradicting SECURITY.md and the Play Data
+     * Safety declaration. Use [getVisibleWithBetas] instead.
+     */
     @Query("SELECT * FROM beta_status WHERE isHidden = 0")
     suspend fun getAllVisible(): List<BetaStatusEntity>
 
-    @Query("SELECT * FROM beta_status WHERE status IN ('OPEN', 'ENROLLED', 'FULL')")
-    suspend fun getWithBetas(): List<BetaStatusEntity>
+    /**
+     * Records that actually carry a beta program and are not hidden by the user. This is the only
+     * query permitted to feed `BackendSyncService`: apps with `NONE`/`UNKNOWN` status carry no
+     * beta signal, so they are withheld rather than uploaded.
+     */
+    @Query("SELECT * FROM beta_status WHERE status IN ('OPEN', 'ENROLLED', 'FULL') AND isHidden = 0")
+    suspend fun getVisibleWithBetas(): List<BetaStatusEntity>
 
     @Query("SELECT * FROM beta_status WHERE status = 'OPEN' AND isHidden = 0")
     fun getOpenBetasFlow(): Flow<List<BetaStatusEntity>>

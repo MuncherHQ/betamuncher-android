@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,11 +51,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.core.R
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -80,11 +85,42 @@ fun SettingsScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.billingMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
+    }
+
+    // Raised when crowdsourcing is switched off and there is something already shared to remove.
+    // Crowdsourcing is already off by the time this shows — the only question is the past data.
+    val showDeleteSharedDataPrompt by viewModel.showDeleteSharedDataPrompt
+        .collectAsStateWithLifecycle()
+    if (showDeleteSharedDataPrompt) {
+        val deletionScheduledMessage = stringResource(R.string.crowdsource_delete_scheduled)
+        AlertDialog(
+            // Dismissing (back press / outside tap) means "keep" — never destroy data by default.
+            onDismissRequest = { viewModel.dismissDeleteSharedDataPrompt() },
+            icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+            title = { Text(stringResource(R.string.crowdsource_delete_dialog_title)) },
+            text = { Text(stringResource(R.string.crowdsource_delete_dialog_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.confirmDeleteSharedData()
+                        scope.launch { snackbarHostState.showSnackbar(deletionScheduledMessage) }
+                    },
+                ) {
+                    Text(stringResource(R.string.crowdsource_delete_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissDeleteSharedDataPrompt() }) {
+                    Text(stringResource(R.string.crowdsource_delete_dialog_keep))
+                }
+            },
+        )
     }
 
     // Request notification permission when the user enables notifications

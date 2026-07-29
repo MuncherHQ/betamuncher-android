@@ -29,8 +29,9 @@ This security policy covers:
 - The BetaMuncher Android app (this repository)
 - The BetaMuncher website and API (betamuncher.com)
 - Data handling and privacy practices
-- Crash reporting data sent to Sentry (opt-out available)
-- Product analytics data sent to PostHog (opt-out available)
+- Crash reporting data sent to Sentry (pro builds only; opt-in, default off)
+- Product analytics data sent to PostHog (pro builds only; opt-in, default off)
+- Crowdsource beta status uploads to betamuncher.com (opt-in, default off)
 
 ## Backend Certificate Pinning
 
@@ -50,6 +51,20 @@ If OpenSSL is unavailable, use Python with the `cryptography` package:
 python -c "import base64,hashlib,ssl,socket; from cryptography import x509; from cryptography.hazmat.primitives import serialization; ctx=ssl.create_default_context(); s=ctx.wrap_socket(socket.create_connection(('betamuncher.com',443)), server_hostname='betamuncher.com'); cert=x509.load_der_x509_certificate(s.getpeercert(True)); spki=cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo); print('sha256/'+base64.b64encode(hashlib.sha256(spki).digest()).decode())"
 ```
 
+## Secret Scanning
+
+Pushes, pull requests, and a weekly schedule run [gitleaks](https://github.com/gitleaks/gitleaks)
+over the full git history (`.github/workflows/gitleaks.yml`, rules in `.gitleaks.toml`). Findings
+are reported as SARIF in the Security tab alongside CodeQL, and any finding fails the job.
+
+The scan covers history, not just the current tree, because a credential removed in a later commit
+is still readable in the history of a public repository. If a real credential is ever found, treat
+it as disclosed: rotate it first, then clean up the history.
+
+The only allowlisted match is `core/src/test/resources/sync-hmac-vector.json`, the cross-repo HMAC
+golden vector. Its `signingKey` is fixed test data used to prove the client and backend compute the
+same signature — real device signing keys are generated on-device and never enter the repository.
+
 ## Crowdsource Sync Signing
 
 Crowdsource uploads use per-device HMAC signing. The Android app generates a 32-byte random signing key on first use, stores it in encrypted device storage, and signs each sync chunk with `X-Device-Id`, `X-Timestamp`, and `X-Signature` headers.
@@ -60,7 +75,30 @@ The APK does not contain a shared client signing secret. If the backend returns 
 
 BetaMuncher keeps `android.permission.QUERY_ALL_PACKAGES` because scanning installed apps is core app functionality: each installed package name is checked against the corresponding Google Play beta testing page, and app labels are used only for local display and sorting.
 
-The app does not upload the full installed-app inventory for advertising or profiling. Crowdsource sync sends visible beta status records for beta discovery, and hidden apps are excluded. Play Store releases must keep the QUERY_ALL_PACKAGES policy declaration aligned with this behavior and explain that the permission is required for installed-app beta program detection.
+The app does not upload the full installed-app inventory. Crowdsource sync uploads only records that carry an actual beta program — status `OPEN`, `ENROLLED`, or `FULL` — and only when the user has completed the privacy consent flow and opted in to crowdsourcing (default off).
+
+Specifically, the upload path is `BetaSyncWorker` → `BetaDao.getVisibleWithBetas()` → `BackendSyncService`, where `getVisibleWithBetas()` is:
+
+```sql
+SELECT * FROM beta_status WHERE status IN ('OPEN', 'ENROLLED', 'FULL') AND isHidden = 0
+```
+
+Consequently the following never leave the device:
+
+- Apps with no beta program (status `NONE`) — the bulk of a typical install list
+- Apps whose beta status could not be determined (status `UNKNOWN`)
+- Apps the user has hidden (`isHidden = 1`)
+- Anything produced by the debug-only developer demo mode, which is skipped outright
+
+`BetaDao.getAllVisible()` returns the wider set (every non-hidden record, including `NONE`/`UNKNOWN`) and must never be wired into the upload path. Play Store releases must keep the QUERY_ALL_PACKAGES policy declaration aligned with this behavior and explain that the permission is required for installed-app beta program detection.
+
+## Developer Demo Mode
+
+Debug builds expose a demo mode (five taps on the lock icon on the login screen) that serves a fabricated app list and beta statuses so the UI can be exercised without a Google account.
+
+It is confined to debug builds by construction: the real implementation lives in `core/src/debug/java/com/betamuncher/app/util/DemoMode.kt`, and the `release` source set ships an inert stub whose `IS_SUPPORTED` is a compile-time `const false`. A release APK therefore contains neither the demo logic nor the fabricated data.
+
+Demo mode is also in-memory only — it never writes a session value into the encrypted cookie store — and `BetaSyncWorker` skips the crowdsource upload entirely while it is active, so simulated statuses can never reach the public dataset.
 
 ## What We Consider In-Scope
 

@@ -42,7 +42,9 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         notificationHelper.createChannel()
-        // No-op on the free flavor; initializes Sentry/PostHog on the pro flavor.
+        // Must not start any analytics SDK: consent has not been read yet, and Sentry/PostHog
+        // both transmit on init (session envelope / remote-config fetch) regardless of any
+        // event-level filter. The pro implementation defers SDK startup to setConsent() below.
         analyticsManager.initialize()
         loadPreferencesAndObserve()
         appScope.launch { premiumFeatures.initialize() }

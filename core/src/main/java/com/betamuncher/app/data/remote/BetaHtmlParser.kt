@@ -76,7 +76,12 @@ class BetaHtmlParser @Inject constructor() {
         val version = VERSION_REGEX.find(html)?.groupValues?.get(1)
         val versionCode = VERSION_CODE_REGEX.find(html)?.groupValues?.get(1)?.toLongOrNull()
         val changelog = CHANGELOG_REGEX.find(html)?.groupValues?.get(1)
+            // Line breaks carry meaning in release notes — Play separates bullets with <br>, so
+            // stripping them outright would run the bullets together into one sentence.
+            ?.replace(BR_TAG_REGEX, "\n")
             ?.replace(HTML_TAG_REGEX, "")
+            ?.lineSequence()
+            ?.joinToString("\n") { it.trim() }
             ?.trim()
             ?.takeIf { it.isNotBlank() }
 
@@ -93,30 +98,50 @@ class BetaHtmlParser @Inject constructor() {
      * accounts.google.com links — those must not be treated as sign-in.
      */
     fun isSignInPage(html: String): Boolean {
-        if (isBetaTestingPage(html)) return false
-
         val lower = normalizedSearchText(html)
-        return lower.contains("sign in - google accounts") ||
-            lower.contains("identifierid") ||
-            (lower.contains("email or phone") && lower.contains("forgot email")) ||
+
+        // Unambiguous markers: `identifierid` is the sign-in form's own input id and the title is
+        // Google's own. Neither appears on an authenticated beta page, so they outrank the
+        // beta-page guard below — an expired session served as HTTP 200 on the original URL is
+        // still a sign-in page no matter what it links to.
+        if (lower.contains("identifierid") || lower.contains("sign in - google accounts")) {
+            return true
+        }
+
+        // The remaining signals are ordinary prose and can appear incidentally, so they only count
+        // once we've ruled out an authenticated beta page (which commonly links to
+        // accounts.google.com).
+        if (isBetaTestingPage(lower)) return false
+
+        return (lower.contains("email or phone") && lower.contains("forgot email")) ||
             (lower.contains("sign in") && lower.contains("use your google account"))
     }
 
-    internal fun isBetaTestingPage(html: String): Boolean {
-        val lower = normalizedSearchText(html)
-        return lower.containsAny(
-            "become a tester",
-            "already a beta tester",
-            "already a tester",
-            "you're a tester",
-            "you are a tester",
-            "leave the program",
-            "join the beta",
-            "apps/testing",
-            "testing program",
-            "beta program",
-        )
-    }
+    internal fun isBetaTestingPage(html: String): Boolean = isBetaTestingPageNormalized(
+        normalizedSearchText(html)
+    )
+
+    /**
+     * Every needle here must be user-visible copy that only a real beta page renders.
+     *
+     * `"apps/testing"` used to be in this list and was a bug: it is a URL fragment, not page copy,
+     * so a sign-in interstitial carrying `continue=https://play.google.com/apps/testing/<pkg>`
+     * matched it. That made [isSignInPage] return false for a genuine expired session, so cookies
+     * were never cleared, `AuthenticationRequiredException` was never thrown, the user was never
+     * sent back to Login, and — because UNKNOWN is deliberately not cached — the app refetched the
+     * same interstitial on every sync forever. A link to a page is not evidence of being on it.
+     */
+    private fun isBetaTestingPageNormalized(lower: String): Boolean = lower.containsAny(
+        "become a tester",
+        "already a beta tester",
+        "already a tester",
+        "you're a tester",
+        "you are a tester",
+        "leave the program",
+        "join the beta",
+        "testing program",
+        "beta program",
+    )
 
     internal fun normalizedSearchText(html: String): String {
         var text = decodeUnicodeEscapes(html)
@@ -155,9 +180,19 @@ class BetaHtmlParser @Inject constructor() {
     companion object {
         private val VERSION_REGEX = Regex("""[Vv]ersion\s+(\d+\.\d+(?:\.\d+){0,2})""")
         private val VERSION_CODE_REGEX = Regex("""versionCode["\s:]+(\d+)""")
+        /**
+         * The capture used to be `([^<]*)`, which stopped dead at the first inline tag — and Play
+         * separates release-note bullets with `<br>`, so "Fixed <b>crash</b> on start" surfaced as
+         * just "Fixed". It now consumes everything up to the closing `</div>`; inline markup is
+         * removed afterwards (which is what made the [HTML_TAG_REGEX] strip reachable at all).
+         *
+         * The `(?:[^<]|<(?!/div>))*` alternation is unambiguous — a character either is `<` or
+         * isn't — so there is no nested-quantifier backtracking to exploit on a hostile page.
+         */
         private val CHANGELOG_REGEX = Regex(
-            """[Ww]hat's new[^<]*(?:<(?!div[\s>])[^>]*>[^<]*)*<div[^>]*>([^<]*)""",
+            """[Ww]hat's new[^<]*(?:<(?!div[\s>])[^>]*>[^<]*)*<div[^>]*>((?:[^<]|<(?!/div>))*)""",
         )
+        private val BR_TAG_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
         private val HTML_TAG_REGEX = Regex("<[^>]+>")
     }
 }

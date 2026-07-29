@@ -2,7 +2,9 @@ package com.betamuncher.app.analytics
 
 import android.content.Context
 import com.betamuncher.app.util.AnalyticsManager
-import com.betamuncher.core.BuildConfig
+// App-module BuildConfig: SENTRY_DSN / POSTHOG_API_KEY are declared on the *pro* flavor
+// only, so the free/F-Droid APK never carries the keys.
+import com.betamuncher.app.BuildConfig
 import com.posthog.PostHog
 import com.posthog.android.PostHogAndroid
 import com.posthog.android.PostHogAndroidConfig
@@ -19,6 +21,14 @@ import javax.inject.Singleton
  * Pro-flavor analytics: Sentry (crash reporting) + PostHog (product analytics). This class
  * is the only place that references the analytics SDKs, and it is compiled solely into the
  * pro flavor so the free APK never links them. SDKs skip init when their keys are blank.
+ *
+ * **Neither SDK is initialized until the user has granted the matching consent.** Initializing
+ * eagerly and filtering afterwards is not sufficient: `SentryAndroid.init` starts a session
+ * (device model, OS, release, install id) and PostHog's setup performs a remote-config /
+ * feature-flag fetch — both leave the device before any preference has been read, and
+ * `beforeSend`/`optOut` only suppress *events*, not those envelopes. So `initialize()`
+ * deliberately touches nothing; [setConsent] is what arms each SDK, and revoking consent
+ * closes Sentry again.
  */
 @Singleton
 class RealAnalyticsManager @Inject constructor(
@@ -26,18 +36,46 @@ class RealAnalyticsManager @Inject constructor(
 ) : AnalyticsManager {
 
     // Default to DISABLED until preferences confirm opt-in — prevents any telemetry from
-    // leaking during the startup window. Gates Sentry's beforeSend callback.
+    // leaking during the startup window. Gates Sentry's beforeSend callback as a second layer
+    // behind the lazy init below.
     @Volatile
     private var crashReportingEnabled = false
 
-    override fun initialize() {
-        initSentry()
-        initPostHog()
-    }
+    private var sentryStarted = false
+    private var postHogStarted = false
 
+    /**
+     * Intentionally a no-op with respect to the SDKs. Kept so the application class has a single
+     * lifecycle hook, but nothing may be initialized here — consent has not been read yet.
+     */
+    override fun initialize() = Unit
+
+    @Synchronized
     override fun setConsent(crashReporting: Boolean, analytics: Boolean) {
         crashReportingEnabled = crashReporting
-        setAnalyticsEnabled(analytics)
+        applyCrashReportingConsent(crashReporting)
+        applyAnalyticsConsent(analytics)
+    }
+
+    /** Starts Sentry on first opt-in; shuts it down (ending the session) on opt-out. */
+    private fun applyCrashReportingConsent(enabled: Boolean) {
+        if (enabled) {
+            initSentry()
+            return
+        }
+        if (!sentryStarted) return
+        sentryStarted = false
+        try {
+            Sentry.close()
+        } catch (_: Exception) {
+            // Never let telemetry teardown crash the app.
+        }
+    }
+
+    /** Starts PostHog on first opt-in; otherwise leaves it uninitialized and silent. */
+    private fun applyAnalyticsConsent(enabled: Boolean) {
+        if (enabled) initPostHog()
+        if (postHogStarted) setAnalyticsEnabled(enabled)
     }
 
     override fun capture(event: String, properties: Map<String, Any>?) {
@@ -81,7 +119,9 @@ class RealAnalyticsManager @Inject constructor(
         }
     }
 
+    /** Only ever reached with crash-reporting consent granted. Blank DSN still means no init. */
     private fun initSentry() {
+        if (sentryStarted) return
         val dsn = BuildConfig.SENTRY_DSN
         if (dsn.isBlank()) return
 
@@ -94,10 +134,18 @@ class RealAnalyticsManager @Inject constructor(
             }
             options.tracesSampleRate = 0.0
             options.sampleRate = 1.0
+            // Sessions and activity-lifecycle spans are envelopes that bypass beforeSend. They
+            // are only acceptable because this init happens after consent; keep them explicit so
+            // the coupling is visible if the init is ever moved earlier again.
+            options.isEnableAutoSessionTracking = true
+            options.isEnableAutoActivityLifecycleTracing = false
         }
+        sentryStarted = true
     }
 
+    /** Only ever reached with analytics consent granted. Blank key still means no init. */
     private fun initPostHog() {
+        if (postHogStarted) return
         val apiKey = BuildConfig.POSTHOG_API_KEY
         if (apiKey.isBlank()) return
 
@@ -105,9 +153,11 @@ class RealAnalyticsManager @Inject constructor(
             captureApplicationLifecycleEvents = true
             captureDeepLinks = false
             debug = BuildConfig.DEBUG
-            // Start opted out — setConsent() opts in only if the user allowed analytics.
+            // Belt and braces: even though setup only runs post-consent, start opted out so
+            // nothing is captured between setup() and the optIn() call below.
             optOut = true
         }
         PostHogAndroid.setup(context, config)
+        postHogStarted = true
     }
 }

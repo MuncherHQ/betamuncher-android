@@ -113,6 +113,47 @@ class BetaDaoTest {
         assertEquals(setOf("b.none"), dao.getSlotOpenedBetas().map { it.packageName }.toSet())
     }
 
+    /**
+     * Guards the crowdsource upload contract in SECURITY.md: only records that carry an actual
+     * beta program leave the device. A regression here would ship the user's installed-app
+     * inventory to the backend alongside a stable device id.
+     */
+    @Test
+    fun `getVisibleWithBetas returns only beta-bearing non-hidden records`() = runTest {
+        dao.upsertAll(
+            listOf(
+                entity("a.open", status = "OPEN"),
+                entity("b.enrolled", status = "ENROLLED"),
+                entity("c.full", status = "FULL"),
+                entity("d.none", status = "NONE"),
+                entity("e.unknown", status = "UNKNOWN"),
+                entity("f.openhidden", status = "OPEN", isHidden = true),
+                entity("g.nonehidden", status = "NONE", isHidden = true),
+            ),
+        )
+
+        val uploadable = dao.getVisibleWithBetas().map { it.packageName }.toSet()
+
+        assertEquals(setOf("a.open", "b.enrolled", "c.full"), uploadable)
+    }
+
+    @Test
+    fun `getAllVisible is wider than getVisibleWithBetas and must not feed the uploader`() = runTest {
+        dao.upsertAll(
+            listOf(
+                entity("a.open", status = "OPEN"),
+                entity("b.none", status = "NONE"),
+                entity("c.unknown", status = "UNKNOWN"),
+            ),
+        )
+
+        assertEquals(
+            setOf("a.open", "b.none", "c.unknown"),
+            dao.getAllVisible().map { it.packageName }.toSet(),
+        )
+        assertEquals(setOf("a.open"), dao.getVisibleWithBetas().map { it.packageName }.toSet())
+    }
+
     @Test
     fun `setHidden hides then getAllVisible drops it`() = runTest {
         dao.upsertAll(listOf(entity("a.pkg", status = "OPEN")))

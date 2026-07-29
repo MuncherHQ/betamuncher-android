@@ -1,0 +1,94 @@
+name: Bug report
+description: Something in the app behaves incorrectly
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. Please do **not** report security vulnerabilities here —
+        use a private security advisory instead (see SECURITY.md).
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and this is not a duplicate
+          required: true
+        - label: I am on the latest release I can install
+          required: true
+
+  - type: dropdown
+    id: flavor
+    attributes:
+      label: Build flavor
+      description: Free is the F-Droid / sideloaded APK; Pro is the Play Store build.
+      options:
+        - Free (F-Droid or sideloaded APK)
+        - Pro (Google Play)
+        - Built from source
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Settings → About, or the release tag you installed.
+      placeholder: "0.1.0 (100)"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Pixel 8, Android 15"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what did you get instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Google Play sign-in / cookies
+        - Beta detection (wrong OPEN/FULL/NONE status)
+        - Enrolling or leaving a beta
+        - Notifications / background sync
+        - Wishlist (Pro)
+        - Billing / subscription (Pro)
+        - Settings, privacy, or consent
+        - UI / theming
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Optional `adb logcat` output. **Redact cookies, tokens, and account identifiers** —
+        Play session cookies are credentials.
+      render: shell

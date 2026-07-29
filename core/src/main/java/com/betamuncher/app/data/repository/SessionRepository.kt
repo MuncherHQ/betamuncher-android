@@ -16,6 +16,17 @@ class SessionRepository @Inject constructor(
     private val cookieStore: CookieStore,
 ) {
 
+    /**
+     * Authoritative session check. Reading the cookie store decrypts from disk, so it runs on
+     * [Dispatchers.IO] — callers on the main thread (startup / composition) must use this,
+     * never [isLoggedIn].
+     */
+    suspend fun checkLoggedIn(): Boolean = withContext(Dispatchers.IO) { cookieStore.hasCookies() }
+
+    /**
+     * Blocking session check for the few callers that cannot suspend. Performs a synchronous
+     * encrypted read, so it must not be called from the main thread; prefer [checkLoggedIn].
+     */
     fun isLoggedIn(): Boolean = cookieStore.hasCookies()
 
     suspend fun saveSession(cookies: String) = cookieStore.saveCookies(cookies)

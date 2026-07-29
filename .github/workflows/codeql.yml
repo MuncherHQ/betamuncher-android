@@ -9,7 +9,42 @@ on:
     - cron: "27 4 * * 1"
 
 jobs:
+  # Code scanning is free on public repositories but needs GitHub Advanced Security on
+  # private ones. This repo is private until it is opened up, so CodeQL currently fails at
+  # the upload with "Advanced Security must be enabled for this repository to use code
+  # scanning" — after ~8 minutes of analysis, on every push.
+  #
+  # Rather than delete the workflow (and have to remember to restore it) or leave a check
+  # that can never pass (which teaches everyone to ignore failing checks), this preflight
+  # asks GitHub whether code scanning is actually usable. Analysis is skipped with a notice
+  # while it is not, and starts running by itself the moment the repo is made public or
+  # Advanced Security is switched on. No follow-up change needed.
+  preflight:
+    name: Check code scanning availability
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          visibility=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.visibility')
+          ghas=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.security_and_analysis.advanced_security.status // "unavailable"')
+          if [ "${visibility}" != "private" ] || [ "${ghas}" = "enabled" ]; then
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+            echo "Code scanning available (visibility=${visibility}, advanced_security=${ghas})."
+          else
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::CodeQL skipped: repository is private and Advanced Security is not enabled (advanced_security=${ghas}). This job will start analysing automatically once the repo is public or Advanced Security is on."
+          fi
+
   analyze:
+    needs: preflight
+    if: needs.preflight.outputs.enabled == 'true'
     name: Analyze (java-kotlin)
     runs-on: ubuntu-latest
     permissions:
@@ -17,28 +52,29 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           java-version: "21"
           distribution: "temurin"
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@4187e74d05793876e9989daffde9c3e66b4acd07 # v3.37.3
         with:
           languages: java-kotlin
           build-mode: manual
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
       # Manual build mode: compile the free flavor so CodeQL sees all sources.
+      # The premium module is analysed by the private repo's own workflow.
       - name: Build free debug
         run: ./gradlew assembleFreeDebug --no-daemon
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@4187e74d05793876e9989daffde9c3e66b4acd07 # v3.37.3
         with:
           category: "/language:java-kotlin"

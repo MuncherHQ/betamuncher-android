@@ -29,14 +29,15 @@ fun PrivacyConsentGate(
 
     if (!consentCompleted) {
         PrivacyConsentDialog(
-            onAccept = { crashReporting, analytics ->
+            onAccept = { crashReporting, analytics, crowdsource ->
                 scope.launch {
                     context.settingsDataStore.edit { prefs ->
                         prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
                         prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = crashReporting
                         prefs[PreferencesKeys.ANALYTICS_ENABLED] = analytics
+                        prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = crowdsource
                     }
-                    analyticsManager.setAnalyticsEnabled(analytics)
+                    analyticsManager.setConsent(crashReporting, analytics)
                 }
             },
         )

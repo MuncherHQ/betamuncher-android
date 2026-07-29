@@ -13,7 +13,9 @@
 -dontwarn org.openjsse.**
 
 # Analytics SDKs — pro flavor only. No-ops on the free flavor (classes absent).
--keep class io.sentry.** { *; }
+# Deliberately NO blanket `-keep class io.sentry.**/com.posthog.**` rules: both SDKs ship
+# their own consumer ProGuard rules, and keeping every class disables shrinking and
+# obfuscation for two entire SDKs. Only the -dontwarn entries are needed here, so the free
+# flavor (where neither SDK is on the classpath) does not fail on missing references.
 -dontwarn io.sentry.**
--keep class com.posthog.** { *; }
 -dontwarn com.posthog.**
