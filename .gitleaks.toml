@@ -31,3 +31,22 @@ only way they show up is a local `gitleaks dir .` run against a dirty working tr
 they are just copies of files scanned at their real source path.
 """
 paths = ['''(^|/)build/''']
+
+[[allowlists]]
+description = """
+The golden vector's signing key, matched by value rather than by path.
+
+It is already allowlisted at its home in core/src/test/resources/sync-hmac-vector.json, but
+an earlier commit on this branch also inlined it as a constant in
+BackendSyncDeviceDeletionTest.kt. That duplication has since been removed — the test now
+reads the fixture — yet CI scans the full history by design, so the old commit still
+surfaces it and always will. That is the correct behaviour for a real credential, and the
+reason this scan exists at all.
+
+Scoped to the one literal string rather than to a file or directory, so it cannot mask
+anything else. The value is a fixed 32-byte test vector published in both this repo and
+betamuncher-web; it is not a device key and grants no access. Real device keys are
+generated on-device and never enter the repo (see SECURITY.md).
+"""
+regexTarget = "match"
+regexes = ['''aay7Hnkv_UkWZjwniD39aljeDAJ91ZnOxaCyVfScyjA=''']
