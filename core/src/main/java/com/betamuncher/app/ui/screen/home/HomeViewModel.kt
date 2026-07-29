@@ -1,6 +1,5 @@
 package com.betamuncher.app.ui.screen.home
 
-import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,20 +13,17 @@ import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
-import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -83,22 +79,12 @@ class HomeViewModel @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
-    private val premiumFeatures: PremiumFeatures,
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    val isProBuild: Boolean = premiumFeatures.isProBuild
-
-    val isPremium: StateFlow<Boolean> = premiumFeatures.isPremium
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-
-    val subscriptionPriceLabel: StateFlow<String?> = premiumFeatures.subscriptionPriceLabel
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    val billingMessages = premiumFeatures.billingMessages
     private val _enrollmentEvents = Channel<EnrollmentEvent>(Channel.BUFFERED)
     val enrollmentEvents = _enrollmentEvents.receiveAsFlow()
 
@@ -351,36 +337,6 @@ class HomeViewModel @Inject constructor(
 
     fun enrollAll(packages: List<String>) {
         viewModelScope.launch {
-            if (isProBuild && !premiumFeatures.isPremium.first()) {
-                _enrollmentEvents.send(
-                    EnrollmentEvent.Error("BetaMuncher Pro subscription required for batch enrollment"),
-                )
-                return@launch
-            }
-
-            if (isProBuild) {
-                for (packageName in packages) {
-                    _enrollingPackages.update { it + packageName }
-                }
-                val results = premiumFeatures.batchEnroll(packages)
-                results.forEach { (packageName, result) ->
-                    result.fold(
-                        onSuccess = {
-                            _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
-                            analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                        },
-                        onFailure = { error ->
-                            val message = error.message ?: "Enrollment failed"
-                            _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: $message"))
-                        },
-                    )
-                    _enrollingPackages.update { it - packageName }
-                }
-                delay(2000)
-                refresh()
-                return@launch
-            }
-
             for (packageName in packages) {
                 _enrollingPackages.update { it + packageName }
                 when (val result = enrollmentService.enroll(packageName)) {
@@ -417,12 +373,6 @@ class HomeViewModel @Inject constructor(
             }
             delay(2000)
             refresh()
-        }
-    }
-
-    fun launchUpgrade(activity: Activity) {
-        viewModelScope.launch {
-            premiumFeatures.launchPurchaseFlow(activity)
         }
     }
 }

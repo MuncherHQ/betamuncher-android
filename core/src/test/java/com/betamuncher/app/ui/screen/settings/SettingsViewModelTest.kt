@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
-import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import com.betamuncher.app.worker.SyncScheduler
@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -62,9 +63,9 @@ class SettingsViewModelTest {
     private val analyticsManager = mockk<AnalyticsManager>(relaxed = true)
     private val sessionRepository = mockk<SessionRepository>(relaxed = true)
     private val deletionScheduler = mockk<DeviceDataDeletionScheduler>(relaxed = true)
-    private val premiumFeatures = mockk<PremiumFeatures>(relaxed = true).also {
-        every { it.isProBuild } returns false
-        every { it.billingMessages } returns emptyFlow()
+    private val donationManager = mockk<DonationManager>(relaxed = true).also {
+        every { it.tiers } returns flowOf(emptyList())
+        every { it.messages } returns emptyFlow()
     }
 
     @Before
@@ -175,7 +176,7 @@ class SettingsViewModelTest {
         settingsDataStore = dataStore,
         syncScheduler = syncScheduler,
         analyticsManager = analyticsManager,
-        premiumFeatures = premiumFeatures,
+        donationManager = donationManager,
         sessionRepository = sessionRepository,
         deviceDataDeletionScheduler = deletionScheduler,
     )

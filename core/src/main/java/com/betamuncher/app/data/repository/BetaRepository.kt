@@ -199,6 +199,14 @@ class BetaRepository @Inject constructor(
                         currentStatus = status.name,
                         lastCheckedAt = now,
                         appName = existing.appName ?: pkg,
+                        // Clearing notifiedAt on the way out of OPEN is what makes a *re*-opened
+                        // slot notifiable again. getUnnotifiedOpenWishlist() matches on
+                        // `notifiedAt IS NULL`, so carrying the stamp forward unconditionally
+                        // meant an OPEN -> FULL -> OPEN wishlist item was announced once and then
+                        // silently never again. beta_status gets this via its previousStatus
+                        // transition check (BetaDao.getSlotOpenedBetas); the wishlist table has no
+                        // previousStatus column, so the stamp itself carries the state.
+                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt else null,
                     ),
                 )
             }

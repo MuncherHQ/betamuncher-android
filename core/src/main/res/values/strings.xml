@@ -18,10 +18,6 @@
 
     <!-- Home Screen -->
     <string name="home_title">BetaMuncher</string>
-    <string name="home_upgrade_title">BetaMuncher Pro</string>
-    <string name="home_upgrade_message">Wishlist monitoring and batch enrollment are available with BetaMuncher Pro.</string>
-    <string name="home_upgrade_subscribe">Subscribe</string>
-    <string name="home_upgrade_subscribe_price">Subscribe (%1$s)</string>
     <string name="home_search_placeholder">Search apps\u2026</string>
     <string name="home_search_clear">Clear</string>
     <string name="home_apps_count">%1$d of %2$d apps</string>
@@ -69,11 +65,6 @@
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_terms_of_use">Terms of Use</string>
     <string name="settings_sign_out">Sign out</string>
-    <string name="settings_manage_subscription_title">Manage subscription</string>
-    <string name="settings_manage_subscription_summary">View or cancel BetaMuncher Pro in Google Play</string>
-    <string name="settings_restore_purchases_title">Restore purchases</string>
-    <string name="settings_restore_purchases_summary">Re-check your BetaMuncher Pro subscription</string>
-    <string name="settings_pro_section">BetaMuncher Pro</string>
 
     <!-- Hidden Apps Screen -->
     <string name="hidden_apps_title">Hidden Apps</string>
@@ -157,4 +148,10 @@
     <string name="crowdsource_delete_dialog_confirm">Delete shared data</string>
     <string name="crowdsource_delete_dialog_keep">Keep shared data</string>
     <string name="crowdsource_delete_scheduled">Deletion requested. It will finish the next time you are online.</string>
+    <!-- Support / donations (ADR-0012: no paid tier; these are voluntary) -->
+    <string name="settings_support_section">Support BetaMuncher</string>
+    <string name="settings_sponsor_title">GitHub Sponsors</string>
+    <string name="settings_sponsor_summary">Support ongoing development</string>
+    <string name="settings_kofi_title">Ko-fi</string>
+    <string name="settings_kofi_summary">Buy the developer a coffee</string>
 </resources>

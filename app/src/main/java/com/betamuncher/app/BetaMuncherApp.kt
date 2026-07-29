@@ -5,7 +5,6 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
-import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
 import dagger.hilt.android.HiltAndroidApp
@@ -27,9 +26,6 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     lateinit var notificationHelper: NotificationHelper
 
     @Inject
-    lateinit var premiumFeatures: PremiumFeatures
-
-    @Inject
     lateinit var analyticsManager: AnalyticsManager
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -47,7 +43,6 @@ class BetaMuncherApp : Application(), Configuration.Provider {
         // event-level filter. The pro implementation defers SDK startup to setConsent() below.
         analyticsManager.initialize()
         loadPreferencesAndObserve()
-        appScope.launch { premiumFeatures.initialize() }
     }
 
     private fun loadPreferencesAndObserve() {

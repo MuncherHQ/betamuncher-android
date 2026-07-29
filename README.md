@@ -2,22 +2,29 @@
 
 A free Android app that finds open beta programs for your installed Google Play apps — plus a crowdsourced directory of open betas at [betamuncher.com](https://betamuncher.com).
 
-## Open Core Model
+## Open Source
 
-BetaMuncher's core scanning, UI, and privacy-sensitive code (login flow, data sync, cookie handling) are fully open source under GPL-3.0-or-later. Premium features (wishlist monitoring, auto-enrollment, in-app batch enroll) ship only in the **pro** Play Store flavor. The **free** flavor is a complete app with no Pro upsell UI — wishlist and other Pro entry points are hidden entirely.
+BetaMuncher is fully open source under GPL-3.0-or-later — all of it, including the privacy-sensitive
+parts (login flow, cookie handling, crowdsource upload). **There is no paid tier and no feature is
+gated**: wishlist monitoring, auto-enrollment, batch enroll, and enrollment history ship in every
+build. See [ADR-0012](docs/adr/0012-retire-the-paywall.md) for why the earlier open-core split was
+retired.
 
-| Free (`assembleFree*`) | Pro (`assemblePro*`, Play Store) |
-| --- | --- |
-| Beta scanning for installed apps | Everything in free, plus: |
-| Google Play session & cookie handling | Wishlist monitoring & auto-checking |
-| One-click enrollment (opens Play in browser) | In-app batch enroll/unenroll |
-| In-app enrollment — single app (experimental, Settings) | In-app batch enroll/unenroll (Pro subscription) |
-| Slot-opening notifications | Optional auto-enroll when slots open (Settings, off by default) |
-| Search, filter, sort, grid/list view | Enrollment history & subscription billing |
-| Version changelog tracking | Wishlist screen & slot notifications |
-| App hide list | |
-| Crowdsourced directory | |
-| Configurable scan interval | |
+Two build flavors exist, and they differ **only in which third-party SDKs they link** — never in
+features:
+
+| | `fdroid` (`assembleFdroid*`) | `play` (`assemblePlay*`) |
+| --- | --- | --- |
+| All app features | Yes | Yes |
+| Crash reporting (Sentry) | No — not on the classpath | Opt-in, off by default |
+| Usage analytics (PostHog) | No — not on the classpath | Opt-in, off by default |
+| In-app tip jar (Play Billing) | No — not on the classpath | Yes |
+| External donation links | Yes | Yes |
+
+The `fdroid` flavor's freedom from trackers and proprietary billing is enforced by the build, not
+by convention: `./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog`, or
+`com.android.billingclient` appears anywhere on its resolved runtime classpath, transitively
+included.
 
 ## How It Works
 
@@ -25,7 +32,7 @@ BetaMuncher runs on your Android device and uses your own Google Play session to
 
 Status is determined by scraping Google Play's beta testing HTML (`/apps/testing/{package}`). The parser recognizes open, enrolled, full, none, and unknown states, including messages like "already a beta tester" and "account isn't eligible".
 
-## Features (free build)
+## Features
 
 - **Beta detection** — Open, enrolled, full, none, and unknown for installed apps
 - **Search & filter** — Search by name or package; filter by status
@@ -40,7 +47,9 @@ Status is determined by scraping Google Play's beta testing HTML (`/apps/testing
 - **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
 - **Crowdsourced directory** — Opt-in anonymous status sharing
 
-Pro-only features (wishlist icon, wishlist screen, in-app batch enroll-all, billing) are **not shown** in the free flavor.
+Plus, in every build: **wishlist** monitoring for apps you have not installed, **auto-enroll**
+when a slot opens (Settings, off by default), **in-app batch enroll-all**, and **enrollment
+history**.
 
 ## Project Structure
 
@@ -48,28 +57,27 @@ Pro-only features (wishlist icon, wishlist screen, in-app batch enroll-all, bill
 betamuncher-android/        (this repo — public, open source)
 ├── app/
 │   ├── src/main/           — MainActivity, BetaMuncherApp
-│   └── src/free/           — Free-flavor Hilt module (NoOpPremiumFeatures)
-├── core/                   — Shared library (data, UI, workers, theme)
+│   ├── src/fdroid/         — F-Droid Hilt modules (no-op analytics + donations)
+│   └── src/play/           — Play Hilt modules, RealAnalyticsManager, PlayDonationManager
+├── core/                   — Shared library (data, UI, workers, theme) — all features live here
 ├── docs/adr/               — Architecture decision records
 ├── gradle/
 ├── build.gradle.kts
-├── settings.gradle.kts     — Includes :premium when sibling repo exists
+├── settings.gradle.kts
 ├── LICENSE                 — GPL-3.0-or-later
 ├── CLAUDE.md
 ├── AGENTS.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 └── CODE_OF_CONDUCT.md
-
-betamuncher-premium/        (private repo — optional for pro builds)
-└── premium/                — Billing, PremiumFeaturesImpl, wishlist logic
 ```
 
 Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 
-- **`core/`** — All shared code: data layer, UI, DI (except flavor-specific premium binding), workers.
-- **`app/`** — Application shell. Product flavors: **`free`** (F-Droid / open source) and **`pro`** (Play Store).
-- **`premium/`** _(private)_ — Real premium implementation; linked only for `pro` via `proImplementation`.
+- **`core/`** — Every feature: data layer, UI, DI, workers. Flavor-agnostic.
+- **`app/`** — Application shell plus the two flavor source sets. Product flavors: **`fdroid`**
+  (F-Droid / sideload) and **`play`** (Play Store). The flavor dimension is named `channel`
+  because it is a distribution channel, not a feature tier.
 
 ## Development
 
@@ -79,13 +87,16 @@ Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 > full walkthrough.
 
 ```bash
-# Free build (this repo alone — no premium module required)
-./gradlew assembleFreeDebug
-./gradlew assembleFreeRelease
+# F-Droid build — no analytics SDK, no billing
+./gradlew assembleFdroidDebug
+./gradlew assembleFdroidRelease
 
-# Pro build (requires the PRIVATE ../betamuncher-premium/premium cloned adjacent)
-./gradlew assembleProDebug
-./gradlew assembleProRelease
+# Play build
+./gradlew assemblePlayDebug
+./gradlew assemblePlayRelease
+
+# Verify the F-Droid flavor links no tracker or proprietary billing
+./gradlew :app:verifyFdroidFlavorIsClean
 
 # Unit tests (JVM + Robolectric, all under core/src/test/)
 ./gradlew :core:testDebugUnitTest
@@ -94,40 +105,16 @@ Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 ./gradlew lint
 ```
 
-Output APK (free debug): `app/build/outputs/apk/free/debug/app-free-debug.apk`
+Output APK (F-Droid debug): `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
 
-> **Build `free`.** The `pro` flavor links `betamuncher-premium`, a private repository restricted to
-> the core team. Without it `settings.gradle.kts` never includes `:premium` and the `pro` tasks fail
-> to resolve. The free flavor is a complete, fully functional app.
+Both flavors build from this repository alone — there is no private module and no token to
+configure.
 
-### Free vs pro behavior
+## Play Store release
 
-| | Free flavor | Pro flavor |
-| --- | --- | --- |
-| `PremiumFeatures` binding | `NoOpPremiumFeatures` (`app/src/free/.../PremiumModule.kt`) | `PremiumFeaturesImpl` (premium module) |
-| `isProBuild` | `false` — Pro UI hidden | `true` — wishlist & billing UI shown |
-| `isPremium` | always `false` | subscription state from billing |
+Use the **play** flavor for Google Play; **fdroid** is for F-Droid and sideloading.
 
-When updating the premium module, `PremiumFeaturesImpl` must implement `override val isProBuild = true`.
-
-## Play Store release (pro bundle)
-
-Use the **pro** flavor for Google Play. The **free** flavor is for F-Droid / sideloading and does not include billing or wishlist.
-
-### 1. Clone the premium repo
-
-Both repos must sit side by side:
-
-```
-C:\@Farzad\Repos\betamuncher\
-├── betamuncher-android\
-└── betamuncher-premium\
-    └── premium\
-```
-
-Gradle auto-includes `:premium` when that folder exists (`settings.gradle.kts`).
-
-### 2. Create a release keystore (once)
+### 1. Create a release keystore (once)
 
 From PowerShell:
 
@@ -136,45 +123,46 @@ cd C:\@Farzad\Repos\betamuncher\betamuncher-android
 keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
 ```
 
-Add signing entries to `local.properties` (see `local.properties.example`). The keystore file is gitignored (`*.jks`).
+Add signing entries to `local.properties` (see `local.properties.example`). The keystore file is
+gitignored (`*.jks`).
 
-### 3. Configure Google Play Billing
+### 2. Configure the tip jar (optional)
 
-In [Play Console](https://play.google.com/console) → your app → **Monetize** → **Subscriptions**, create a subscription with product ID **`betamuncher_pro`** (or set `SUBSCRIPTION_PRODUCT_ID` in `gradle.properties` / premium `build.gradle.kts`).
+The tip jar is voluntary — it unlocks nothing. In
+[Play Console](https://play.google.com/console) → your app → **Monetize** → **In-app products**,
+create **one-time (consumable)** products matching `DONATION_PRODUCT_IDS`
+(default: `donate_small,donate_medium,donate_large`; override in `local.properties`).
 
-Upload at least one **pro** build before subscriptions can be tested.
+If these products do not exist, the in-app tipping section is simply hidden and the external
+funding links still show — the build does not break.
 
-### 4. Build the App Bundle (AAB)
+### 3. Build the App Bundle (AAB)
 
 ```powershell
-cd C:\@Farzad\Repos\betamuncher\betamuncher-android
-.\gradlew.bat bundleProRelease
+.\gradlew.bat bundlePlayRelease
 ```
 
-Output: `app\build\outputs\bundle\proRelease\app-pro-release.aab`
+Output: `app\build\outputs\bundle\playRelease\app-play-release.aab`
 
 For a local test APK instead:
 
 ```powershell
-.\gradlew.bat assembleProDebug
+.\gradlew.bat assemblePlayDebug
 ```
 
-Output: `app\build\outputs\apk\pro\debug\app-pro-debug.apk`
+### 4. Upload to Play Console
 
-### 5. Upload to Play Console
-
-Play Console → **Release** → **Production** (or internal testing) → **Create new release** → upload `app-pro-release.aab`.
-
-Use **internal testing** first to verify wishlist icon, subscription purchase flow, and in-app batch enroll.
+Play Console → **Release** → **Production** (or internal testing) → **Create new release** →
+upload `app-play-release.aab`.
 
 ### Troubleshooting
 
 | Issue | Fix |
 | --- | --- |
-| `:premium` not found | Clone `betamuncher-premium` adjacent to android repo |
 | Release build unsigned | Set `RELEASE_*` keys in `local.properties` |
-| Wishlist / billing missing | Must be **pro** flavor (`isProBuild = true`), not free |
-| Purchase flow does nothing | Create subscription `betamuncher_pro` in Play Console; test with licensed tester account |
+| Tip jar section missing | Create consumable products matching `DONATION_PRODUCT_IDS` in Play Console; test with a licensed tester account |
+| Donation links missing | Fill in the placeholders in `core/.../donation/DonationManager.kt` (`DonationLinks`) |
+| `verifyFdroidFlavorIsClean` fails | A dependency reached the F-Droid classpath — move it to `playImplementation` or exclude the transitive pull |
 
 ## Privacy & Analytics
 
@@ -182,11 +170,11 @@ Optional data sharing is **opt-in and off by default**. On first launch you choo
 
 | Feature | Build | Default | What is sent |
 | --- | --- | --- | --- |
-| **Crash reporting** (Sentry) | Pro only | Off | Anonymous crashes and ANRs |
-| **Usage analytics** (PostHog) | Pro only | Off | Anonymous screens and events |
-| **Crowdsource data** | Free & Pro | Off | App package names and beta status to betamuncher.com |
+| **Crash reporting** (Sentry) | `play` only | Off | Anonymous crashes and ANRs |
+| **Usage analytics** (PostHog) | `play` only | Off | Anonymous screens and events |
+| **Crowdsource data** | Both | Off | App package names and beta status to betamuncher.com |
 
-The free/F-Droid APK never links Sentry or PostHog. Pro builds skip SDK init when API keys are blank in `local.properties`.
+The F-Droid APK never links Sentry, PostHog, or Play Billing. Play builds skip SDK init when API keys are blank in `local.properties`.
 
 Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
 

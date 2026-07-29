@@ -1,0 +1,58 @@
+package com.betamuncher.app.data.remote
+
+import com.betamuncher.app.data.local.EnrollmentHistoryStore
+import com.betamuncher.app.data.local.dao.BetaDao
+import com.betamuncher.app.data.local.dao.WishlistDao
+import com.betamuncher.app.data.model.EnrollmentStatus
+import com.betamuncher.app.util.AnalyticsManager
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Background enrollment: joins a beta on the user's behalf and records the result to
+ * [EnrollmentHistoryStore].
+ *
+ * This is the unattended path used by `BetaSyncWorker` when auto-enroll is switched on. Foreground
+ * enrollment stays in `HomeViewModel`, which needs per-package progress events and rate-limit
+ * retries that would be meaningless here.
+ *
+ * Rate-limit spacing is the caller's responsibility — see `BetaSyncWorker.autoEnrollSpaced`, which
+ * derives its delay from [BetaEnrollmentService.MIN_ACTION_SPACING_MS] (ADR-0008: never hardcode a
+ * second copy of that window).
+ */
+@Singleton
+class AutoEnrollService @Inject constructor(
+    private val enrollmentService: BetaEnrollmentService,
+    private val betaDao: BetaDao,
+    private val wishlistDao: WishlistDao,
+    private val enrollmentHistoryStore: EnrollmentHistoryStore,
+    private val analyticsManager: AnalyticsManager,
+) {
+
+    suspend fun enroll(packageName: String): Result<Unit> =
+        when (val outcome = enrollmentService.enroll(packageName)) {
+            is EnrollmentResult.Success -> {
+                enrollmentHistoryStore.record(
+                    packageName = packageName,
+                    appName = resolveAppName(packageName),
+                    status = EnrollmentStatus.ENROLLED,
+                )
+                analyticsManager.capture("auto_enroll_completed", mapOf("package" to packageName))
+                Result.success(Unit)
+            }
+            is EnrollmentResult.Error -> Result.failure(IllegalStateException(outcome.message))
+            is EnrollmentResult.RateLimited -> Result.failure(IllegalStateException("Rate limited"))
+            is EnrollmentResult.NoCookies ->
+                Result.failure(IllegalStateException("Authentication required"))
+        }
+
+    /**
+     * Wishlist entries can name apps that are not installed, so `beta_status` is checked first and
+     * `wishlist` second. Falling back to the package name keeps the history screen readable rather
+     * than blank when neither table knows a label yet.
+     */
+    private suspend fun resolveAppName(packageName: String): String =
+        betaDao.getByPackage(packageName)?.appName
+            ?: wishlistDao.getByPackage(packageName)?.appName
+            ?: packageName
+}

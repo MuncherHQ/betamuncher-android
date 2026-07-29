@@ -21,7 +21,6 @@ fun BetaMuncherNavGraph(
     navController: NavHostController,
     isLoggedIn: Boolean,
     analyticsManager: AnalyticsManager,
-    proFeaturesEnabled: Boolean,
 ) {
     val startDestination = if (isLoggedIn) {
         Screen.Home.route
@@ -76,19 +75,17 @@ fun BetaMuncherNavGraph(
                 },
             )
         }
-        if (proFeaturesEnabled) {
-            composable(Screen.EnrollmentHistory.route) {
-                LaunchedEffect(Unit) { analyticsManager.screen("EnrollmentHistory") }
-                EnrollmentHistoryScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
-            composable(Screen.Wishlist.route) {
-                LaunchedEffect(Unit) { analyticsManager.screen("Wishlist") }
-                WishlistScreen(
-                    onBack = { navController.popBackStack() },
-                )
-            }
+        composable(Screen.EnrollmentHistory.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("EnrollmentHistory") }
+            EnrollmentHistoryScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Screen.Wishlist.route) {
+            LaunchedEffect(Unit) { analyticsManager.screen("Wishlist") }
+            WishlistScreen(
+                onBack = { navController.popBackStack() },
+            )
         }
         composable(Screen.HiddenApps.route) {
             LaunchedEffect(Unit) { analyticsManager.screen("HiddenApps") }

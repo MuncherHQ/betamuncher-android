@@ -11,7 +11,7 @@ SENTRY_ORG=
 SENTRY_PROJECT=
 SENTRY_AUTH_TOKEN=
 
-# Required for Play Store release upload (bundleProRelease / assembleProRelease)
+# Required for Play Store release upload (bundlePlayRelease / assemblePlayRelease)
 # Generate keystore (PowerShell, from repo root):
 #   keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
 RELEASE_STORE_FILE=C\:\\path\\to\\betamuncher-release.jks
@@ -19,5 +19,8 @@ RELEASE_STORE_PASSWORD=your_store_password
 RELEASE_KEY_ALIAS=betamuncher
 RELEASE_KEY_PASSWORD=your_key_password
 
-# Optional — premium subscription product id (default in premium module: betamuncher_pro)
-# SUBSCRIPTION_PRODUCT_ID=betamuncher_pro
+# Optional — comma-separated consumable product ids backing the in-app tip jar (play flavor).
+# Defaults to donate_small,donate_medium,donate_large. Products must exist in Play Console as
+# one-time (consumable) in-app products; if they do not, the in-app tipping section is simply
+# hidden and the external funding links still show.
+# DONATION_PRODUCT_IDS=donate_small,donate_medium,donate_large

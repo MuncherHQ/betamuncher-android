@@ -69,10 +69,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
-      # Manual build mode: compile the free flavor so CodeQL sees all sources.
-      # The premium module is analysed by the private repo's own workflow.
-      - name: Build free debug
-        run: ./gradlew assembleFreeDebug --no-daemon
+      # Manual build mode: compile one flavor so CodeQL sees all sources. Since ADR-0012 both
+      # flavors share every source file except the analytics/donation bindings, so the F-Droid
+      # flavor is a complete view of the code.
+      - name: Build F-Droid debug
+        run: ./gradlew assembleFdroidDebug --no-daemon
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@4187e74d05793876e9989daffde9c3e66b4acd07 # v3.37.3

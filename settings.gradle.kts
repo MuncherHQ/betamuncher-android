@@ -25,10 +25,3 @@ dependencyResolutionManagement {
 rootProject.name = "BetaMuncher"
 include(":app")
 include(":core")
-
-// Premium module is optional — only included if the private repo is cloned adjacent
-val premiumDir = file("../betamuncher-premium/premium")
-if (premiumDir.exists()) {
-    include(":premium")
-    project(":premium").projectDir = premiumDir
-}

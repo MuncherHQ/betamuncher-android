@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.settings
 
+import android.app.Activity
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,7 +32,8 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Subscriptions
+import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +70,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.app.donation.DonationLinks
 import com.betamuncher.core.R
 import kotlinx.coroutines.launch
 
@@ -81,14 +84,14 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val isProBuild = viewModel.isProBuild
+    val donationTiers by viewModel.donationTiers.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        viewModel.billingMessages.collect { message ->
+        viewModel.donationMessages.collect { message ->
             snackbarHostState.showSnackbar(message)
         }
     }
@@ -272,114 +275,143 @@ fun SettingsScreen(
                 ),
             )
 
-            // In-app enrollment (experimental) — free builds only; Pro uses batch enroll when subscribed
-            if (!isProBuild) {
-                ListItem(
-                    headlineContent = {
-                        Text(stringResource(R.string.settings_in_app_enrollment_title))
-                    },
-                    supportingContent = {
-                        Text(stringResource(R.string.settings_in_app_enrollment_summary))
-                    },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.Science,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = state.inAppEnrollmentEnabled,
-                            onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
-                        )
-                    },
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-            }
+            // In-app enrollment (experimental). Governs whether "Enroll all" uses the in-app
+            // path or opens each Play page in the browser.
+            ListItem(
+                headlineContent = {
+                    Text(stringResource(R.string.settings_in_app_enrollment_title))
+                },
+                supportingContent = {
+                    Text(stringResource(R.string.settings_in_app_enrollment_summary))
+                },
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.Science,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = state.inAppEnrollmentEnabled,
+                        onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
+                    )
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            )
 
-            if (isProBuild) {
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_auto_enroll_title)) },
+                supportingContent = { Text(stringResource(R.string.settings_auto_enroll_summary)) },
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.Science,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = state.autoEnrollEnabled,
+                        onCheckedChange = { viewModel.setAutoEnrollEnabled(it) },
+                    )
+                },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.settings_enrollment_history_title)) },
+                supportingContent = { Text(stringResource(R.string.settings_enrollment_history_summary)) },
+                leadingContent = {
+                    Icon(
+                        Icons.Outlined.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+                modifier = Modifier.clickable { onNavigateToEnrollmentHistory() },
+                colors = ListItemDefaults.colors(
+                    containerColor = Color.Transparent,
+                ),
+            )
+
+            // Support — BetaMuncher has no paid tier. External links show in every build; the
+            // in-app tip tiers only appear when the platform actually offers them (Play build with
+            // configured products), so the section degrades to links alone rather than to a
+            // dead-end. See ADR-0012.
+            val sponsorsConfigured = DonationLinks.isConfigured(DonationLinks.GITHUB_SPONSORS)
+            val koFiConfigured = DonationLinks.isConfigured(DonationLinks.KO_FI)
+            if (sponsorsConfigured || koFiConfigured || donationTiers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = stringResource(R.string.settings_pro_section),
+                    text = stringResource(R.string.settings_support_section),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_manage_subscription_title)) },
-                    supportingContent = { Text(stringResource(R.string.settings_manage_subscription_summary)) },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.Subscriptions,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    modifier = Modifier.clickable {
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://play.google.com/store/account/subscriptions"),
-                            ),
-                        )
-                    },
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_restore_purchases_title)) },
-                    supportingContent = { Text(stringResource(R.string.settings_restore_purchases_summary)) },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.Subscriptions,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    modifier = Modifier.clickable { viewModel.restorePurchases() },
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_auto_enroll_title)) },
-                    supportingContent = { Text(stringResource(R.string.settings_auto_enroll_summary)) },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.Science,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = state.autoEnrollEnabled,
-                            onCheckedChange = { viewModel.setAutoEnrollEnabled(it) },
-                        )
-                    },
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_enrollment_history_title)) },
-                    supportingContent = { Text(stringResource(R.string.settings_enrollment_history_summary)) },
-                    leadingContent = {
-                        Icon(
-                            Icons.Outlined.History,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    modifier = Modifier.clickable { onNavigateToEnrollmentHistory() },
-                    colors = ListItemDefaults.colors(
-                        containerColor = Color.Transparent,
-                    ),
-                )
+
+                if (sponsorsConfigured) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.settings_sponsor_title)) },
+                        supportingContent = { Text(stringResource(R.string.settings_sponsor_summary)) },
+                        leadingContent = {
+                            Icon(
+                                Icons.Outlined.Favorite,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(DonationLinks.GITHUB_SPONSORS)),
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+
+                if (koFiConfigured) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.settings_kofi_title)) },
+                        supportingContent = { Text(stringResource(R.string.settings_kofi_summary)) },
+                        leadingContent = {
+                            Icon(
+                                Icons.Outlined.Coffee,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(DonationLinks.KO_FI)),
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+
+                donationTiers.forEach { tier ->
+                    ListItem(
+                        headlineContent = { Text(tier.name) },
+                        // tier.price is already localized and currency-formatted by Play.
+                        supportingContent = { Text(tier.price) },
+                        leadingContent = {
+                            Icon(
+                                Icons.Outlined.Favorite,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            (context as? Activity)?.let { viewModel.donate(it, tier.id) }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
             }
 
             // Privacy
