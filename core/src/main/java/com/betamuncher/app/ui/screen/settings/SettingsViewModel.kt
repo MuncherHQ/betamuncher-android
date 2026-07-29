@@ -1,18 +1,22 @@
 package com.betamuncher.app.ui.screen.settings
 
-import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
-import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
+import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -30,14 +34,26 @@ data class SettingsState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
+    // Injected rather than reached for via `context.settingsDataStore`: the delegate caches a
+    // single instance per process, which goes stale across Robolectric tests and makes this
+    // ViewModel untestable. Production still gets the same store (see AppModule).
+    private val settingsDataStore: DataStore<Preferences>,
     private val syncScheduler: SyncScheduler,
     private val analyticsManager: AnalyticsManager,
     private val premiumFeatures: PremiumFeatures,
     private val sessionRepository: SessionRepository,
+    private val deviceDataDeletionScheduler: DeviceDataDeletionScheduler,
 ) : ViewModel() {
 
     val isProBuild: Boolean = premiumFeatures.isProBuild
+
+    private val _showDeleteSharedDataPrompt = MutableStateFlow(false)
+
+    /**
+     * True while the user is being asked whether turning crowdsourcing off should also erase what
+     * was already shared. Only ever raised on an on → off transition that had something to erase.
+     */
+    val showDeleteSharedDataPrompt: StateFlow<Boolean> = _showDeleteSharedDataPrompt.asStateFlow()
 
     /** Clears the login session (cookie store + WebView cookies). Navigation is handled by the caller. */
     fun logout(onComplete: () -> Unit) {
@@ -55,7 +71,7 @@ class SettingsViewModel @Inject constructor(
 
     val billingMessages = premiumFeatures.billingMessages
 
-    val state = context.settingsDataStore.data
+    val state = settingsDataStore.data
         .map { prefs ->
             SettingsState(
                 notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
@@ -71,23 +87,62 @@ class SettingsViewModel @Inject constructor(
 
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] = enabled
             }
         }
     }
 
+    /**
+     * Applies the crowdsource preference, then — only when switching off — offers to erase the
+     * data already shared.
+     *
+     * The preference write happens first and unconditionally: whatever the user decides about past
+     * data (and whether that deletion later succeeds), sharing stops now.
+     */
     fun setCrowdsourceEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            val hadSharedData = !enabled && hasPlausiblySharedData()
+
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = enabled
+            }
+
+            if (hadSharedData) {
+                _showDeleteSharedDataPrompt.value = true
             }
         }
     }
 
+    /**
+     * Cheap, offline test for "is there plausibly anything on the server to delete?".
+     *
+     * Uploads only ever happen once consent is completed *and* crowdsourcing is on (see
+     * `BetaSyncWorker`), so if either was never true there is nothing to offer to delete and the
+     * dialog would just be noise. Deliberately no network call — asking the server would leak a
+     * request from a user who is in the middle of opting out.
+     */
+    private suspend fun hasPlausiblySharedData(): Boolean {
+        val prefs = settingsDataStore.data.first()
+        val consentCompleted = prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false
+        val wasEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
+        return consentCompleted && wasEnabled
+    }
+
+    /** User chose to also erase previously shared data. */
+    fun confirmDeleteSharedData() {
+        _showDeleteSharedDataPrompt.value = false
+        deviceDataDeletionScheduler.requestDeletion()
+    }
+
+    /** User chose to keep previously shared data. Dismissing the dialog lands here too. */
+    fun dismissDeleteSharedDataPrompt() {
+        _showDeleteSharedDataPrompt.value = false
+    }
+
     fun setCheckInterval(hours: Long) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] = hours
             }
             syncScheduler.schedulePeriodicSync(hours)
@@ -96,7 +151,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setInAppEnrollmentEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.IN_APP_ENROLLMENT] = enabled
             }
         }
@@ -104,7 +159,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutoEnrollEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] = enabled
             }
         }
@@ -112,7 +167,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setCrashReportingEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = enabled
             }
         }
@@ -120,7 +175,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setAnalyticsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            context.settingsDataStore.edit { prefs ->
+            settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.ANALYTICS_ENABLED] = enabled
             }
             analyticsManager.setAnalyticsEnabled(enabled)
