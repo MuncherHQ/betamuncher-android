@@ -1,20 +1,5 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
-
-fun readLocalProperty(key: String): String? {
-    val props = Properties()
-    val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        props.load(file.inputStream())
-    }
-    return props.getProperty(key)
-}
-
-fun secretProperty(key: String): String =
-    findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
-        ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
-        ?: ""
 
 plugins {
     id("com.android.library")
@@ -33,8 +18,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
-        buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
-        buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
+        // NOTE: SENTRY_DSN / POSTHOG_API_KEY deliberately live on the app module's *pro*
+        // flavor, not here. Declaring them on :core compiled them into the free/F-Droid APK
+        // (visible to `strings`) even though the free flavor never links either SDK.
+        // See app/build.gradle.kts.
     }
 
     compileOptions {
@@ -61,6 +48,19 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+    }
+
+    sourceSets {
+        // Room's MigrationTestHelper loads schema exports from the *test assets*, not from
+        // ksp's `room.schemaLocation` output directory. Without this line
+        // `runMigrationsAndValidate()` fails with "Cannot find the schema file in the assets
+        // folder", which is why AppDatabaseMigrationTest currently re-creates the old
+        // databases by executing the exported `createSql` by hand. Wiring the exports in as
+        // assets unblocks MigrationTestHelper for future tests without touching the existing
+        // ones.
+        getByName("test") {
+            assets.directories.add("$projectDir/schemas")
+        }
     }
 }
 
@@ -129,9 +129,9 @@ dependencies {
     // Security (encrypted cookie storage)
     implementation(libs.security.crypto)
 
-    // WebView + Custom Tabs
+    // WebView is the sole sign-in surface. androidx.browser (Custom Tabs) was dropped in
+    // ADR-0011: a Custom Tab cannot hand its cookies to the app, so it could never complete login.
     implementation(libs.webkit)
-    implementation(libs.browser)
 
     // Analytics SDKs (Sentry/PostHog) are pro-flavor only — see app/build.gradle.kts.
     // The free flavor binds NoOpAnalyticsManager and never links them (F-Droid clean).
@@ -144,4 +144,11 @@ dependencies {
     testImplementation(libs.room.testing)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    // androidx.work:work-testing (TestListenableWorkerBuilder / WorkManagerTestInitHelper) is
+    // declared in the version catalog as `work-testing` but deliberately NOT wired up here yet:
+    // no test uses it — BetaSyncWorkerTest constructs workers directly — so it would be an unused
+    // dependency, and it is the one androidx artifact not already in the local Gradle cache, which
+    // breaks `:core:testDebugUnitTest` on any machine that cannot reach Google Maven.
+    // Uncomment together with the first test that actually needs it:
+    // testImplementation(libs.work.testing)
 }

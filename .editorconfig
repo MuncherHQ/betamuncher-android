@@ -1,0 +1,37 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_size = 4
+indent_style = space
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+# `intellij_idea` is the style IntelliJ/Android Studio produces for kotlin.code.style=official
+# (see gradle.properties), so it is what this codebase already looks like. ktlint's own default
+# is the stricter `ktlint_official`, which reports 1154 findings here against 468 — a baseline
+# that large is a mass reformat waiting to happen rather than a ratchet. Do not drop this line.
+ktlint_code_style = intellij_idea
+
+# Matches the longest lines the codebase already has (151 chars is the outlier; only three
+# lines exceed 140) and detekt's MaxLineLength in detekt.yml. Keep the two in sync.
+max_line_length = 140
+
+# Both trailing-comma forms already appear in the tree; neither is worth a repo-wide reformat.
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+
+# Test method names are backticked sentences on purpose; Compose functions are PascalCase.
+ktlint_standard_function-naming = disabled
+ktlint_function_naming_ignore_when_annotated_with = Composable
+
+[*.{yml,yaml,json,xml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[gradle/libs.versions.toml]
+indent_size = 2

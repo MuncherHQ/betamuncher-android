@@ -1,0 +1,94 @@
+# detekt configuration for BetaMuncher.
+#
+# `buildUponDefaultConfig = true` is set in build.gradle.kts, so this file only records the
+# deltas from detekt's shipped defaults. The intent is to match the style the repository
+# already has rather than to force a repo-wide reformat: anything that survives these
+# overrides is captured in config/detekt/baseline-*.xml so existing code does not block CI,
+# while newly written code is held to the rules.
+
+build:
+  maxIssues: 0
+
+comments:
+  # The codebase deliberately carries long TODO/NOTE comments explaining architectural
+  # constraints (see CLAUDE.md); they are documentation, not debt markers.
+  UndocumentedPublicClass:
+    active: false
+  UndocumentedPublicFunction:
+    active: false
+  UndocumentedPublicProperty:
+    active: false
+
+complexity:
+  LongMethod:
+    # Compose screens are long by nature.
+    threshold: 120
+  LongParameterList:
+    functionThreshold: 10
+    # Constructors are looser than functions on purpose: with constructor injection the
+    # parameter count tracks how many collaborators a class has, and Hilt/@AssistedInject
+    # classes legitimately sit above the function threshold without the readability cost a
+    # 10-argument *call site* implies — nobody writes these by hand.
+    #
+    # This is a smell detector, not a licence: BetaSyncWorker is at 10 and does sync +
+    # upload + notify + auto-enroll. If it needs an 11th, decompose it instead of raising
+    # this again.
+    constructorThreshold: 12
+    ignoreDefaultParameters: true
+    ignoreAnnotatedParameter: ['Composable']
+  TooManyFunctions:
+    thresholdInFiles: 30
+    thresholdInClasses: 30
+    thresholdInObjects: 30
+    thresholdInEnums: 30
+    ignorePrivate: true
+    ignoreOverridden: true
+  CyclomaticComplexMethod:
+    threshold: 20
+  NestedBlockDepth:
+    threshold: 6
+
+exceptions:
+  TooGenericExceptionCaught:
+    # Network/HTML scraping paths intentionally catch broadly and degrade to UNKNOWN.
+    active: false
+  SwallowedException:
+    active: false
+
+naming:
+  FunctionNaming:
+    # Test names are backticked sentences; Compose functions are PascalCase.
+    ignoreAnnotated: ['Composable']
+    excludes: ['**/test/**', '**/androidTest/**']
+  TopLevelPropertyNaming:
+    excludes: ['**/test/**', '**/androidTest/**']
+
+style:
+  MagicNumber:
+    # Compose dimensions, HTTP status codes and time constants are everywhere.
+    active: false
+  MaxLineLength:
+    # Matches max_line_length in .editorconfig.
+    maxLineLength: 140
+    excludeCommentStatements: true
+  ReturnCount:
+    max: 6
+  ForbiddenComment:
+    # TODO/FIXME are tracked in the issue tracker, not by failing the build.
+    active: false
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview', 'Composable']
+  ThrowsCount:
+    max: 4
+  LoopWithTooManyJumpStatements:
+    active: false
+  UnusedImports:
+    active: true
+  WildcardImport:
+    active: true
+    excludeImports:
+      - 'java.util.*'
+
+# There is deliberately no `formatting:` section: the detekt-formatting ruleset is ktlint
+# repackaged, and the standalone ktlint plugin (see .editorconfig and build.gradle.kts) is the
+# single authority on formatting here. detekt is scoped to code smells only.

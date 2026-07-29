@@ -70,11 +70,17 @@ android {
     productFlavors {
         create("free") {
             dimension = "tier"
-            // Public repo builds this — fully functional free app
+            // Public repo builds this — fully functional free app.
+            // Deliberately no SENTRY_DSN / POSTHOG_API_KEY BuildConfig fields: the free APK
+            // never links either SDK, so baking the keys in would leak them to `strings`
+            // for no benefit. RealAnalyticsManager (which reads them) is pro-only source.
         }
         create("pro") {
             dimension = "tier"
-            // Play Store release — includes premium module when available
+            // Play Store release — includes premium module when available.
+            // Analytics keys are pro-flavor only; blank values make the SDKs skip init.
+            buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
+            buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
         }
     }
 
@@ -136,6 +142,116 @@ dependencies {
     // UI Tests
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // JVM unit tests. There are none yet, but :app owns the flavor-specific sources
+    // (src/free/di/*, src/pro/analytics/RealAnalyticsManager) that nothing else can cover, and
+    // CI runs testFreeDebugUnitTest / testProDebugUnitTest — so the harness is in place for the
+    // first test that gets written.
+    testImplementation(libs.junit)
+    testImplementation(libs.mockk)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.turbine)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Free-flavor analytics SDK guard
+// ---------------------------------------------------------------------------------------------
+// README, SECURITY and the F-Droid story all promise that the free APK links neither Sentry nor
+// PostHog. Today that rests entirely on the two `proImplementation` lines above: a single
+// `implementation(...)` typo, or a transitive pull from any future dependency, would ship an
+// F-Droid anti-feature and make the documentation false, silently. Nothing else in the build
+// checks it, so this task does.
+//
+// It inspects the resolved *runtime* classpath of the free release variant — the exact artifact
+// set that gets dexed into the APK — rather than the text of this build file, so a transitive
+// arrival is caught just as loudly as a direct one.
+val forbiddenFreeFlavorGroups = listOf("io.sentry", "com.posthog")
+
+// `freeReleaseRuntimeClasspath` is created by AGP per variant and does not exist while this
+// script is being evaluated, so the variant API is used to reach it rather than
+// configurations.named(...).
+androidComponents.onVariants(
+    androidComponents.selector().withBuildType("release").withFlavor("tier" to "free"),
+) { variant ->
+    // The dependency *graph* is walked rather than the resolved artifacts: asking for artifacts
+    // requires an artifactType attribute and fails with a variant-ambiguity error, and the graph
+    // is the more honest question anyway — it contains every module that ends up on the runtime
+    // classpath, transitive ones included.
+    val components: Provider<List<String>> =
+        variant.runtimeConfiguration.incoming.resolutionResult.rootComponent.map { root ->
+            val seen = linkedSetOf<String>()
+            val queue = ArrayDeque(listOf(root))
+            while (queue.isNotEmpty()) {
+                queue.removeFirst().dependencies
+                    .filterIsInstance<ResolvedDependencyResult>()
+                    .forEach { dependency ->
+                        if (seen.add(dependency.selected.id.displayName)) {
+                            queue.addLast(dependency.selected)
+                        }
+                    }
+            }
+            seen.toList()
+        }
+    val forbidden = forbiddenFreeFlavorGroups
+
+    val guard = tasks.register("verifyFreeFlavorHasNoAnalyticsSdks") {
+        group = "verification"
+        description =
+            "Fails if the free release runtime classpath contains Sentry or PostHog. " +
+                "The free/F-Droid APK must link neither."
+
+        // Recording the classpath as an input makes the task re-run whenever a dependency
+        // changes instead of going stale the first time it passes.
+        inputs.property("freeReleaseRuntimeComponents", components)
+        inputs.property("forbiddenGroups", forbidden)
+        val report = layout.buildDirectory.file("reports/free-flavor-sdk-guard.txt")
+        outputs.file(report)
+
+        doLast {
+            val resolved = components.get()
+            val offenders = resolved.filter { component ->
+                val group = component.substringBefore(':')
+                forbidden.any { group == it || group.startsWith("$it.") }
+            }
+            report.get().asFile.apply {
+                parentFile.mkdirs()
+                writeText(
+                    buildString {
+                        appendLine("free release runtime classpath: ${resolved.size} components")
+                        appendLine("forbidden groups: ${forbidden.joinToString(", ")}")
+                        appendLine(
+                            if (offenders.isEmpty()) {
+                                "result: OK - no analytics SDK on the free classpath"
+                            } else {
+                                "result: FAIL - ${offenders.joinToString(", ")}"
+                            },
+                        )
+                    },
+                )
+            }
+            if (offenders.isNotEmpty()) {
+                error(
+                    buildString {
+                        appendLine("Free flavor must not link any analytics SDK, but found:")
+                        offenders.forEach { appendLine("  - $it") }
+                        appendLine(
+                            "The free/F-Droid APK is documented as tracker-free. Move the " +
+                                "dependency to `proImplementation`, or exclude the transitive " +
+                                "pull, then re-run :app:verifyFreeFlavorHasNoAnalyticsSdks.",
+                        )
+                    }.trim(),
+                )
+            }
+            logger.lifecycle(
+                "Free flavor SDK guard: OK (${resolved.size} runtime components, none in " +
+                    forbidden.joinToString("/") + ")",
+            )
+        }
+    }
+
+    tasks.named("check") { dependsOn(guard) }
 }
 
 sentry {

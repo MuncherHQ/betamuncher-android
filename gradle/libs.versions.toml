@@ -40,6 +40,12 @@ posthog = "3.28.1"
 agp = "9.2.1"
 ksp = "2.3.5"
 
+# Quality tooling
+kover = "0.9.9"
+detekt = "1.23.8"
+ktlintPlugin = "14.2.0"
+ktlint = "1.8.0"
+
 # Testing
 junit = "4.13.2"
 mockk = "1.13.12"
@@ -102,6 +108,7 @@ kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
+work-testing = { group = "androidx.work", name = "work-testing", version.ref = "workRuntime" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -110,3 +117,6 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 sentry = { id = "io.sentry.android.gradle", version.ref = "sentryGradle" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintPlugin" }

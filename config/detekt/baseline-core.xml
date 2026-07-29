@@ -1,0 +1,28 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:HomeScreen.kt$notificationsEnabled &amp;&amp; !hasRequestedNotificationPermission &amp;&amp; Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.TIRAMISU &amp;&amp; ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED</ID>
+    <ID>CyclomaticComplexMethod:BetaEnrollmentService.kt$BetaEnrollmentService$private suspend fun performAction( packageName: String, enroll: Boolean, ): EnrollmentResult</ID>
+    <ID>CyclomaticComplexMethod:BetaSyncWorker.kt$BetaSyncWorker$override suspend fun doWork(): Result</ID>
+    <ID>CyclomaticComplexMethod:HomeSuccessContent.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun SuccessContent( state: HomeUiState.Success, viewModel: HomeViewModel, onNavigateToChangelog: (packageName: String, appName: String) -&gt; Unit, inAppEnrollmentEnabled: Boolean, isProBuild: Boolean, isSubscribed: Boolean, onRequestUpgrade: () -&gt; Unit, enrollingPackages: Set&lt;String&gt;, modifier: Modifier = Modifier, )</ID>
+    <ID>CyclomaticComplexMethod:LoginScreen.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) // JavaScript is required for the Google sign-in flow. File/content access is explicitly // disabled below and navigation is restricted to Google domains, mitigating the XSS surface. @SuppressLint("SetJavaScriptEnabled") @Composable private fun LoginWebView(onCookiesObtained: (String) -&gt; Unit)</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:BetaStatusChip.kt$val (text, icon, containerColor, contentColor) = when (status) { BetaStatus.OPEN -&gt; ChipStyle( stringResource(R.string.status_open), Icons.Outlined.PersonAdd, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, ) BetaStatus.ENROLLED -&gt; ChipStyle( stringResource(R.string.status_enrolled), Icons.Outlined.CheckCircle, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, ) BetaStatus.FULL -&gt; ChipStyle( stringResource(R.string.status_full), Icons.Outlined.Lock, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, ) BetaStatus.NONE -&gt; ChipStyle( stringResource(R.string.status_none), Icons.Outlined.RemoveCircle, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant, ) BetaStatus.UNKNOWN -&gt; ChipStyle( stringResource(R.string.status_unknown), Icons.Outlined.HelpOutline, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant, ) }</ID>
+    <ID>LongMethod:AppBetaCard.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class) @Composable fun AppBetaCard( app: AppWithBeta, onEnroll: (() -&gt; Unit)? = null, onLeave: (() -&gt; Unit)? = null, onHide: (() -&gt; Unit)? = null, onViewChangelog: (() -&gt; Unit)? = null, isEnrolling: Boolean = false, modifier: Modifier = Modifier, )</ID>
+    <ID>LongMethod:HomeSuccessContent.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun SuccessContent( state: HomeUiState.Success, viewModel: HomeViewModel, onNavigateToChangelog: (packageName: String, appName: String) -&gt; Unit, inAppEnrollmentEnabled: Boolean, isProBuild: Boolean, isSubscribed: Boolean, onRequestUpgrade: () -&gt; Unit, enrollingPackages: Set&lt;String&gt;, modifier: Modifier = Modifier, )</ID>
+    <ID>LongMethod:LoginScreen.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) // JavaScript is required for the Google sign-in flow. File/content access is explicitly // disabled below and navigation is restricted to Google domains, mitigating the XSS surface. @SuppressLint("SetJavaScriptEnabled") @Composable private fun LoginWebView(onCookiesObtained: (String) -&gt; Unit)</ID>
+    <ID>LongMethod:SettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun SettingsScreen( onBack: () -&gt; Unit, onLogout: () -&gt; Unit, onNavigateToHiddenApps: () -&gt; Unit, onNavigateToEnrollmentHistory: () -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel(), )</ID>
+    <ID>MaxLineLength:AppBetaCard.kt$val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"))</ID>
+    <ID>MaxLineLength:AppBetaGridItem.kt$val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"))</ID>
+    <ID>MaxLineLength:SettingsScreen.kt$ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED</ID>
+    <ID>NestedBlockDepth:BetaSyncWorker.kt$BetaSyncWorker$override suspend fun doWork(): Result</ID>
+    <ID>TooManyFunctions:BetaDao.kt$BetaDao</ID>
+    <ID>UnusedImports:HiddenAppsScreen.kt$import androidx.compose.runtime.remember</ID>
+    <ID>UnusedImports:LoginScreen.kt$import androidx.compose.ui.text.TextLinkStyles</ID>
+    <ID>UnusedImports:WishlistViewModel.kt$import kotlinx.coroutines.flow.map</ID>
+    <ID>UnusedParameter:DemoMode.kt$DemoMode$packageName: String</ID>
+    <ID>UnusedParameter:DemoMode.kt$DemoMode$status: BetaStatus</ID>
+    <ID>UnusedPrivateProperty:HomeViewModel.kt$HomeViewModel$val retry = enrollmentService.enroll(packageName)</ID>
+    <ID>WildcardImport:BetaRepositoryTest.kt$import io.mockk.*</ID>
+  </CurrentIssues>
+</SmellBaseline>
