@@ -38,7 +38,7 @@ posthog = "3.28.1"
 
 # Build plugins
 agp = "9.2.1"
-ksp = "2.3.5"
+ksp = "2.3.10"
 
 # Quality tooling
 kover = "0.9.9"
