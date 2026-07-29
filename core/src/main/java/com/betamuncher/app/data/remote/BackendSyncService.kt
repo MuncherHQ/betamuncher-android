@@ -2,6 +2,7 @@ package com.betamuncher.app.data.remote
 
 import android.util.Log
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,6 +11,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
@@ -67,6 +69,56 @@ class BackendSyncService @Inject constructor(
         }
     }
 
+    /**
+     * Ask the backend to erase everything this device has ever crowdsourced.
+     *
+     * Unlike [sync], failures are **returned, not swallowed**: this backs a privacy promise, so
+     * the caller ([com.betamuncher.app.worker.DeviceDataDeletionWorker]) has to be able to tell a
+     * "come back later" failure from a permanent one and retry accordingly.
+     *
+     * The request is signed exactly like a sync request except that the signed body is the empty
+     * string — see [signPayload]. A 204 is the success case and is idempotent server-side, so a
+     * device the backend never heard of also reports success.
+     */
+    suspend fun deleteDeviceData(): DeviceDataDeletionResult = withContext(Dispatchers.IO) {
+        try {
+            val deviceId = deviceIdStore.getDeviceId()
+            val secret = syncSigningKeyStore.getOrCreateSecret()
+            val timestamp = System.currentTimeMillis().toString()
+            val signature = signPayload(secret, timestamp, deviceId, EMPTY_BODY)
+
+            val request = Request.Builder()
+                .url("$BASE_URL/api/device")
+                .header("X-Device-Id", deviceId)
+                .header("X-Timestamp", timestamp)
+                .header("X-Signature", signature)
+                .delete()
+                .build()
+
+            okHttpClient.newCall(request).execute().use { response ->
+                when {
+                    response.isSuccessful -> DeviceDataDeletionResult.Deleted
+                    // 4xx means the backend rejected *this* request (bad signature, malformed id).
+                    // Replaying it verbatim would be rejected the same way, so don't spin on it.
+                    response.code in 400..499 ->
+                        DeviceDataDeletionResult.Failed(retryable = false, code = response.code)
+                    else -> DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
+                }.also {
+                    if (it is DeviceDataDeletionResult.Failed) {
+                        // Status only — response bodies are readable via logcat.
+                        Log.w(TAG, "Device data deletion returned HTTP ${response.code}")
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline, DNS failure, pinning failure mid-rotation — all worth another attempt.
+            Log.w(TAG, "Device data deletion failed", e)
+            DeviceDataDeletionResult.Failed(retryable = true, code = null)
+        }
+    }
+
     private fun retryWithSigningKey(request: Request, secret: String) {
         val retryRequest = request.newBuilder()
             .header("X-Device-Signing-Key", secret)
@@ -116,16 +168,53 @@ class BackendSyncService @Inject constructor(
         private const val HTTP_UNAUTHORIZED = 401
         private const val JSON_CONTENT_TYPE = "application/json"
 
+        /** DELETE /api/device carries no body, and the signature covers that empty body. */
+        internal const val EMPTY_BODY = ""
+
         /**
          * HMAC-SHA256 over "timestamp:deviceId:body", hex-encoded. Pure and deterministic so
          * the signing scheme can be verified in isolation.
+         *
+         * [secret] is the Base64-URL text produced by [SyncSigningKeyStore]; the MAC is keyed
+         * with the *decoded* raw bytes, which is what the backend (`src/lib/hmac.ts` →
+         * `decodeDeviceSigningKey`) uses. Keying with the Base64 text itself would never verify.
+         * The shared golden vector in `core/src/test/resources/sync-hmac-vector.json` pins this
+         * contract on both sides.
          */
         fun signPayload(secret: String, timestamp: String, deviceId: String, body: String): String {
             val message = "$timestamp:$deviceId:$body"
             val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+            mac.init(SecretKeySpec(decodeSecret(secret), "HmacSHA256"))
             return mac.doFinal(message.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
         }
+
+        /**
+         * Decode a Base64 signing secret to its raw key bytes. Accepts both URL-safe (`-_`) and
+         * standard (`+/`) alphabets and tolerates missing padding, mirroring the backend's
+         * `decodeDeviceSigningKey` normalization. Uses [java.util.Base64] rather than
+         * `android.util.Base64` so [signPayload] stays a pure JVM function (minSdk 26 ships it).
+         */
+        private fun decodeSecret(secret: String): ByteArray {
+            val normalized = secret.trim()
+                .replace('+', '-')
+                .replace('/', '_')
+                .trimEnd('=')
+            return Base64.getUrlDecoder().decode(normalized)
+        }
     }
+}
+
+/**
+ * Outcome of a crowdsource-data deletion request.
+ *
+ * [Failed.retryable] is the only thing the caller needs to decide between backing off and giving
+ * up; [Failed.code] is null when the request never produced an HTTP response at all.
+ */
+sealed interface DeviceDataDeletionResult {
+
+    /** The backend confirmed the device's crowdsourced rows are gone (HTTP 204). */
+    data object Deleted : DeviceDataDeletionResult
+
+    data class Failed(val retryable: Boolean, val code: Int?) : DeviceDataDeletionResult
 }
