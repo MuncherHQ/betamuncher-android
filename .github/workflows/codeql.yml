@@ -9,7 +9,42 @@ on:
     - cron: "27 4 * * 1"
 
 jobs:
+  # Code scanning is free on public repositories but needs GitHub Advanced Security on
+  # private ones. This repo is private until it is opened up, so CodeQL currently fails at
+  # the upload with "Advanced Security must be enabled for this repository to use code
+  # scanning" — after ~8 minutes of analysis, on every push.
+  #
+  # Rather than delete the workflow (and have to remember to restore it) or leave a check
+  # that can never pass (which teaches everyone to ignore failing checks), this preflight
+  # asks GitHub whether code scanning is actually usable. Analysis is skipped with a notice
+  # while it is not, and starts running by itself the moment the repo is made public or
+  # Advanced Security is switched on. No follow-up change needed.
+  preflight:
+    name: Check code scanning availability
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          visibility=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.visibility')
+          ghas=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.security_and_analysis.advanced_security.status // "unavailable"')
+          if [ "${visibility}" != "private" ] || [ "${ghas}" = "enabled" ]; then
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+            echo "Code scanning available (visibility=${visibility}, advanced_security=${ghas})."
+          else
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::CodeQL skipped: repository is private and Advanced Security is not enabled (advanced_security=${ghas}). This job will start analysing automatically once the repo is public or Advanced Security is on."
+          fi
+
   analyze:
+    needs: preflight
+    if: needs.preflight.outputs.enabled == 'true'
     name: Analyze (java-kotlin)
     runs-on: ubuntu-latest
     permissions:
