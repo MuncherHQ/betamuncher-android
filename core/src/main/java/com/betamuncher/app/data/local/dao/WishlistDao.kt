@@ -15,6 +15,9 @@ interface WishlistDao {
     @Query("SELECT * FROM wishlist")
     suspend fun getAll(): List<WishlistEntity>
 
+    @Query("SELECT * FROM wishlist WHERE packageName = :pkg")
+    suspend fun getByPackage(pkg: String): WishlistEntity?
+
     @Upsert
     suspend fun upsert(entity: WishlistEntity)
 

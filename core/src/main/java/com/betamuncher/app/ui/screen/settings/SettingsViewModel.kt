@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.settings
 
+import android.app.Activity
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -7,7 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
-import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.donation.DonationManager
+import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import com.betamuncher.app.worker.SyncScheduler
@@ -40,12 +42,19 @@ class SettingsViewModel @Inject constructor(
     private val settingsDataStore: DataStore<Preferences>,
     private val syncScheduler: SyncScheduler,
     private val analyticsManager: AnalyticsManager,
-    private val premiumFeatures: PremiumFeatures,
+    private val donationManager: DonationManager,
     private val sessionRepository: SessionRepository,
     private val deviceDataDeletionScheduler: DeviceDataDeletionScheduler,
 ) : ViewModel() {
 
-    val isProBuild: Boolean = premiumFeatures.isProBuild
+    /**
+     * Tip tiers offered by the current build. Empty on F-Droid and on any Play build whose
+     * products are not configured — Settings then shows only the external funding links.
+     */
+    val donationTiers: StateFlow<List<DonationTier>> = donationManager.tiers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val donationMessages = donationManager.messages
 
     private val _showDeleteSharedDataPrompt = MutableStateFlow(false)
 
@@ -63,13 +72,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun restorePurchases() {
+    fun donate(activity: Activity, tierId: String) {
         viewModelScope.launch {
-            premiumFeatures.restorePurchases(notifyUser = true)
+            donationManager.donate(activity, tierId)
+            analyticsManager.capture("donation_flow_launched", mapOf("tier" to tierId))
         }
     }
-
-    val billingMessages = premiumFeatures.billingMessages
 
     val state = settingsDataStore.data
         .map { prefs ->

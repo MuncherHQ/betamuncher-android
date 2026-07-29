@@ -9,10 +9,10 @@ import androidx.work.WorkerParameters
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
+import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.repository.BetaRepository
-import com.betamuncher.app.premium.PremiumFeatures
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.NotificationHelper
@@ -31,7 +31,7 @@ class BetaSyncWorker @AssistedInject constructor(
     private val wishlistDao: WishlistDao,
     private val notificationHelper: NotificationHelper,
     private val backendSyncService: BackendSyncService,
-    private val premiumFeatures: PremiumFeatures,
+    private val autoEnrollService: AutoEnrollService,
     private val analyticsManager: AnalyticsManager,
     // Injected rather than reached for via the `Context.settingsDataStore` delegate, which caches
     // one instance per process: it outlives the Context it was built from, so anything using it
@@ -48,14 +48,11 @@ class BetaSyncWorker @AssistedInject constructor(
             // Sync installed apps
             val syncResult = betaRepository.syncAll()
 
-            // Sync wishlist items (premium only)
-            val isPremium = premiumFeatures.isPremium.first()
+            // Sync wishlist items
             val autoEnrollEnabled = settingsDataStore.data
                 .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
                 .first()
-            if (isPremium) {
-                betaRepository.syncWishlist()
-            }
+            betaRepository.syncWishlist()
 
             // Send beta findings to the backend only if crowdsourcing is enabled AND the user has
             // completed the privacy consent flow. Gating on consent prevents any data from being
@@ -100,7 +97,7 @@ class BetaSyncWorker @AssistedInject constructor(
                 // Notify for SLOT OPENINGS (FULL/NONE → OPEN transitions)
                 val slotOpened = betaDao.getSlotOpenedBetas()
                 if (slotOpened.isNotEmpty()) {
-                    if (isPremium && autoEnrollEnabled) {
+                    if (autoEnrollEnabled) {
                         slotOpened.forEach { entity ->
                             autoEnrollSpaced(entity.packageName)
                         }
@@ -112,21 +109,21 @@ class BetaSyncWorker @AssistedInject constructor(
                     )
                 }
 
-                // Notify for wishlist betas that became OPEN (premium only)
-                if (isPremium) {
-                    val wishlistOpen = wishlistDao.getUnnotifiedOpenWishlist()
-                    if (wishlistOpen.isNotEmpty()) {
-                        if (autoEnrollEnabled) {
-                            wishlistOpen.forEach { item ->
-                                autoEnrollSpaced(item.packageName)
-                            }
+                // Notify for wishlist betas that became OPEN. BetaRepository.doSyncWishlist clears
+                // notifiedAt when an item leaves OPEN, so a slot that closes and re-opens is
+                // announced again rather than only on its first ever opening.
+                val wishlistOpen = wishlistDao.getUnnotifiedOpenWishlist()
+                if (wishlistOpen.isNotEmpty()) {
+                    if (autoEnrollEnabled) {
+                        wishlistOpen.forEach { item ->
+                            autoEnrollSpaced(item.packageName)
                         }
-                        notificationHelper.showWishlistOpenNotification(wishlistOpen)
-                        wishlistDao.markNotified(
-                            packages = wishlistOpen.map { it.packageName },
-                            time = System.currentTimeMillis(),
-                        )
                     }
+                    notificationHelper.showWishlistOpenNotification(wishlistOpen)
+                    wishlistDao.markNotified(
+                        packages = wishlistOpen.map { it.packageName },
+                        time = System.currentTimeMillis(),
+                    )
                 }
             }
 
@@ -160,7 +157,7 @@ class BetaSyncWorker @AssistedInject constructor(
         if (lastAutoEnrollAt != 0L && elapsed < BetaEnrollmentService.MIN_ACTION_SPACING_MS) {
             delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS - elapsed)
         }
-        premiumFeatures.autoEnroll(packageName).onFailure { error ->
+        autoEnrollService.enroll(packageName).onFailure { error ->
             analyticsManager.addBreadcrumb(
                 "Auto-enroll failed for $packageName: ${error.message}",
                 "worker",

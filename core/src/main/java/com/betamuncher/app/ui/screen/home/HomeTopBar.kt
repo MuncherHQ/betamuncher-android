@@ -34,7 +34,6 @@ internal fun HomeTopBar(
     onRefresh: () -> Unit,
     onSettings: () -> Unit,
     onWishlist: () -> Unit,
-    showWishlist: Boolean,
     sortOption: SortOption?,
     onSortChanged: (SortOption) -> Unit,
     viewMode: ViewMode?,
@@ -80,11 +79,9 @@ internal fun HomeTopBar(
                     }
                 }
             }
-            // Wishlist (Pro builds only)
-            if (showWishlist) {
-                IconButton(onClick = onWishlist) {
-                    Icon(Icons.Outlined.Bookmarks, contentDescription = stringResource(R.string.home_wishlist))
-                }
+            // Wishlist
+            IconButton(onClick = onWishlist) {
+                Icon(Icons.Outlined.Bookmarks, contentDescription = stringResource(R.string.home_wishlist))
             }
             // Refresh
             IconButton(onClick = onRefresh) {

@@ -18,10 +18,8 @@ plugins {
     alias(libs.plugins.ktlint) apply false
 }
 
-// Quality tooling is applied only to the modules this repository owns. `:premium` is mapped
-// by settings.gradle.kts to ../betamuncher-premium/premium, a separate repository with its
-// own build; configuring it from here would write reports and baselines into a checkout this
-// project does not control.
+// Quality tooling is applied to every module this repository owns, which since ADR-0012 is all
+// of them — the optional `:premium` module from a private sibling repo is gone.
 val ownedModules = setOf(":app", ":core")
 
 // Coverage floors. These are RATCHETS, not targets: each is set just below the coverage the
@@ -33,17 +31,17 @@ val coverageFloors = mapOf(
     // Kover was introduced; 20 leaves just enough slack that an unrelated refactor does not
     // trip the build, while any real drop does.
     ":core" to 20,
-    // :app is a thin shell (Application, MainActivity, three Hilt modules, RealAnalyticsManager)
-    // with no unit tests yet. The task graph exists so the first :app test counts for something.
+    // :app is a thin shell (Application, MainActivity, flavor Hilt modules, RealAnalyticsManager,
+    // PlayDonationManager) with no unit tests yet. The task graph exists so the first :app test counts for something.
     ":app" to 0,
 )
 
 // Kover produces one report per Android build variant. :core is a library (debug/release);
-// :app carries the free/pro flavour dimension, and `free` is the flavour the public repo has
-// to keep honest, so that is the one measured.
+// :app carries the fdroid/play channel dimension, and `fdroid` is the one the public repo has to
+// keep honest (no analytics SDK, no billing), so that is the one measured.
 val coverageVariants = mapOf(
     ":core" to "debug",
-    ":app" to "freeDebug",
+    ":app" to "fdroidDebug",
 )
 
 subprojects {
@@ -108,7 +106,7 @@ subprojects {
         config.setFrom(rootProject.file("detekt.yml"))
         baseline = rootProject.file("config/detekt/baseline-$moduleName.xml")
         // The default source set list is src/{main,test}/{java,kotlin} — that silently skips
-        // the product-flavor source sets, which is exactly where the free/pro split lives.
+        // the product-flavor source sets, which is exactly where the fdroid/play split lives.
         source.setFrom(layout.projectDirectory.dir("src"))
         ignoreFailures = false
     }
