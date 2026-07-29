@@ -8,16 +8,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Architectural decisions and their rationale live in [`docs/adr/`](docs/adr/README.md). This file
 describes *how the code works today*; the ADRs record *why it was built that way* and what each
 choice forbids. Read the relevant ADR before changing sync, login, enrollment, storage, or the
-open-core split — several constants in those areas are coupled across files.
+flavor split — several constants in those areas are coupled across files.
 
 ## Commands
 
 ```bash
 # Build
-./gradlew assembleFreeDebug       # Free debug APK (no premium module required)
-./gradlew assembleFreeRelease     # Free release APK
-./gradlew assembleProDebug        # Pro debug APK (requires premium module adjacent)
-./gradlew assembleProRelease      # Pro release APK
+./gradlew assembleFdroidDebug     # F-Droid debug APK
+./gradlew assembleFdroidRelease   # F-Droid release APK
+./gradlew assemblePlayDebug       # Play debug APK
+./gradlew assemblePlayRelease     # Play release APK
+
+# The F-Droid flavor must link no analytics SDK and no Play Billing. Enforced, not assumed:
+./gradlew :app:verifyFdroidFlavorIsClean
 
 # Test
 ./gradlew :core:testDebugUnitTest
@@ -48,32 +51,52 @@ POSTHOG_API_KEY=your_key_here
 
 **Public open-source Android repository** for BetaMuncher — an app that finds open Google Play beta programs for installed apps and crowdsources results to [betamuncher.com](https://betamuncher.com).
 
-### Open-Core Module Structure
+### Module Structure
 
-- **`core/`** — Android library module with all shared code (data, UI, DI, workers, theme). GPL-3.0-or-later.
-- **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `free`/`pro` product flavors.
-- **`app/src/free/`** — Free-flavor-only Hilt `PremiumModule` → `NoOpPremiumFeatures`.
-- **`../betamuncher-premium/premium/`** _(private repo)_ — Premium features (billing, auto-enrollment, wishlist). Only included in `pro` flavor when cloned adjacent.
+- **`core/`** — Android library module with **every feature** (data, UI, DI, workers, theme). GPL-3.0-or-later.
+- **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `fdroid`/`play` product flavors.
+- **`app/src/fdroid/`** — F-Droid-only Hilt modules: `NoOpAnalyticsManager`, `NoOpDonationManager`.
+- **`app/src/play/`** — Play-only Hilt modules plus `RealAnalyticsManager` and `PlayDonationManager`.
 - **`../betamuncher-web/`** _(private repo)_ — Next.js website + API routes on Vercel.
 
-### Premium Feature Gating
+### No Paid Tier — Flavors Are Distribution Channels
 
-Premium code is injected via Hilt module replacement:
+**There is no premium tier, no `PremiumFeatures` interface, no `isPremium`, and no `isProBuild`.**
+Every feature ships in every build. This is [ADR-0012](docs/adr/0012-retire-the-paywall.md),
+superseding ADR-0001; the private `:premium` module is gone.
 
-1. `core/.../premium/PremiumFeatures.kt` — Interface contract
-   - **`isProBuild: Boolean`** — Whether this APK is the pro product flavor (controls UI visibility)
-   - **`isPremium: Flow<Boolean>`** — Active subscription (pro builds only)
-2. `core/.../premium/NoOpPremiumFeatures.kt` — Free binding: `isProBuild = false`, all ops no-op
-3. `app/src/free/.../di/PremiumModule.kt` — Hilt module for **free flavor only**
-4. Premium repo's `PremiumModuleOverride` + `PremiumFeaturesImpl` — Pro binding; **must set `isProBuild = true`**
+The `channel` flavor dimension distinguishes **only which third-party SDKs the build links**:
 
-**UI rules:**
+| | `fdroid` | `play` |
+| --- | --- | --- |
+| Features | All | All |
+| Sentry / PostHog | Not on classpath | Opt-in, off by default |
+| Play Billing (tip jar) | Not on classpath | Yes |
 
-- When `!isProBuild` (free flavor): hide wishlist top-bar icon, omit wishlist route from `NavGraph`, no Pro upsell dialogs.
-- When `isProBuild && !isPremium`: show wishlist icon → navigates to `WishlistScreen` with Pro upsell content.
-- When `isProBuild && isPremium`: full wishlist, in-app batch enroll-all, billing.
+**Rules:**
 
-`MainActivity` passes `proFeaturesEnabled = premiumFeatures.isProBuild` into `BetaMuncherNavGraph`.
+- Never gate a feature on build flavor, payment, or subscription. If you find yourself adding a
+  boolean to hide a feature from one flavor, that is the mistake ADR-0012 exists to prevent.
+- The flavor axis is for SDK linkage only. Anything that links Sentry, PostHog, or Play Billing
+  belongs in `app/src/play/`, never in `core/`.
+- `:app:verifyFdroidFlavorIsClean` walks the resolved `fdroidRelease` runtime graph and fails on
+  `io.sentry`, `com.posthog`, or `com.android.billingclient` — including transitive arrivals. It
+  runs in CI before the APKs are trusted.
+
+### Donations
+
+Voluntary, and they unlock nothing. Same Hilt module-replacement pattern as `AnalyticsManager`:
+
+1. `core/.../donation/DonationManager.kt` — SDK-free interface (`tiers`, `messages`, `donate`),
+   plus `DonationLinks` for the external GitHub Sponsors / Ko-fi URLs shown in both flavors.
+2. `core/.../donation/NoOpDonationManager.kt` — F-Droid binding; empty tiers.
+3. `app/src/play/.../donation/PlayDonationManager.kt` — Play Billing, **one-time consumable**
+   products consumed immediately (a tip is repeatable and confers no entitlement, so nothing reads
+   purchase state). Product ids come from the `DONATION_PRODUCT_IDS` buildConfigField.
+
+An empty `tiers` list is a normal state — F-Droid, unconfigured products, no Play Store — and the
+Settings section falls back to the external links. `DonationLinks.isConfigured` hides any URL still
+holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 ### Google Play Auth & Beta Checking
 
@@ -106,7 +129,7 @@ Premium code is injected via Hilt module replacement:
 4. **Slot detection**: Compares current vs previous status for `newOpenCount` and FULL/NONE → OPEN `slotOpenedCount`
 5. **Version tracking**: `versionCode` changes → insert into `beta_versions`
 6. **Crowdsource upload**: `BackendSyncService` posts HMAC-signed chunks of ≤500 apps to `POST /api/sync`; uses `BetaDao.getVisibleWithBetas()` — `status IN ('OPEN','ENROLLED','FULL') AND isHidden = 0`, so `NONE`/`UNKNOWN`/hidden apps never leave the device. **Never use `getAllVisible()` here** — it returns the full installed-app inventory. Gated in `BetaSyncWorker` on `PRIVACY_CONSENT_COMPLETED && CROWDSOURCE_ENABLED` (**both default to `false`**) plus `!DemoMode.isActive`
-7. **Notifications**: `BetaSyncWorker` — new opens, slot openings; wishlist alerts only when `isPremium`
+7. **Notifications**: `BetaSyncWorker` — new opens, slot openings, and wishlist alerts (all builds)
 
 **Sync signing contract** (`BackendSyncService` + `SyncSigningKeyStore`):
 
@@ -135,11 +158,21 @@ status is `UNKNOWN` **or** its last check is older than 6 hours. `UNKNOWN` is de
 cached — the condition is `status == UNKNOWN || age > CACHE_MAX_AGE`, applied in both `syncAll()`
 and `syncWishlist()`.
 
-**Navigation**: Start at Login if no cookies; wishlist composable registered only when `proFeaturesEnabled`.
+**Navigation**: Start at Login if no cookies. Every route is registered in all builds.
 
-**HomeViewModel**: `SavedStateHandle` for search/filters; `Channel` for enrollment events; `isProBuild` from `PremiumFeatures`.
+**HomeViewModel**: `SavedStateHandle` for search/filters; `Channel` for enrollment events.
+`enrollAll` derives its inter-package delay from `BetaEnrollmentService.MIN_ACTION_SPACING_MS` and
+retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008).
 
-**Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync; wishlist sync only when premium subscriber.
+**Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync, including
+wishlist sync and auto-enroll. This is the **single** auto-enroll path — ADR-0012 deleted the
+parallel `AutoEnrollWorker`. `WishlistViewModel.addToWishlist` calls `syncScheduler.runImmediateSync()`
+so a newly added app is checked without waiting for the next period.
+
+**Wishlist re-open invariant**: `BetaRepository.doSyncWishlist` clears `notifiedAt` when an item
+leaves `OPEN`. `BetaSyncWorker` finds openings with `currentStatus = OPEN AND notifiedAt IS NULL`,
+so carrying the stamp forward would mean an `OPEN → FULL → OPEN` item is announced exactly once,
+ever. Covered by `BetaRepositoryTest`; do not "simplify" the copy back to an unconditional carry.
 
 **Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login.
 
@@ -148,7 +181,7 @@ and `syncWishlist()`.
 Room database at version 3 (`core/.../data/local/AppDatabase.kt`). Three tables:
 
 - **`beta_status`** — Per-package status, notification tracking, `isHidden`, version fields
-- **`wishlist`** — Monitored uninstalled packages (pro feature)
+- **`wishlist`** — Monitored uninstalled packages
 - **`beta_versions`** — Version history with changelog (FK CASCADE)
 
 Migrations: `MIGRATION_1_2`, `MIGRATION_2_3` — both live in `AppDatabase.kt` and are covered by
@@ -159,20 +192,22 @@ currently checked in — the earlier versions predate schema export being enable
 
 ### Analytics
 
-`AnalyticsManager` (in `core`) is an **SDK-free interface**, bound per flavor so the free/F-Droid APK never links Sentry or PostHog:
+`AnalyticsManager` (in `core`) is an **SDK-free interface**, bound per flavor so the F-Droid APK never links Sentry or PostHog:
 
-- **Free flavor** → `NoOpAnalyticsManager` (core), bound by `app/src/free/.../di/AnalyticsModule.kt`. No analytics dependency on the classpath.
-- **Pro flavor** → `RealAnalyticsManager` (`app/src/pro/.../analytics/`), bound by `app/src/pro/.../di/AnalyticsModule.kt`. The only place that references the SDKs; `proImplementation` in `app/build.gradle.kts` supplies them.
+- **F-Droid flavor** → `NoOpAnalyticsManager` (core), bound by `app/src/fdroid/.../di/AnalyticsModule.kt`. No analytics dependency on the classpath.
+- **Play flavor** → `RealAnalyticsManager` (`app/src/play/.../analytics/`), bound by `app/src/play/.../di/AnalyticsModule.kt`. The only place that references the SDKs; `playImplementation` in `app/build.gradle.kts` supplies them.
 - `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
-- **Sentry** — Crash reporting (pro only); `beforeSend` respects opt-in crash-reporting flag. **PostHog** — Product analytics (pro only); opt-in via consent. **Crowdsource** — Backend sync (free & pro); opt-in via first-run dialog + Settings, default off.
+- **Sentry** — Crash reporting (play only); `beforeSend` respects opt-in crash-reporting flag. **PostHog** — Product analytics (play only); opt-in via consent. **Crowdsource** — Backend sync (both flavors); opt-in via first-run dialog + Settings, default off.
 - Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
 
 ### Key Files
 
 `core/` (package `com.betamuncher.app`):
 
-- `premium/PremiumFeatures.kt` — Interface (`isProBuild`, `isPremium`, wishlist, billing, batch enroll)
-- `premium/NoOpPremiumFeatures.kt` — Free-tier no-op (`isProBuild = false`)
+- `donation/DonationManager.kt` — SDK-free interface + `DonationLinks`; `NoOpDonationManager.kt` is the F-Droid binding
+- `data/remote/AutoEnrollService.kt` — Unattended enroll + history record; used by `BetaSyncWorker`
+- `data/local/EnrollmentHistoryStore.kt` — Capped JSON log of in-app enrollments
+- `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus`
 - `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`
 - `data/local/AppDatabase.kt` — Room DB + `MIGRATION_1_2`, `MIGRATION_2_3`
 - `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles)
@@ -186,7 +221,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO), `SessionRepository` (login state over `CookieStore`)
 - `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip`, `AddToWishlistDialog`, `PrivacyConsentDialog`
-- `ui/navigation/` — `Screen` routes, `NavGraph` (wishlist route only when `proFeaturesEnabled`)
+- `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
 - `util/AnalyticsManager.kt` — **SDK-free interface**; `NoOpAnalyticsManager.kt` is the free binding
@@ -195,12 +230,11 @@ currently checked in — the earlier versions predate schema export being enable
 
 `app/`:
 
-- `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()` + `premiumFeatures.initialize()`
-- `MainActivity.kt` — Injects `PremiumFeatures`; passes `proFeaturesEnabled = premiumFeatures.isProBuild` to `NavGraph`
-- `src/free/.../di/PremiumModule.kt` — Binds `NoOpPremiumFeatures` (free flavor only)
-- `src/free/.../di/AnalyticsModule.kt` — Binds `NoOpAnalyticsManager` (free flavor only)
-- `src/pro/.../analytics/RealAnalyticsManager.kt` + `src/pro/.../di/AnalyticsModule.kt` — Only place referencing Sentry/PostHog
-- `build.gradle.kts` — `free`/`pro` flavors; `proImplementation(project(":premium"))` when `:premium` resolves
+- `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()`
+- `MainActivity.kt` — Hosts `BetaMuncherNavGraph`
+- `src/fdroid/.../di/AnalyticsModule.kt` + `DonationModule.kt` — Bind the no-op implementations
+- `src/play/.../analytics/RealAnalyticsManager.kt` + `src/play/.../donation/PlayDonationManager.kt` — The only places referencing Sentry/PostHog/Play Billing
+- `build.gradle.kts` — `fdroid`/`play` flavors; `verifyFdroidFlavorIsClean` guard
 
 ### Tests
 
@@ -209,15 +243,18 @@ All under `core/src/test/` (JVM + Robolectric):
 - `BetaHtmlParserTest` — status strings, sign-in vs beta page, Unicode escapes, ineligibility
 - `BetaCheckerTest` — auth failures, redirect handling, false-positive sign-in guard
 - `BetaEnrollmentServiceTest` — CSRF, rate limit, redirect clears cookies
-- `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck
+- `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck, wishlist `notifiedAt` reset
 - `BackendSyncServiceTest` — HMAC signing, incl. the shared golden vector
 - `AppDatabaseMigrationTest` — Room migrations
+- `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths
+- `EnrollmentHistoryStoreTest` — persistence, ordering, 50-record cap, corrupt-blob recovery
+- `BetaSyncWorkerTest` — notifications, auto-enroll spacing, wishlist announcements
 - `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
 
 ## Preferences
 
 - **Android UI**: Prefer Material 3 Expressive components when available.
-- **Free flavor**: Never show Pro-only UI or dead-end upsell dialogs.
+- **No feature gating**: Never gate a feature on flavor, payment, or subscription (ADR-0012).
 
 ## Commit Convention
 
@@ -229,4 +266,4 @@ Conventional commits:
 
 ## Deployment
 
-- **Android**: Google Play Store (pro flavor). F-Droid / sideload (free flavor).
+- **Android**: Google Play Store (`play` flavor). F-Droid / sideload (`fdroid` flavor).
