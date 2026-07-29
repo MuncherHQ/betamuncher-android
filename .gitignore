@@ -4,10 +4,18 @@ build/
 local.properties
 
 # IDE
+# Android Studio / IntelliJ write per-developer state (workspace.xml, caches, shelf,
+# httpRequests, deployment credentials) into .idea/ — none of it belongs in the repo.
 .idea/
 *.iml
+*.ipr
+*.iws
 .kotlin/
 captures/
+.vscode/
+*.hprof
+.externalNativeBuild/
+.cxx/
 
 # APK/AAB outputs
 *.apk

@@ -1,0 +1,33 @@
+# gitleaks configuration — https://github.com/gitleaks/gitleaks
+#
+# CI runs this over the FULL git history (.github/workflows/gitleaks.yml), not just the
+# diff: a credential that was committed and later deleted is still compromised, so the
+# scan has to be able to see it.
+#
+# Adding an allowlist entry is a claim that the matched string can never be a live
+# credential. Say why in `description` — "it's noisy" is not a reason.
+
+title = "BetaMuncher secret scanning"
+
+[extend]
+# Start from the upstream rule set (cloud keys, private keys, tokens, generic API keys)
+# and only add exclusions below.
+useDefault = true
+
+[[allowlists]]
+description = """
+Cross-repo HMAC golden vector. `signingKey`/`signingKeyRawHex` are a fixed 32-byte test
+value that exists so the Android client and the /api/sync backend can prove they compute
+the same signature; it is not a device key and grants no access. A byte-identical copy
+lives in betamuncher-web at src/lib/__fixtures__/sync-hmac-vector.json — real device keys
+are generated on-device and never enter the repo (see SECURITY.md).
+"""
+paths = ['''(^|/)core/src/test/resources/sync-hmac-vector\.json$''']
+
+[[allowlists]]
+description = """
+Gradle build output. These directories are gitignored and never reach a commit, so the
+only way they show up is a local `gitleaks dir .` run against a dirty working tree, where
+they are just copies of files scanned at their real source path.
+"""
+paths = ['''(^|/)build/''']

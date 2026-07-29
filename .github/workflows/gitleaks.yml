@@ -1,0 +1,96 @@
+name: Secret Scan
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "27 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # Pin the release and verify it. Bumping the version means bumping the checksum from
+      # gitleaks_<version>_checksums.txt in the same commit.
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      # Uploading to code scanning needs a write-scoped token, which forked PRs never get.
+      # The scan itself still runs there and still fails the job — only the Security-tab
+      # upload is skipped, with the SARIF left as an artifact instead.
+      CAN_UPLOAD_SARIF: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history. A credential that was committed and later "removed" in a follow-up
+          # commit is still sitting in the history and is still compromised; a shallow clone
+          # would report the repo clean.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The gitleaks binary is MIT-licensed and free for any repo. The official
+      # gitleaks-action is not — it requires a paid GITLEAKS_LICENSE for organization-owned
+      # repositories, which this one is. Installing the pinned release directly avoids that
+      # and keeps the supply chain pinned by checksum rather than by a mutable tag.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+          chmod +x gitleaks
+          ./gitleaks version
+
+      # --redact so a real finding never republishes the secret into public CI logs.
+      # Failure is deferred to the last step so the SARIF still gets uploaded.
+      - name: Scan git history for secrets
+        id: gitleaks
+        run: |
+          set -uo pipefail
+          "${RUNNER_TEMP}/gitleaks" git . \
+            --config .gitleaks.toml \
+            --redact \
+            --no-banner \
+            --report-format sarif \
+            --report-path gitleaks.sarif && status=0 || status=$?
+          echo "status=${status}" >> "${GITHUB_OUTPUT}"
+          if [ "${status}" -eq 0 ]; then
+            echo "No secrets found."
+          fi
+
+      # hashFiles() guard: gitleaks exits 2 on its own errors (bad config, unreadable repo)
+      # without writing a report, and upload-sarif hard-fails on a missing file. That would
+      # mask the real error behind an unrelated upload failure. "Fail on findings" below
+      # still fails the job in that case.
+      - name: Upload SARIF to code scanning
+        if: always() && env.CAN_UPLOAD_SARIF == 'true' && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@4187e74d05793876e9989daffde9c3e66b4acd07 # v3.37.3
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+      - name: Upload SARIF artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gitleaks-sarif
+          path: gitleaks.sarif
+          if-no-files-found: warn
+
+      # gitleaks exits 1 for findings and 2 for its own errors. Both must fail the job — a
+      # scanner that errors out is not a passing scan.
+      - name: Fail on findings
+        if: steps.gitleaks.outputs.status != '0'
+        run: |
+          echo "::error::gitleaks exited ${{ steps.gitleaks.outputs.status }}. Findings are in the Security tab and the gitleaks-sarif artifact. Rotate the credential first — deleting the commit does not un-leak it."
+          exit 1

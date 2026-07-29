@@ -1,0 +1,53 @@
+name: Wrong beta status for an app
+description: BetaMuncher reports the wrong OPEN / FULL / ENROLLED / NONE status for a package
+labels: ["bug", "beta-detection", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Beta status comes from scraping `play.google.com/apps/testing/{package}`.
+        Google changes that page's wording, so misdetection is usually a parser gap.
+
+  - type: input
+    id: package
+    attributes:
+      label: Package name
+      placeholder: "com.example.app"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reported
+    attributes:
+      label: Status BetaMuncher reported
+      options: [OPEN, FULL, ENROLLED, NONE, UNKNOWN]
+    validations:
+      required: true
+
+  - type: dropdown
+    id: actual
+    attributes:
+      label: Actual status on the Play testing page
+      options: [OPEN, FULL, ENROLLED, NONE]
+    validations:
+      required: true
+
+  - type: textarea
+    id: page-text
+    attributes:
+      label: Visible text on the Play testing page
+      description: |
+        Open `https://play.google.com/apps/testing/<package>` in a browser while signed in
+        and paste the visible wording (e.g. "Become a tester", "The beta program is full").
+        This is what the parser matches on. **Do not paste cookies or page source
+        containing account identifiers.**
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: locale
+    attributes:
+      label: Play Store language / country
+      description: Non-English pages use different wording.
+      placeholder: "English (US)"
