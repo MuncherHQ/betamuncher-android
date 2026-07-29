@@ -29,7 +29,8 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
 ## What We Don't Accept
 
 - **Pull requests**: We are not accepting PRs at this time. The codebase is maintained by the core team.
-- **Premium feature requests**: Features behind BetaMuncher Pro are developed internally.
+- **Paid-tier proposals**: BetaMuncher has no paid tier and features are never gated behind
+  payment or build flavor — see [ADR-0012](docs/adr/0012-retire-the-paywall.md).
 
 ## Building from Source
 
@@ -39,54 +40,37 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
   Java 17 bytecode; that is intentional, leave it alone.
 - Android SDK. Android Studio is the easy path, but a command-line SDK install works too.
 - Nothing else. **No API keys are required to build or run the app.** BetaMuncher uses Sentry
-  (crash reporting) and PostHog (analytics) on **pro builds only**, opt-in with consent and default
-  off; when keys are not configured, both SDKs are silently skipped.
+  (crash reporting) and PostHog (analytics) on **`play` builds only**, opt-in with consent and
+  default off; when keys are not configured, both SDKs are silently skipped.
 
 Use `./gradlew` on macOS/Linux and `.\gradlew.bat` on Windows. Gradle downloads its own
 distribution — do not install Gradle separately.
 
-### Free build — this is the one you want
+### Building
 
-The **free** flavor builds from this repository alone and is a fully functional app. It has no Pro
-UI (no wishlist icon, no billing, no upsell dialogs).
+Both flavors build from this repository alone — there is no private module, no token, and nothing
+to clone alongside. **Every feature is in both builds**; they differ only in which third-party SDKs
+they link (see [ADR-0012](docs/adr/0012-retire-the-paywall.md)).
 
 ```bash
-./gradlew assembleFreeDebug
+./gradlew assembleFdroidDebug         # F-Droid flavor: no Sentry, no PostHog, no Play Billing
+./gradlew assemblePlayDebug           # Play flavor: adds opt-in analytics + the in-app tip jar
 ```
 
-APK output: `app/build/outputs/apk/free/debug/app-free-debug.apk`
+APK output: `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
 
 Other useful tasks:
 
 ```bash
 ./gradlew :core:testDebugUnitTest     # Unit tests (JVM + Robolectric, all in core/src/test/)
 ./gradlew lint                        # Android Lint
-./gradlew assembleFreeRelease         # Free release APK (needs RELEASE_* signing keys)
+./gradlew :app:verifyFdroidFlavorIsClean  # Fails if a tracker or billing reaches the F-Droid build
+./gradlew assembleFdroidRelease       # Release APK (needs RELEASE_* signing keys)
 ```
 
-### Pro build — requires a private repo you will not have
-
-> **External contributors cannot build the `pro` flavor.** Build `free` instead.
-
-The `pro` flavor links `../betamuncher-premium/premium`, a **private repository** containing the
-billing, wishlist, and auto-enrollment implementations. Access is restricted to the core team, and
-it is not published anywhere. `settings.gradle.kts` includes `:premium` only when that directory
-exists, so on a normal clone `./gradlew assembleProDebug` will fail to resolve it.
-
-If you do have access, clone it adjacent to this repo:
-
-```
-betamuncher/
-├── betamuncher-android/     (this repo)
-└── betamuncher-premium/
-    └── premium/
-```
-
-```bash
-./gradlew assembleProDebug
-```
-
-The premium module must implement `PremiumFeatures.isProBuild = true` in `PremiumFeaturesImpl`.
+If you add a dependency, run `verifyFdroidFlavorIsClean` before you push: it walks the resolved
+runtime graph, so a *transitive* pull of Sentry, PostHog, or Play Billing fails just as loudly as a
+direct one.
 
 ### Release versioning
 
@@ -95,15 +79,18 @@ Before building for Play upload, bump `versionCode` in `app/build.gradle.kts`; i
 ### local.properties
 
 `local.properties` is gitignored; copy `local.properties.example` and fill in what you need.
-Everything in it is optional for a free debug build except `sdk.dir`, which Android Studio writes
-for you (set it by hand if you build from the command line without Studio).
+Everything in it is optional for a debug build except `sdk.dir`, which Android Studio writes for
+you (set it by hand if you build from the command line without Studio).
 
 ```properties
 sdk.dir=/path/to/Android/Sdk
 
-# Optional — pro builds only; blank means the SDKs are never initialized
+# Optional — play builds only; blank means the SDKs are never initialized
 SENTRY_DSN=
 POSTHOG_API_KEY=
+
+# Optional — play builds only; consumable product ids backing the in-app tip jar
+DONATION_PRODUCT_IDS=
 ```
 
 The `RELEASE_*` signing keys in the example file are only needed for Play Store release uploads.

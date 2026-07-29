@@ -18,7 +18,7 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.data.repository.SyncResult
-import com.betamuncher.app.premium.PremiumFeatures
+import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.NotificationHelper
@@ -84,7 +84,7 @@ class BetaSyncWorkerTest {
     private val betaRepository = mockk<BetaRepository>()
     private val notificationHelper = mockk<NotificationHelper>(relaxed = true)
     private val backendSyncService = mockk<BackendSyncService>(relaxed = true)
-    private val premiumFeatures = mockk<PremiumFeatures>(relaxed = true)
+    private val autoEnrollService = mockk<AutoEnrollService>(relaxed = true)
     private val analyticsManager = mockk<AnalyticsManager>(relaxed = true)
 
     @Before
@@ -102,8 +102,7 @@ class BetaSyncWorkerTest {
 
         coEvery { betaRepository.syncAll(any()) } returns SyncResult(0, 0)
         coEvery { betaRepository.syncWishlist(any()) } returns 0
-        every { premiumFeatures.isPremium } returns flowOf(false)
-        coEvery { premiumFeatures.autoEnroll(any()) } returns Result.success(Unit)
+        coEvery { autoEnrollService.enroll(any()) } returns Result.success(Unit)
         DemoMode.reset()
     }
 
@@ -248,31 +247,51 @@ class BetaSyncWorkerTest {
     }
 
     @Test
-    fun `wishlist notifications are withheld from non-subscribers`() = runTest {
+    fun `wishlist open betas are notified and stamped`() = runTest {
+        // Wishlist monitoring used to be gated on an active subscription. ADR-0012 removed the
+        // paid tier, so every build gets this.
         settings(notificationsEnabled = true)
-        every { premiumFeatures.isPremium } returns flowOf(false)
         wishlistDao.upsert(
             WishlistEntity(packageName = "com.wish", appName = "Wish", addedAt = 1, currentStatus = "OPEN"),
         )
 
         worker().doWork()
 
+        coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 1) { betaRepository.syncWishlist(any()) }
+        // Stamped, so the same opening is not announced twice.
+        assertTrue(wishlistDao.getUnnotifiedOpenWishlist().isEmpty())
+        assertNotNull(wishlistDao.getByPackage("com.wish")!!.notifiedAt)
+    }
+
+    @Test
+    fun `a wishlist app that is already notified is not announced again`() = runTest {
+        settings(notificationsEnabled = true)
+        wishlistDao.upsert(
+            WishlistEntity(
+                packageName = "com.wish",
+                appName = "Wish",
+                addedAt = 1,
+                currentStatus = "OPEN",
+                notifiedAt = 999L,
+            ),
+        )
+
+        worker().doWork()
+
         coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
-        coVerify(exactly = 0) { betaRepository.syncWishlist(any()) }
-        assertNull(wishlistDao.getUnnotifiedOpenWishlist().first().notifiedAt)
     }
 
     // ------------------------------------------------------------- auto-enroll
 
     @Test
-    fun `auto-enroll is skipped unless the subscriber opted in`() = runTest {
+    fun `auto-enroll is skipped unless the user opted in`() = runTest {
         settings(notificationsEnabled = true, autoEnrollEnabled = false)
-        every { premiumFeatures.isPremium } returns flowOf(true)
         db.betaDao().upsertAll(listOf(slotOpened("com.slot")))
 
         worker().doWork()
 
-        coVerify(exactly = 0) { premiumFeatures.autoEnroll(any()) }
+        coVerify(exactly = 0) { autoEnrollService.enroll(any()) }
         coVerify(exactly = 1) { notificationHelper.showSlotOpenedNotification(any()) }
     }
 
@@ -281,28 +300,26 @@ class BetaSyncWorkerTest {
         // BetaEnrollmentService rate-limits to one action per 5s; the worker spaces its calls so
         // the 2nd and 3rd packages are not silently dropped as RateLimited.
         settings(notificationsEnabled = true, autoEnrollEnabled = true)
-        every { premiumFeatures.isPremium } returns flowOf(true)
         db.betaDao().upsertAll(
             listOf(slotOpened("com.a"), slotOpened("com.b"), slotOpened("com.c")),
         )
 
         worker().doWork()
 
-        coVerify(exactly = 1) { premiumFeatures.autoEnroll("com.a") }
-        coVerify(exactly = 1) { premiumFeatures.autoEnroll("com.b") }
-        coVerify(exactly = 1) { premiumFeatures.autoEnroll("com.c") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.a") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.b") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.c") }
     }
 
     @Test
     fun `a failing auto-enroll does not block the notification or the remaining packages`() = runTest {
         settings(notificationsEnabled = true, autoEnrollEnabled = true)
-        every { premiumFeatures.isPremium } returns flowOf(true)
-        coEvery { premiumFeatures.autoEnroll("com.a") } returns Result.failure(IOException("nope"))
+        coEvery { autoEnrollService.enroll("com.a") } returns Result.failure(IOException("nope"))
         db.betaDao().upsertAll(listOf(slotOpened("com.a"), slotOpened("com.b")))
 
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
 
-        coVerify(exactly = 1) { premiumFeatures.autoEnroll("com.b") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.b") }
         coVerify(exactly = 1) { notificationHelper.showSlotOpenedNotification(any()) }
     }
 
@@ -353,7 +370,7 @@ class BetaSyncWorkerTest {
             wishlistDao = wishlistDao,
             notificationHelper = notificationHelper,
             backendSyncService = backendSyncService,
-            premiumFeatures = premiumFeatures,
+            autoEnrollService = autoEnrollService,
             analyticsManager = analyticsManager,
             settingsDataStore = settingsDataStore,
         )

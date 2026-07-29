@@ -6,6 +6,7 @@ import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.BetaVersionDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
+import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
 import com.betamuncher.app.data.remote.BetaInfo
@@ -13,6 +14,7 @@ import io.mockk.*
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -212,4 +214,50 @@ class BetaRepositoryTest {
         checkedAt = checkedAt,
         versionCode = versionCode,
     )
+
+    // ------------------------------------------------------- wishlist re-open (ADR-0012)
+
+    @Test
+    fun `leaving OPEN clears notifiedAt so a re-opened slot is announced again`() = runTest {
+        // BetaSyncWorker finds wishlist openings with `currentStatus = OPEN AND notifiedAt IS
+        // NULL`. Carrying the stamp forward unconditionally meant an OPEN -> FULL -> OPEN item was
+        // announced once and then silently never again. This is the invariant that let
+        // AutoEnrollWorker (which diffed statuses instead) be deleted.
+        val stamped = WishlistEntity(
+            packageName = "com.wish",
+            appName = "Wish",
+            addedAt = 1,
+            lastCheckedAt = null,
+            currentStatus = "OPEN",
+            notifiedAt = 999L,
+        )
+        coEvery { wishlistDao.getAll() } returns listOf(stamped)
+        coEvery { betaChecker.checkBatch(any(), any()) } returns mapOf("com.wish" to BetaStatus.FULL)
+        val saved = mutableListOf<WishlistEntity>()
+        coEvery { wishlistDao.upsert(capture(saved)) } just Runs
+
+        repository.syncWishlist()
+
+        assertNull(saved.single().notifiedAt)
+    }
+
+    @Test
+    fun `staying OPEN keeps notifiedAt so the same opening is not announced twice`() = runTest {
+        val stamped = WishlistEntity(
+            packageName = "com.wish",
+            appName = "Wish",
+            addedAt = 1,
+            lastCheckedAt = null,
+            currentStatus = "OPEN",
+            notifiedAt = 999L,
+        )
+        coEvery { wishlistDao.getAll() } returns listOf(stamped)
+        coEvery { betaChecker.checkBatch(any(), any()) } returns mapOf("com.wish" to BetaStatus.OPEN)
+        val saved = mutableListOf<WishlistEntity>()
+        coEvery { wishlistDao.upsert(capture(saved)) } just Runs
+
+        repository.syncWishlist()
+
+        assertEquals(999L, saved.single().notifiedAt)
+    }
 }

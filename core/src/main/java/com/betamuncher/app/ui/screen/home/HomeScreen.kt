@@ -1,7 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.betamuncher.app.ui.component.ProUpgradeDialog
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -37,12 +35,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isProBuild = viewModel.isProBuild
-    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
-    val subscriptionPriceLabel by viewModel.subscriptionPriceLabel.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
-    var showUpgradeDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     // Fix 15: Read from ViewModel instead of directly from DataStore
@@ -79,23 +73,6 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.billingMessages.collect { message ->
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    if (showUpgradeDialog) {
-        ProUpgradeDialog(
-            onDismiss = { showUpgradeDialog = false },
-            onSubscribe = {
-                showUpgradeDialog = false
-                (context as? Activity)?.let { viewModel.launchUpgrade(it) }
-            },
-            priceLabel = subscriptionPriceLabel,
-        )
-    }
-
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -103,11 +80,7 @@ fun HomeScreen(
                 scrollBehavior = scrollBehavior,
                 onRefresh = { viewModel.refresh() },
                 onSettings = onNavigateToSettings,
-                onWishlist = {
-                    if (isPremium) onNavigateToWishlist()
-                    else showUpgradeDialog = true
-                },
-                showWishlist = isProBuild,
+                onWishlist = onNavigateToWishlist,
                 sortOption = (uiState as? HomeUiState.Success)?.sortOption,
                 onSortChanged = { viewModel.setSortOption(it) },
                 viewMode = (uiState as? HomeUiState.Success)?.viewMode,
@@ -132,9 +105,6 @@ fun HomeScreen(
                         viewModel = viewModel,
                         onNavigateToChangelog = onNavigateToChangelog,
                         inAppEnrollmentEnabled = inAppEnrollmentEnabled,
-                        isProBuild = isProBuild,
-                        isSubscribed = isPremium,
-                        onRequestUpgrade = { showUpgradeDialog = true },
                         enrollingPackages = enrollingPackages,
                         modifier = Modifier.padding(padding),
                     )

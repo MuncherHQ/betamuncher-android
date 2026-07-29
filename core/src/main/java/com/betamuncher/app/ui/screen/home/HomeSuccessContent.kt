@@ -54,9 +54,6 @@ internal fun SuccessContent(
     viewModel: HomeViewModel,
     onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
     inAppEnrollmentEnabled: Boolean,
-    isProBuild: Boolean,
-    isSubscribed: Boolean,
-    onRequestUpgrade: () -> Unit,
     enrollingPackages: Set<String>,
     modifier: Modifier = Modifier,
 ) {
@@ -155,20 +152,11 @@ internal fun SuccessContent(
                         item(key = "enroll_all") {
                             Button(
                                 onClick = {
-                                    when {
-                                        isProBuild && isSubscribed -> {
-                                            viewModel.enrollAll(openBetas.map { it.packageName })
-                                        }
-                                        isProBuild && !isSubscribed -> {
-                                            onRequestUpgrade()
-                                        }
-                                        inAppEnrollmentEnabled -> {
-                                            viewModel.enrollAll(openBetas.map { it.packageName })
-                                        }
-                                        else -> {
-                                            for (app in openBetas) {
-                                                openBetaEnrollment(context, app.packageName)
-                                            }
+                                    if (inAppEnrollmentEnabled) {
+                                        viewModel.enrollAll(openBetas.map { it.packageName })
+                                    } else {
+                                        for (app in openBetas) {
+                                            openBetaEnrollment(context, app.packageName)
                                         }
                                     }
                                 },

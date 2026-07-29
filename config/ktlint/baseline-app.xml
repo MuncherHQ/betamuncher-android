@@ -2,20 +2,28 @@
 <baseline version="1.0">
     <file name="build.gradle.kts">
         <error line="1" column="1" source="standard:import-ordering" />
-        <error line="22" column="42" source="standard:function-signature" />
-        <error line="203" column="1" source="standard:indent" />
+        <error line="23" column="35" source="standard:function-signature" />
+        <error line="27" column="42" source="standard:function-signature" />
+        <error line="218" column="1" source="standard:indent" />
     </file>
     <file name="src/main/java/com/betamuncher/app/BetaMuncherApp.kt">
-        <error line="21" column="24" source="standard:class-signature" />
-        <error line="21" column="39" source="standard:class-signature" />
+        <error line="20" column="24" source="standard:class-signature" />
+        <error line="20" column="39" source="standard:class-signature" />
     </file>
     <file name="src/main/java/com/betamuncher/app/MainActivity.kt">
         <error line="3" column="1" source="standard:import-ordering" />
-        <error line="56" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="50" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
-    <file name="src/pro/java/com/betamuncher/app/analytics/RealAnalyticsManager.kt">
+    <file name="src/play/java/com/betamuncher/app/analytics/RealAnalyticsManager.kt">
         <error line="3" column="1" source="standard:import-ordering" />
         <error line="35" column="5" source="standard:class-signature" />
         <error line="35" column="54" source="standard:class-signature" />
+    </file>
+    <file name="src/play/java/com/betamuncher/app/donation/PlayDonationManager.kt">
+        <error line="48" column="5" source="standard:class-signature" />
+        <error line="48" column="54" source="standard:class-signature" />
+        <error line="49" column="22" source="standard:class-signature" />
+        <error line="92" column="1" source="standard:blank-line-between-when-conditions" />
+        <error line="93" column="1" source="standard:blank-line-between-when-conditions" />
     </file>
 </baseline>

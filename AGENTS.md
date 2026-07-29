@@ -2,9 +2,9 @@
 
 **All agent guidance for this repository lives in [CLAUDE.md](CLAUDE.md).** Read that file.
 
-It is the single authoritative source for build/test commands, the open-core module layout, the
-free/pro flavor and Hilt module-replacement rules, the Google Play auth and beta-check flow, the
-crowdsource sync signing contract, the Room schema, and the commit convention.
+It is the single authoritative source for build/test commands, the module layout, the
+`fdroid`/`play` flavor and Hilt module-replacement rules, the Google Play auth and beta-check flow,
+the crowdsource sync signing contract, the Room schema, and the commit convention.
 
 This file intentionally contains no copy of that content. Two parallel guides drifted apart once
 already — if you are about to add repo guidance here, add it to `CLAUDE.md` instead.

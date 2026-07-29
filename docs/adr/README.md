@@ -28,7 +28,7 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 
 | # | Title | Status |
 | --- | --- | --- |
-| [0001](0001-open-core-module-split.md) | Open-core split via Hilt module replacement | Accepted |
+| [0001](0001-open-core-module-split.md) | Open-core split via Hilt module replacement | Superseded by 0012 |
 | [0002](0002-play-html-scraping-with-user-session.md) | Detect betas by scraping Play with the user's own session | Accepted |
 | [0003](0003-custom-tabs-primary-webview-fallback-login.md) | Custom Tabs as primary login, WebView as fallback | Superseded by 0011 |
 | [0004](0004-encrypted-store-isolation-and-recovery.md) | Per-secret keystore aliases with recover-once, fail-closed access | Accepted |
@@ -39,6 +39,7 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 | [0009](0009-room-plus-datastore-persistence-split.md) | Room for entities, Preferences DataStore for settings | Accepted |
 | [0010](0010-platform-baseline-and-release-shrinking.md) | minSdk 26 baseline and R8 on release builds | Accepted |
 | [0011](0011-webview-as-sole-login-surface.md) | WebView is the only login surface | Accepted |
+| [0012](0012-retire-the-paywall.md) | Retire the paywall; flavors are distribution channels, not tiers | Accepted |
 
 ## Decisions documented elsewhere
 
@@ -50,5 +51,4 @@ linked document as authoritative:
 | Backend-only certificate pinning (never pin Google hosts) | [SECURITY.md](../../SECURITY.md#backend-certificate-pinning) |
 | Crowdsource data minimization and `QUERY_ALL_PACKAGES` justification | [SECURITY.md](../../SECURITY.md#query_all_packages) |
 | Debug-only demo mode confined by source set | [SECURITY.md](../../SECURITY.md#developer-demo-mode) |
-| Flavor-bound analytics with no SDK on the free classpath | [CLAUDE.md](../../CLAUDE.md#analytics) |
-| Premium feature gating and UI rules | [CLAUDE.md](../../CLAUDE.md#premium-feature-gating) |
+| Flavor-bound analytics with no SDK on the F-Droid classpath | [CLAUDE.md](../../CLAUDE.md#analytics) |

@@ -25,20 +25,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: tier
-    attributes:
-      label: Which tier should this land in?
-      description: |
-        BetaMuncher is open-core. Free must stay fully functional and must never show
-        Pro-only UI or upsell dead ends; Pro covers wishlist, auto-enrollment, and billing.
-      options:
-        - Free (everyone)
-        - Pro only
-        - Not sure
-    validations:
-      required: true
-
   - type: textarea
     id: alternatives
     attributes:

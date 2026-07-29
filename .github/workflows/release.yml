@@ -14,27 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Tag pushes always run on the base repo, so the premium secret is available.
-      # The release gate builds the pro flavor too — a release that only ever compiled
-      # the free flavor cannot vouch for the Play Store artifact.
-      - name: Check out premium module
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ github.repository_owner }}/betamuncher-premium
-          token: ${{ secrets.PREMIUM_REPO_TOKEN }}
-          path: betamuncher-premium-checkout
-          persist-credentials: false
-
-      - name: Position premium module as sibling
-        run: mv betamuncher-premium-checkout ../betamuncher-premium
-
-      - name: Verify premium module presence
-        run: |
-          if [ ! -d "../betamuncher-premium/premium" ]; then
-            echo "::error::../betamuncher-premium/premium is missing — check the PREMIUM_REPO_TOKEN secret."
-            exit 1
-          fi
-
       - name: Set up JDK 21
         uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5.6.0
         with:
@@ -58,24 +37,26 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :core:testDebugUnitTest
 
-      - name: Run premium unit tests
-        working-directory: ../betamuncher-premium
-        run: ./gradlew :premium:testDebugUnitTest
+      # The F-Droid APK is the release asset, so its no-tracker/no-billing claim is verified
+      # before it is published, not after.
+      - name: Verify F-Droid flavor links no proprietary SDK
+        run: ./gradlew :app:verifyFdroidFlavorIsClean
 
-      - name: Build free release APK
-        run: ./gradlew assembleFreeRelease
+      - name: Build F-Droid release APK
+        run: ./gradlew assembleFdroidRelease
 
-      - name: Build pro debug APK
-        run: ./gradlew assembleProDebug
+      # A release that only ever compiled the F-Droid flavor cannot vouch for the Play artifact.
+      - name: Build Play debug APK
+        run: ./gradlew assemblePlayDebug
 
       - name: Prepare release asset
         run: |
-          APK=$(find app/build/outputs/apk/free/release -name '*.apk' | head -1)
+          APK=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
           if [ -z "$APK" ]; then
-            echo "No free release APK found under app/build/outputs/apk/free/release"
+            echo "No F-Droid release APK found under app/build/outputs/apk/fdroid/release"
             exit 1
           fi
-          ASSET="betamuncher-${{ github.ref_name }}-free.apk"
+          ASSET="betamuncher-${{ github.ref_name }}-fdroid.apk"
           cp "$APK" "$ASSET"
           echo "ASSET=$ASSET" >> "$GITHUB_ENV"
 
@@ -87,8 +68,12 @@ jobs:
           generate_release_notes: true
           append_body: true
           body: |
-            ## Free APK
+            ## F-Droid APK
 
-            Attached: **free flavor** release APK (no Sentry, PostHog, or premium features).
+            Attached: **fdroid flavor** release APK — no Sentry, no PostHog, no Play Billing.
+
+            Every feature is in this build. BetaMuncher has no paid tier (see ADR-0012); the
+            `play` flavor differs only by adding opt-in crash reporting/analytics and the
+            in-app tip jar.
 
             F-Droid builds from source; this APK is for sideloading and quick testing.

@@ -1,6 +1,6 @@
 {
   "name": "Play Store Readiness",
-  "description": "High and medium priority items from Play readiness audit",
+  "description": "High and medium priority items from Play readiness audit. HISTORICAL: the billing/subscription and premium-module tasks below were completed as described, then superseded by ADR-0012, which retired the paid tier entirely. They are kept as a record of what shipped, not as current architecture.",
   "tasks": [
     {
       "id": "1",
@@ -58,5 +58,6 @@
       "status": "done",
       "description": "Add conditional bundleProRelease to GitHub Actions workflow"
     }
-  ]
+  ],
+  "supersededBy": "docs/adr/0012-retire-the-paywall.md"
 }

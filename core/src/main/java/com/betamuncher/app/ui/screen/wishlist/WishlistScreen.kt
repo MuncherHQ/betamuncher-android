@@ -1,6 +1,5 @@
 package com.betamuncher.app.ui.screen.wishlist
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +52,6 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AddToWishlistDialog
 import com.betamuncher.app.ui.component.BetaStatusChip
-import com.betamuncher.app.ui.component.ProUpgradeDialog
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -64,27 +61,8 @@ fun WishlistScreen(
     viewModel: WishlistViewModel = hiltViewModel(),
 ) {
     val items by viewModel.wishlistItems.collectAsStateWithLifecycle()
-    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showAddDialog by remember { mutableStateOf(false) }
-    var showUpgradeDialog by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-
-    LaunchedEffect(isPremium) {
-        showUpgradeDialog = !isPremium
-    }
-
-    if (showUpgradeDialog) {
-        ProUpgradeDialog(
-            onDismiss = {
-                showUpgradeDialog = false
-                onBack()
-            },
-            onSubscribe = {
-                (context as? Activity)?.let { viewModel.launchUpgrade(it) }
-            },
-        )
-    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -103,21 +81,12 @@ fun WishlistScreen(
             )
         },
         floatingActionButton = {
-            if (isPremium) {
-                FloatingActionButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.wishlist_add_app))
-                }
+            FloatingActionButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.wishlist_add_app))
             }
         },
     ) { padding ->
-        if (!isPremium) {
-            // Upgrade dialog handles non-subscribers; keep screen shell for back navigation.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            )
-        } else if (items.isEmpty()) {
+        if (items.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -168,7 +137,7 @@ fun WishlistScreen(
         }
     }
 
-    if (showAddDialog && isPremium) {
+    if (showAddDialog) {
         AddToWishlistDialog(
             onDismiss = { showAddDialog = false },
             onAdd = { packageName ->
