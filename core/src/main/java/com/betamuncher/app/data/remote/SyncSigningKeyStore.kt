@@ -1,76 +1,61 @@
 package com.betamuncher.app.data.remote
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Base64
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import java.io.IOException
-import java.security.GeneralSecurityException
-import java.security.KeyStore
 import java.security.SecureRandom
 
-class SyncSigningKeyStore(private val context: Context) {
+class SyncSigningKeyStore internal constructor(
+    context: Context,
+    prefsFactory: EncryptedPrefsFactory,
+) {
 
-    private val prefs: SharedPreferences = openPrefs()
+    constructor(context: Context) : this(context, ::createEncryptedPrefs)
+
+    private val prefs = RecoverableEncryptedPrefs(context, PREFS_NAME, MASTER_KEY_ALIAS, prefsFactory)
     private val secureRandom = SecureRandom()
 
-    private fun openPrefs(): SharedPreferences = try {
-        buildEncryptedPrefs()
-    } catch (e: GeneralSecurityException) {
-        recoverFromCorruption(e)
-    } catch (e: IOException) {
-        recoverFromCorruption(e)
-    }
+    /**
+     * Returns the per-device HMAC signing secret, minting a new one when the encrypted store is
+     * empty or unreadable. Corruption forces a fresh registration rather than a crash, and the
+     * secret is never persisted outside encrypted storage.
+     */
+    @Synchronized
+    fun getOrCreateSecret(): String {
+        val existing = prefs.read<String?>(null) { it.getString(KEY_SECRET, null) }
+        if (existing != null) return existing
 
-    private fun buildEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+        val secret = mintSecret()
+        prefs.edit { it.putString(KEY_SECRET, secret) }
+        return secret
     }
 
     /**
-     * Keystore or encrypted prefs corruption should force a new registration rather than
-     * exposing the signing key or falling back to plaintext storage.
+     * Discards the current signing secret and mints a fresh one.
+     *
+     * Paired with [DeviceIdStore.rotateDeviceId] after the backend confirms a crowdsource-data
+     * deletion: a new device id signed with the retired key would still be correlatable, so both
+     * halves of the identity are replaced together. Uses the same guarded write path as
+     * [getOrCreateSecret] — no storage or recovery behaviour changes.
      */
-    private fun recoverFromCorruption(cause: Exception): SharedPreferences {
-        context.deleteSharedPreferences(PREFS_NAME)
-        try {
-            KeyStore.getInstance(ANDROID_KEYSTORE).apply {
-                load(null)
-                deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
-            }
-        } catch (_: Exception) {
-            // Best effort — if the alias can't be removed, recreation below will overwrite it.
-        }
-        return buildEncryptedPrefs()
+    @Synchronized
+    fun rotateSecret(): String {
+        val secret = mintSecret()
+        prefs.edit { it.putString(KEY_SECRET, secret) }
+        return secret
     }
 
-    @Synchronized
-    @SuppressLint("ApplySharedPref")
-    fun getOrCreateSecret(): String {
-        val existing = prefs.getString(KEY_SECRET, null)
-        if (existing != null) return existing
-
+    private fun mintSecret(): String {
         val secretBytes = ByteArray(SECRET_BYTES)
         secureRandom.nextBytes(secretBytes)
-        val secret = Base64.encodeToString(secretBytes, Base64.URL_SAFE or Base64.NO_WRAP)
-        prefs.edit().putString(KEY_SECRET, secret).commit()
-        return secret
+        return Base64.encodeToString(secretBytes, Base64.URL_SAFE or Base64.NO_WRAP)
     }
 
     companion object {
         private const val PREFS_NAME = "sync_signing_key"
         private const val KEY_SECRET = "sync_hmac_secret"
         private const val SECRET_BYTES = 32
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+
+        // Dedicated alias: cookie/device-id recovery must not destroy the signing key.
+        internal const val MASTER_KEY_ALIAS = "betamuncher_sync"
     }
 }
