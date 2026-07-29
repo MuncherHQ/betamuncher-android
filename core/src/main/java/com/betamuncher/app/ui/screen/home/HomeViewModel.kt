@@ -183,12 +183,15 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
-        if (!sessionRepository.isLoggedIn()) {
-            _uiState.value = HomeUiState.NeedAuth
-            return
-        }
-
         viewModelScope.launch {
+            // checkLoggedIn() (not isLoggedIn()) — this is an EncryptedSharedPreferences read,
+            // and refresh() is called from init on the main thread. The blocking variant is a
+            // StrictMode disk-read violation there.
+            if (!sessionRepository.checkLoggedIn()) {
+                _uiState.value = HomeUiState.NeedAuth
+                return@launch
+            }
+
             _uiState.value = HomeUiState.Loading()
             try {
                 betaRepository.syncAll { checked, total ->
@@ -389,8 +392,9 @@ class HomeViewModel @Inject constructor(
                         _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: ${result.message}"))
                     }
                     is EnrollmentResult.RateLimited -> {
-                        // Shouldn't happen with the 5.1s inter-package delay, but retry as safety net
-                        delay(5_500)
+                        // Shouldn't happen given the inter-package spacing below, but retry once
+                        // as a safety net against clock granularity.
+                        delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
                         when (val retry = enrollmentService.enroll(packageName)) {
                             is EnrollmentResult.Success -> {
                                 _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
@@ -408,8 +412,8 @@ class HomeViewModel @Inject constructor(
                     }
                 }
                 _enrollingPackages.update { it - packageName }
-                // 5.1s clears the service's 5s rate-limit window, avoiding redundant retries
-                delay(5_100L)
+                // Derived from the service's own rate limit — never hardcode a second copy.
+                delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
             }
             delay(2000)
             refresh()
