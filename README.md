@@ -21,7 +21,7 @@ BetaMuncher's core scanning, UI, and privacy-sensitive code (login flow, data sy
 
 ## How It Works
 
-BetaMuncher runs on your Android device and uses your own Google Play session to detect which of your installed apps have open beta programs available. You sign in once through Google (Chrome Custom Tab with in-app browser fallback); session cookies are stored on-device (encrypted) and used for status checks. Discovered betas can be anonymously reported to the server, building a crowdsourced directory visible to everyone.
+BetaMuncher runs on your Android device and uses your own Google Play session to detect which of your installed apps have open beta programs available. You sign in once through Google in an in-app browser; session cookies are stored on-device (encrypted) and used for status checks. Discovered betas can be anonymously reported to the server, building a crowdsourced directory visible to everyone.
 
 Status is determined by scraping Google Play's beta testing HTML (`/apps/testing/{package}`). The parser recognizes open, enrolled, full, none, and unknown states, including messages like "already a beta tester" and "account isn't eligible".
 
@@ -50,6 +50,7 @@ betamuncher-android/        (this repo — public, open source)
 │   ├── src/main/           — MainActivity, BetaMuncherApp
 │   └── src/free/           — Free-flavor Hilt module (NoOpPremiumFeatures)
 ├── core/                   — Shared library (data, UI, workers, theme)
+├── docs/adr/               — Architecture decision records
 ├── gradle/
 ├── build.gradle.kts
 ├── settings.gradle.kts     — Includes :premium when sibling repo exists
@@ -64,28 +65,40 @@ betamuncher-premium/        (private repo — optional for pro builds)
 └── premium/                — Billing, PremiumFeaturesImpl, wishlist logic
 ```
 
+Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
+
 - **`core/`** — All shared code: data layer, UI, DI (except flavor-specific premium binding), workers.
 - **`app/`** — Application shell. Product flavors: **`free`** (F-Droid / open source) and **`pro`** (Play Store).
 - **`premium/`** _(private)_ — Real premium implementation; linked only for `pro` via `proImplementation`.
 
 ## Development
 
-> Requires **Android Studio** with Kotlin and Compose plugins. **JDK 21** recommended.
+> Requires **JDK 21** (Temurin) and an Android SDK. Android Studio with the Kotlin and Compose
+> plugins is the easiest setup, but the Gradle tasks below work from the command line too. Modules
+> compile to Java 17 bytecode — that is deliberate. See [CONTRIBUTING.md](CONTRIBUTING.md) for a
+> full walkthrough.
 
 ```bash
 # Free build (this repo alone — no premium module required)
 ./gradlew assembleFreeDebug
 ./gradlew assembleFreeRelease
 
-# Pro build (requires ../betamuncher-premium/premium cloned adjacent)
+# Pro build (requires the PRIVATE ../betamuncher-premium/premium cloned adjacent)
 ./gradlew assembleProDebug
 ./gradlew assembleProRelease
 
-# Unit tests
+# Unit tests (JVM + Robolectric, all under core/src/test/)
 ./gradlew :core:testDebugUnitTest
+
+# Lint
+./gradlew lint
 ```
 
 Output APK (free debug): `app/build/outputs/apk/free/debug/app-free-debug.apk`
+
+> **Build `free`.** The `pro` flavor links `betamuncher-premium`, a private repository restricted to
+> the core team. Without it `settings.gradle.kts` never includes `:premium` and the `pro` tasks fail
+> to resolve. The free flavor is a complete, fully functional app.
 
 ### Free vs pro behavior
 
@@ -175,7 +188,7 @@ Optional data sharing is **opt-in and off by default**. On first launch you choo
 
 The free/F-Droid APK never links Sentry or PostHog. Pro builds skip SDK init when API keys are blank in `local.properties`.
 
-Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret.
+Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
 
 Optional keys (gitignored `local.properties`):
 

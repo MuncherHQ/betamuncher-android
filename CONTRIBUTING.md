@@ -33,11 +33,22 @@ Please do **not** open a public issue for security vulnerabilities. Instead, see
 
 ## Building from Source
 
-BetaMuncher uses Sentry (crash reporting) and PostHog (analytics) on **pro builds only**, with **opt-in consent** (default off). **No API keys are required to build or run the app**; when keys are not configured, both SDKs are silently skipped on pro.
+### Requirements
 
-### Free build (recommended for contributors)
+- **JDK 21** (Temurin recommended) — this is what CI uses to run Gradle. The modules compile to
+  Java 17 bytecode; that is intentional, leave it alone.
+- Android SDK. Android Studio is the easy path, but a command-line SDK install works too.
+- Nothing else. **No API keys are required to build or run the app.** BetaMuncher uses Sentry
+  (crash reporting) and PostHog (analytics) on **pro builds only**, opt-in with consent and default
+  off; when keys are not configured, both SDKs are silently skipped.
 
-Builds a fully functional app **without** Pro UI (no wishlist icon, no billing upsell):
+Use `./gradlew` on macOS/Linux and `.\gradlew.bat` on Windows. Gradle downloads its own
+distribution — do not install Gradle separately.
+
+### Free build — this is the one you want
+
+The **free** flavor builds from this repository alone and is a fully functional app. It has no Pro
+UI (no wishlist icon, no billing, no upsell dialogs).
 
 ```bash
 ./gradlew assembleFreeDebug
@@ -45,9 +56,31 @@ Builds a fully functional app **without** Pro UI (no wishlist icon, no billing u
 
 APK output: `app/build/outputs/apk/free/debug/app-free-debug.apk`
 
-### Pro build
+Other useful tasks:
 
-Requires the private `betamuncher-premium` repo cloned at `../betamuncher-premium/premium`:
+```bash
+./gradlew :core:testDebugUnitTest     # Unit tests (JVM + Robolectric, all in core/src/test/)
+./gradlew lint                        # Android Lint
+./gradlew assembleFreeRelease         # Free release APK (needs RELEASE_* signing keys)
+```
+
+### Pro build — requires a private repo you will not have
+
+> **External contributors cannot build the `pro` flavor.** Build `free` instead.
+
+The `pro` flavor links `../betamuncher-premium/premium`, a **private repository** containing the
+billing, wishlist, and auto-enrollment implementations. Access is restricted to the core team, and
+it is not published anywhere. `settings.gradle.kts` includes `:premium` only when that directory
+exists, so on a normal clone `./gradlew assembleProDebug` will fail to resolve it.
+
+If you do have access, clone it adjacent to this repo:
+
+```
+betamuncher/
+├── betamuncher-android/     (this repo)
+└── betamuncher-premium/
+    └── premium/
+```
 
 ```bash
 ./gradlew assembleProDebug
@@ -59,12 +92,40 @@ The premium module must implement `PremiumFeatures.isProBuild = true` in `Premiu
 
 Before building for Play upload, bump `versionCode` in `app/build.gradle.kts`; it must increase for every upload. The current scheme is `major*10000 + minor*100 + patch`, so `0.1.0` uses `versionCode = 100`.
 
-### Optional local.properties
+### local.properties
+
+`local.properties` is gitignored; copy `local.properties.example` and fill in what you need.
+Everything in it is optional for a free debug build except `sdk.dir`, which Android Studio writes
+for you (set it by hand if you build from the command line without Studio).
 
 ```properties
-SENTRY_DSN=your_dsn_here
-POSTHOG_API_KEY=your_key_here
+sdk.dir=/path/to/Android/Sdk
+
+# Optional — pro builds only; blank means the SDKs are never initialized
+SENTRY_DSN=
+POSTHOG_API_KEY=
 ```
+
+The `RELEASE_*` signing keys in the example file are only needed for Play Store release uploads.
+
+### Secret scanning
+
+Every push and pull request is scanned with [gitleaks](https://github.com/gitleaks/gitleaks)
+(`.github/workflows/gitleaks.yml`), across the **whole git history** rather than just the diff. A
+credential that was committed and deleted in a later commit is still in the history and still
+compromised, so removing it from the working tree does not clear the check.
+
+To run the same scan before you push:
+
+```bash
+gitleaks git . --config .gitleaks.toml --redact    # committed history
+gitleaks dir . --config .gitleaks.toml --redact    # working tree, incl. untracked files
+```
+
+If it flags something that genuinely cannot be a live credential (test vectors, sample data), add an
+allowlist entry to [`.gitleaks.toml`](.gitleaks.toml) explaining *why it is not a secret* — not that
+it is noisy. If it flags something real, **rotate the credential first**; rewriting history is
+cleanup, not remediation.
 
 ## Code of Conduct
 
