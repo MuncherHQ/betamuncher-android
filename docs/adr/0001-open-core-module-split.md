@@ -1,6 +1,6 @@
 # ADR-0001: Open-core split via Hilt module replacement
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0012](0012-retire-the-paywall.md)
 
 ## Context
 
