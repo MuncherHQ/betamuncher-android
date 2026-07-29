@@ -1,6 +1,7 @@
 package com.betamuncher.app.data.remote
 
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.PackageNameValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -31,6 +32,13 @@ class BetaChecker @Inject constructor(
      */
     suspend fun checkBetaDetailed(packageName: String): BetaInfo = withContext(Dispatchers.IO) {
         if (!PackageNameValidator.isValid(packageName)) return@withContext BetaInfo(BetaStatus.UNKNOWN)
+
+        // Debug-only demo mode. Checked before the cookie lookup so the demo UI works without a
+        // session, and never persisted anywhere. Folds away in release (IS_SUPPORTED is const).
+        if (DemoMode.IS_SUPPORTED && DemoMode.isActive) {
+            return@withContext DemoMode.betaInfo(packageName)
+        }
+
         val cookies = cookieStore.getCookies() ?: throw AuthenticationRequiredException()
 
         val request = Request.Builder()
@@ -56,7 +64,11 @@ class BetaChecker @Inject constructor(
                     throw AuthenticationRequiredException()
                 }
 
-                val body = resp.body?.string() ?: return@withContext BetaInfo(BetaStatus.UNKNOWN)
+                // peekBody caps how much of the response is pulled into memory. An unbounded
+                // body?.string() on a hostile or malfunctioning response could OOM the sync
+                // worker; a Play beta page is orders of magnitude below this ceiling.
+                val body = resp.body?.let { resp.peekBody(MAX_RESPONSE_BYTES).string() }
+                    ?: return@withContext BetaInfo(BetaStatus.UNKNOWN)
                 val info = parser.parseDetailed(body)
                 if (info.status == BetaStatus.UNKNOWN && parser.isSignInPage(body)) {
                     cookieStore.clear()
@@ -120,6 +132,9 @@ class BetaChecker @Inject constructor(
 
     companion object {
         private val REDIRECT_CODES = 301..303
+
+        /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
+        private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
     }
 }
 

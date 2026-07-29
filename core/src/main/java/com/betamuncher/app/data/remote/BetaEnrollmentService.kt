@@ -1,13 +1,17 @@
 package com.betamuncher.app.data.remote
 
+import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.PackageNameValidator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -47,6 +51,15 @@ class BetaEnrollmentService @Inject constructor(
     ): EnrollmentResult {
         if (!PackageNameValidator.isValid(packageName)) {
             return EnrollmentResult.Error("Invalid package name")
+        }
+
+        // Debug-only demo mode: simulate the round-trip against in-memory state. Checked before
+        // the cookie lookup so the demo UI works without a session. Folds away in release builds
+        // because DemoMode.IS_SUPPORTED is a compile-time const false.
+        if (DemoMode.IS_SUPPORTED && DemoMode.isActive) {
+            delay(DEMO_ACTION_DELAY_MS)
+            DemoMode.setStatus(packageName, if (enroll) BetaStatus.ENROLLED else BetaStatus.OPEN)
+            return EnrollmentResult.Success
         }
 
         val cookies = cookieStore.getCookies()
@@ -89,7 +102,10 @@ class BetaEnrollmentService @Inject constructor(
                         cookieStore.clear()
                         return@withContext EnrollmentResult.NoCookies
                     }
-                    resp.body?.string()
+                    // peekBody caps how much of the response is buffered. An unbounded
+                    // body?.string() on a hostile or malfunctioning response could OOM the
+                    // process; a Play beta page is far below this ceiling.
+                    resp.body?.let { resp.peekBody(MAX_RESPONSE_BYTES).string() }
                         ?: return@withContext EnrollmentResult.Error("Empty response")
                 }
 
@@ -131,12 +147,46 @@ class BetaEnrollmentService @Inject constructor(
         return CSRF_REGEX.find(html)?.groupValues?.get(1)
     }
 
+    /**
+     * Build the `f.req` payload as `[["<package>","<action>"]]`.
+     *
+     * Built with [JSONArray] rather than string interpolation so the escaping is explicit. The
+     * previous interpolated form happened to be safe only because [PackageNameValidator] rejects
+     * `"` and `\`; relying on a validator elsewhere for injection safety here is not a guarantee.
+     */
     private fun buildActionPayload(packageName: String, action: String): String =
-        """[["$packageName","$action"]]"""
+        JSONArray()
+            .put(JSONArray().put(packageName).put(action))
+            .toString()
 
     companion object {
-        private const val RATE_LIMIT_MS = 5_000L
+        /**
+         * Minimum gap between any two enroll/leave actions, enforced here because this service is
+         * the single chokepoint every caller passes through. Callers must not duplicate this
+         * value — derive from [MIN_ACTION_SPACING_MS] instead. See `docs/adr/0008-*.md`.
+         */
+        const val RATE_LIMIT_MS = 5_000L
+
+        /**
+         * How long a caller driving a sequence of enrollments must wait between them. Deliberately
+         * a hair past [RATE_LIMIT_MS] so clock granularity cannot land a call inside the window
+         * and burn the attempt on [EnrollmentResult.RateLimited].
+         */
+        const val MIN_ACTION_SPACING_MS = RATE_LIMIT_MS + 100L
+
+        /**
+         * Backoff before the single retry a caller may make after an unexpected
+         * [EnrollmentResult.RateLimited]. Comfortably past the window, since by definition the
+         * caller's own spacing has already failed at this point.
+         */
+        const val RATE_LIMIT_RETRY_BACKOFF_MS = RATE_LIMIT_MS + 500L
         private val CSRF_REGEX = Regex("""CSRFToken['":\s]+['"]([^'"]+)['"]""")
         private val REDIRECT_CODES = 301..303
+
+        /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
+        private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+
+        /** Simulated network latency for demo-mode enroll/leave (debug builds only). */
+        private const val DEMO_ACTION_DELAY_MS = 1_000L
     }
 }
