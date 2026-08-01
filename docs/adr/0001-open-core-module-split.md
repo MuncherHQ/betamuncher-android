@@ -44,9 +44,12 @@ gates entitlement within pro builds.
 - Pro builds cannot be produced from the public repo alone. CI for the public repo builds free
   only.
 
-## Enforced by
+## Was enforced by
 
-- [settings.gradle.kts](../../settings.gradle.kts) — conditional `:premium` inclusion
-- [app/build.gradle.kts](../../app/build.gradle.kts) — `flavorDimensions "tier"`, `proImplementation`
-- [core/.../premium/PremiumFeatures.kt](../../core/src/main/java/com/betamuncher/app/premium/PremiumFeatures.kt)
-- [app/src/free/.../di/PremiumModule.kt](../../app/src/free/java/com/betamuncher/app/di/PremiumModule.kt)
+Nothing enforces this any more — [ADR-0012](0012-retire-the-paywall.md) deleted the mechanism.
+Recorded as history; the paths below no longer exist:
+
+- `settings.gradle.kts` — conditional `:premium` inclusion
+- `app/build.gradle.kts` — `flavorDimensions "tier"`, `proImplementation`
+- `core/.../premium/PremiumFeatures.kt`
+- `app/src/free/.../di/PremiumModule.kt`

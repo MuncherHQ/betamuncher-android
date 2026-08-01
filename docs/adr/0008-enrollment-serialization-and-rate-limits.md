@@ -2,6 +2,11 @@
 
 **Status:** Accepted
 
+> The Consequence that "in-app batch is a pro feature" (and the Context mention of "(pro)
+> background auto-enrollment") is historical. [ADR-0012](0012-retire-the-paywall.md) removed the
+> paid tier; every build ships in-app batch enroll and auto-enroll. The mutex and rate-limit design
+> in this record remains current.
+
 ## Context
 
 Enrollment is the app's only *write* against Google Play, and it has three concurrent callers: a
