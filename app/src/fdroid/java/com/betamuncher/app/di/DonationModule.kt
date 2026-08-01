@@ -23,6 +23,5 @@ object DonationModule {
 
     @Provides
     @Singleton
-    fun provideDonationManager(): DonationManager =
-        ExternalLinksDonationManager(externalLinks = DonationLinks.configured())
+    fun provideDonationManager(): DonationManager = ExternalLinksDonationManager(externalLinks = DonationLinks.configured())
 }
