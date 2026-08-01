@@ -1,8 +1,13 @@
 # ADR-0012: Retire the paywall; flavors are distribution channels, not tiers
 
-**Status:** Accepted
+**Status:** Accepted — amended by [ADR-0014](0014-funding-links-are-fdroid-only.md)
 
 **Supersedes:** [ADR-0001](0001-open-core-module-split.md)
+
+> **Amendment:** The Decision clause that "External funding links (GitHub Sponsors, Ko-fi) show in
+> every build" is superseded by [ADR-0014](0014-funding-links-are-fdroid-only.md). Links ship on
+> F-Droid only; the Play build uses the in-app tip jar alone. The decision to retire the paywall is
+> unchanged.
 
 ## Context
 
