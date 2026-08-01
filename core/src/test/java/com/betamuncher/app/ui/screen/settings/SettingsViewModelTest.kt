@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
+import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
@@ -18,13 +19,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -66,6 +68,7 @@ class SettingsViewModelTest {
     private val donationManager = mockk<DonationManager>(relaxed = true).also {
         every { it.tiers } returns flowOf(emptyList())
         every { it.messages } returns emptyFlow()
+        every { it.externalLinks } returns emptyList()
     }
 
     @Before
@@ -162,6 +165,19 @@ class SettingsViewModelTest {
         assertFalse(crowdsourceEnabled())
     }
 
+    @Test
+    fun `external funding links are passed through from the binding untouched`() = runTest {
+        // The channel decides this, not the ViewModel: the fdroid binding supplies links and the
+        // play binding supplies none (ADR-0014). The ViewModel must not filter or reorder them.
+        val links = listOf(
+            DonationLink(DonationLink.Kind.GITHUB_SPONSORS, "https://github.com/sponsors/acme"),
+            DonationLink(DonationLink.Kind.KO_FI, "https://ko-fi.com/acme"),
+        )
+        every { donationManager.externalLinks } returns links
+
+        assertEquals(links, viewModel().externalLinks)
+    }
+
     private suspend fun givenPreviouslyCrowdsourcing() {
         dataStore.edit {
             it[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
@@ -169,8 +185,7 @@ class SettingsViewModelTest {
         }
     }
 
-    private suspend fun crowdsourceEnabled(): Boolean =
-        dataStore.data.first()[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
+    private suspend fun crowdsourceEnabled(): Boolean = dataStore.data.first()[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
 
     private fun viewModel() = SettingsViewModel(
         settingsDataStore = dataStore,

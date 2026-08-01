@@ -33,6 +33,58 @@ This security policy covers:
 - Product analytics data sent to PostHog (`play` builds only; opt-in, default off)
 - Crowdsource beta status uploads to betamuncher.com (opt-in, default off)
 
+## Sign-In Surface
+
+The in-app **WebView is the only credential-entry surface in the app**. This is the most
+security-sensitive decision in the codebase, so the reasoning and the mitigations are stated in full.
+Design rationale lives in [ADR-0011](docs/adr/0011-webview-as-sole-login-surface.md) and
+[ADR-0013](docs/adr/0013-login-lands-off-the-beta-surface.md).
+
+**Why not a Chrome Custom Tab.** A Custom Tab would be the stronger posture — the app cannot read
+what the user types into it. That isolation is also why it cannot work here: a Custom Tab writes
+cookies to the *browser's* cookie jar, and `PlayCookieHelper` can only read
+`android.webkit.CookieManager`, the app's own WebView jar. No Android API bridges the two. A Custom
+Tab login path shipped once and could never complete a sign-in; it was removed rather than left as a
+dead step that trained users to authenticate twice. **Do not reintroduce it.**
+
+**Why not OAuth or `ServiceLogin`.** Google refuses its OAuth authorization endpoint and
+`ServiceLogin` inside embedded WebViews (`disallowed_useragent`, enforced from 2021-09-30 and
+tightened 2023-07-24). Sign-in starts at `accounts.google.com/EmbeddedSetup`, the interactive
+surface Android's own device provisioning uses, which is not an OAuth endpoint.
+
+**The landing page must never be a Play beta page.** It was `/apps/testing/com.google.android.gms`
+once. That page renders a live "become a tester" button, so a user who only wanted to sign in could
+enrol Google Play Services into a beta with one tap.
+
+Mitigations on the WebView itself:
+
+- **Two independent origin gates.** `shouldOverrideUrlLoading` filters navigations, and
+  `onPageStarted` re-checks every main-frame load. Both are required: `shouldOverrideUrlLoading` is
+  documented as not firing for POST navigations, so it cannot be the only gate. A rejected origin is
+  stopped, parked on `about:blank`, and surfaced as an error rather than silently rendering a
+  credential prompt.
+- **Allowlist is https-only and Google-owned**, matched as `host == domain || host.endsWith(".$domain")`.
+  The suffix form rejects `accounts.google.com.evil.tld`; userinfo is stripped when parsing hosts, so
+  `https://accounts.google.com@evil.tld` is correctly read as `evil.tld`.
+- **A fixed, non-dismissible origin bar** sits above the WebView. The view is chromeless and collects
+  a Google password, so the user always has somewhere to read the origin they are typing into.
+- **File and content access denied** (`allowFileAccess`, `allowContentAccess`, and both
+  file-URL variants). None are needed for an https login flow, and `allowFileAccess` defaults to
+  **true** on API 26–29.
+- **The session is proven, not assumed.** Auth-cookie names alone are not accepted: Google sets
+  SID-family cookies for partial and expired sessions, and Play serves sign-in interstitials at HTTP
+  200 on the requested URL. Login navigates once to a neutral Play page and requires
+  `BetaHtmlParser.isSignInPage()` to be false before saving anything — the same predicate
+  `BetaChecker` applies, so login cannot accept a session the app will reject moments later.
+- **Cookies are harvested once, then the surface is destroyed.** WebView cookies, cache, history, and
+  form data are cleared immediately after the session is copied into encrypted storage, and the
+  WebView is destroyed.
+
+**Accepted residual risk:** users type Google credentials into an app-hosted WebView. This is weaker
+than a system browser and is accepted knowingly, because the alternative is not a working Custom Tab
+— it is no sign-in at all. Every line of the flow is open source and auditable, which is the
+compensating control. Reports of a bypass of any mitigation above are firmly in scope.
+
 ## Backend Certificate Pinning
 
 The Android app pins only the `betamuncher.com` backend client. Do not pin Google Play hosts because Google rotates certificates frequently and pinning them would break login and beta checks.
@@ -105,6 +157,8 @@ Demo mode is also in-memory only — it never writes a session value into the en
 - Authentication bypass or session hijacking
 - Data leakage (cookie exposure, device ID exposure)
 - Improper handling of Google Play session cookies (`CookieStore`, `PlayCookieHelper`, WebView login flow)
+- Any bypass of the sign-in surface mitigations above — origin-allowlist escape, rendering a
+  credential prompt on a non-Google origin, or reading the WebView session after login completes
 - SQL injection or other injection attacks
 - Cross-site scripting (XSS) on the website
 - Unauthorized access to user data

@@ -1,7 +1,7 @@
 package com.betamuncher.app.ui.screen.settings
 
-import android.app.Activity
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -10,8 +10,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,21 +17,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Analytics
-import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Coffee
-import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -60,17 +61,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.betamuncher.app.donation.DonationLinks
+import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.core.R
 import kotlinx.coroutines.launch
 
@@ -85,6 +85,8 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val donationTiers by viewModel.donationTiers.collectAsStateWithLifecycle()
+    // Not collected: fixed for the lifetime of the build, so there is nothing to observe.
+    val externalLinks = viewModel.externalLinks
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -177,7 +179,8 @@ fun SettingsScreen(
                         checked = state.notificationsEnabled,
                         onCheckedChange = { enabled ->
                             if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                PackageManager.PERMISSION_GRANTED
                             ) {
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
@@ -339,13 +342,14 @@ fun SettingsScreen(
                 ),
             )
 
-            // Support — BetaMuncher has no paid tier. External links show in every build; the
-            // in-app tip tiers only appear when the platform actually offers them (Play build with
-            // configured products), so the section degrades to links alone rather than to a
-            // dead-end. See ADR-0012.
-            val sponsorsConfigured = DonationLinks.isConfigured(DonationLinks.GITHUB_SPONSORS)
-            val koFiConfigured = DonationLinks.isConfigured(DonationLinks.KO_FI)
-            if (sponsorsConfigured || koFiConfigured || donationTiers.isNotEmpty()) {
+            // Support — BetaMuncher has no paid tier. What this section can offer depends on the
+            // distribution channel, not on anything the user has bought: F-Droid gets the external
+            // funding links, the Play build gets the in-app tip jar and no links at all, because
+            // Play's Payments policy exempts only tax-exempt donations (ADR-0014). Both lists can be
+            // empty — an unconfigured Play build has no tiers yet and no links either — in which
+            // case the whole section including its header is omitted rather than left as a
+            // dead-end. See ADR-0012 for why there is no tier to gate on.
+            if (externalLinks.isNotEmpty() || donationTiers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.settings_support_section),
@@ -354,41 +358,34 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
 
-                if (sponsorsConfigured) {
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_sponsor_title)) },
-                        supportingContent = { Text(stringResource(R.string.settings_sponsor_summary)) },
-                        leadingContent = {
-                            Icon(
-                                Icons.Outlined.Favorite,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(DonationLinks.GITHUB_SPONSORS)),
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
+                externalLinks.forEach { link ->
+                    // Labels and icons are chosen here, not carried on DonationLink: presentation
+                    // belongs to the composable so the strings stay translatable in res/.
+                    val titleRes = when (link.kind) {
+                        DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_title
+                        DonationLink.Kind.KO_FI -> R.string.settings_kofi_title
+                    }
+                    val summaryRes = when (link.kind) {
+                        DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_summary
+                        DonationLink.Kind.KO_FI -> R.string.settings_kofi_summary
+                    }
+                    val icon = when (link.kind) {
+                        DonationLink.Kind.GITHUB_SPONSORS -> Icons.Outlined.Favorite
+                        DonationLink.Kind.KO_FI -> Icons.Outlined.Coffee
+                    }
 
-                if (koFiConfigured) {
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.settings_kofi_title)) },
-                        supportingContent = { Text(stringResource(R.string.settings_kofi_summary)) },
+                        headlineContent = { Text(stringResource(titleRes)) },
+                        supportingContent = { Text(stringResource(summaryRes)) },
                         leadingContent = {
                             Icon(
-                                Icons.Outlined.Coffee,
+                                icon,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
                         modifier = Modifier.clickable {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(DonationLinks.KO_FI)),
-                            )
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )

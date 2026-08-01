@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
+import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.util.AnalyticsManager
@@ -48,11 +49,20 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     /**
-     * Tip tiers offered by the current build. Empty on F-Droid and on any Play build whose
-     * products are not configured — Settings then shows only the external funding links.
+     * Tip tiers offered by the current build. Empty on F-Droid, and on any Play build whose products
+     * are not configured — in which case Settings shows no support section at all, since the Play
+     * build has no external links to fall back to either.
      */
     val donationTiers: StateFlow<List<DonationTier>> = donationManager.tiers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Funding links this build may show: the two external destinations on F-Droid, none on Play.
+     *
+     * A plain property rather than a flow — the channel an APK was built for cannot change while it
+     * runs. See ADR-0014 for why the Play build has none.
+     */
+    val externalLinks: List<DonationLink> = donationManager.externalLinks
 
     val donationMessages = donationManager.messages
 

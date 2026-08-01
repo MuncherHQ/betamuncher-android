@@ -10,7 +10,7 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 
 | Section | Purpose |
 | --- | --- |
-| **Status** | `Accepted`, `Superseded by ADR-NNNN`, or `Deprecated` |
+| **Status** | `Accepted`, `Accepted — amended by ADR-NNNN`, `Superseded by ADR-NNNN`, or `Deprecated` |
 | **Context** | The forces in play — constraints, failure modes, prior incidents |
 | **Decision** | What was chosen, stated in the active voice |
 | **Consequences** | What this buys, what it costs, what it forbids |
@@ -18,8 +18,9 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 
 ## Conventions
 
-- ADRs are **immutable once accepted**. To change a decision, write a new ADR and mark the old one
-  `Superseded by ADR-NNNN`.
+- ADRs are **immutable once accepted**. To reverse a decision, write a new ADR and mark the old one
+  `Superseded by ADR-NNNN`. To correct a single clause without reopening the rest, write a new ADR
+  that **Amends** the prior one; the prior ADR stays `Accepted` with a forward pointer.
 - Number sequentially. Never reuse a number.
 - If a code comment explains *why*, and the reason outlives the function it sits in, it belongs
   here — link the ADR from the comment rather than duplicating prose.
@@ -39,7 +40,9 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 | [0009](0009-room-plus-datastore-persistence-split.md) | Room for entities, Preferences DataStore for settings | Accepted |
 | [0010](0010-platform-baseline-and-release-shrinking.md) | minSdk 26 baseline and R8 on release builds | Accepted |
 | [0011](0011-webview-as-sole-login-surface.md) | WebView is the only login surface | Accepted |
-| [0012](0012-retire-the-paywall.md) | Retire the paywall; flavors are distribution channels, not tiers | Accepted |
+| [0012](0012-retire-the-paywall.md) | Retire the paywall; flavors are distribution channels, not tiers | Accepted — amended by 0014 |
+| [0013](0013-login-lands-off-the-beta-surface.md) | Login lands off the beta surface and proves the session before trusting it | Accepted |
+| [0014](0014-funding-links-are-fdroid-only.md) | External funding links ship on F-Droid only | Accepted |
 
 ## Decisions documented elsewhere
 
@@ -52,3 +55,4 @@ linked document as authoritative:
 | Crowdsource data minimization and `QUERY_ALL_PACKAGES` justification | [SECURITY.md](../../SECURITY.md#query_all_packages) |
 | Debug-only demo mode confined by source set | [SECURITY.md](../../SECURITY.md#developer-demo-mode) |
 | Flavor-bound analytics with no SDK on the F-Droid classpath | [CLAUDE.md](../../CLAUDE.md#analytics) |
+| External funding links are F-Droid-only (Play policy) | [ADR-0014](0014-funding-links-are-fdroid-only.md) |

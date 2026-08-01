@@ -2,6 +2,11 @@
 
 **Status:** Accepted
 
+> Terminology note: this record was written when flavors were named `free`/`pro`.
+> [ADR-0012](0012-retire-the-paywall.md) renamed them `fdroid`/`play` under dimension `channel`.
+> The baseline (minSdk 26, R8 on release, secrets out of the repo) is unchanged; read "pro" as
+> `play` and "free" as `fdroid`.
+
 ## Context
 
 The app targets two distribution channels with different expectations — Play Store (pro) and
