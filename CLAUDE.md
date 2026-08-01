@@ -55,7 +55,8 @@ POSTHOG_API_KEY=your_key_here
 
 - **`core/`** — Android library module with **every feature** (data, UI, DI, workers, theme). GPL-3.0-or-later.
 - **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `fdroid`/`play` product flavors.
-- **`app/src/fdroid/`** — F-Droid-only Hilt modules: `NoOpAnalyticsManager`, `NoOpDonationManager`.
+- **`app/src/fdroid/`** — F-Droid-only Hilt modules binding `NoOpAnalyticsManager` and
+  `ExternalLinksDonationManager`, plus `DonationLinks` (the funding URLs, F-Droid only).
 - **`app/src/play/`** — Play-only Hilt modules plus `RealAnalyticsManager` and `PlayDonationManager`.
 - **`../betamuncher-web/`** _(private repo)_ — Next.js website + API routes on Vercel.
 
@@ -87,15 +88,27 @@ The `channel` flavor dimension distinguishes **only which third-party SDKs the b
 
 Voluntary, and they unlock nothing. Same Hilt module-replacement pattern as `AnalyticsManager`:
 
-1. `core/.../donation/DonationManager.kt` — SDK-free interface (`tiers`, `messages`, `donate`),
-   plus `DonationLinks` for the external GitHub Sponsors / Ko-fi URLs shown in both flavors.
-2. `core/.../donation/NoOpDonationManager.kt` — F-Droid binding; empty tiers.
-3. `app/src/play/.../donation/PlayDonationManager.kt` — Play Billing, **one-time consumable**
+1. `core/.../donation/DonationManager.kt` — SDK-free interface (`tiers`, `externalLinks`,
+   `messages`, `donate`) plus the `DonationLink` model. Carries no URLs and no channel flag.
+2. `core/.../donation/ExternalLinksDonationManager.kt` — F-Droid binding: serves the funding links,
+   no tip tiers. Named for what it does; it is a no-op for *tipping* only.
+3. `app/src/fdroid/.../donation/DonationLinks.kt` — the GitHub Sponsors / Ko-fi URLs, **F-Droid
+   source set only**.
+4. `app/src/play/.../donation/PlayDonationManager.kt` — Play Billing, **one-time consumable**
    products consumed immediately (a tip is repeatable and confers no entitlement, so nothing reads
    purchase state). Product ids come from the `DONATION_PRODUCT_IDS` buildConfigField.
+   `externalLinks` is `emptyList()`.
 
-An empty `tiers` list is a normal state — F-Droid, unconfigured products, no Play Store — and the
-Settings section falls back to the external links. `DonationLinks.isConfigured` hides any URL still
+**External funding links ship on F-Droid only** ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)).
+Play's Payments policy exempts only *tax-exempt* donations, and a developer tip is not one — a
+comparable F-Droid+Play app was rejected for linking to a page that merely mentioned Sponsors. The
+URLs live in `app/src/fdroid` precisely so the Play variant **cannot compile against them**; do not
+move `DonationLinks` into `core/`, and do not add a channel check to work around it. The in-app tip
+jar is unaffected — consumables through Play Billing are compliant.
+
+Both `tiers` and `externalLinks` may be empty — an F-Droid build with unfilled placeholders, or a
+Play build with unconfigured products — and the Settings support section is then **omitted entirely,
+header included**, rather than rendered empty. `DonationLinks.configured()` drops any URL still
 holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 ### Google Play Auth & Beta Checking
@@ -106,8 +119,17 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
   removed in ADR-0011 because a Custom Tab writes cookies to the *browser's* jar and
   `PlayCookieHelper` can only read the app's WebView jar, so it could never complete a login.
   **Do not reintroduce a Custom Tab login path** — it cannot work
+- Sign-in starts at **`accounts.google.com/EmbeddedSetup`** (ADR-0013). Never point it at an OAuth
+  endpoint or `ServiceLogin` — Google refuses those in embedded WebViews (`disallowed_useragent`).
+  Never point it at `/apps/testing/<pkg>` either: that page renders the copy `BetaHtmlParser` keys
+  on and shows a live enroll button during sign-in
 - On page finish: `PlayCookieHelper.collectPlayCookies()` merges cookies from play.google.com, google.com, accounts.google.com
-- Login completes only when `PlayCookieHelper.hasAuthCookies()` (SID, SAPISID, etc.)
+- Completion is **two-phase**: auth cookies present → navigate once to `PLAY_VERIFY_URL`
+  (`play.google.com/store/account`) → require `!BetaHtmlParser.isSignInPage(html)` on the rendered
+  DOM. Cookie *names* and URL prefixes are both insufficient — Google sets SID-family cookies for
+  partial sessions and serves sign-in interstitials at HTTP 200 on the requested URL. Login and
+  `BetaChecker` must apply the **same** predicate, or a saved session gets rejected on the next
+  check and the user is bounced back to Login forever
 - The WebView sets `PlayHttpConstants.USER_AGENT` to match OkHttp, denies file/content access,
   restricts navigation to Google-owned domains, and is cleared and destroyed once login succeeds
 
@@ -148,8 +170,11 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 **Enrollment protection** (`BetaEnrollmentService`):
 
-- Mutex serializes enroll/leave
-- 5-second rate limit → `EnrollmentResult.RateLimited`
+- The mutex guards **only the rate-limit reservation**, not the network round-trips. Widening it to
+  cover the I/O makes a user's manual enroll block behind a background auto-enroll's in-flight
+  request (ADR-0008)
+- `RATE_LIMIT_MS = 5s` → `EnrollmentResult.RateLimited`. `MIN_ACTION_SPACING_MS` and
+  `RATE_LIMIT_RETRY_BACKOFF_MS` are **derived from it** — callers must never hold a second copy
 - CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`
 - Redirect to sign-in → clear cookies → `EnrollmentResult.NoCookies`
 
@@ -204,7 +229,7 @@ currently checked in — the earlier versions predate schema export being enable
 
 `core/` (package `com.betamuncher.app`):
 
-- `donation/DonationManager.kt` — SDK-free interface + `DonationLinks`; `NoOpDonationManager.kt` is the F-Droid binding
+- `donation/DonationManager.kt` — SDK-free interface + the `DonationLink` model (no URLs — those live in `app/src/fdroid`); `ExternalLinksDonationManager.kt` is the F-Droid binding
 - `data/remote/AutoEnrollService.kt` — Unattended enroll + history record; used by `BetaSyncWorker`
 - `data/local/EnrollmentHistoryStore.kt` — Capped JSON log of in-app enrollments
 - `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus`
@@ -232,7 +257,8 @@ currently checked in — the earlier versions predate schema export being enable
 
 - `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()`
 - `MainActivity.kt` — Hosts `BetaMuncherNavGraph`
-- `src/fdroid/.../di/AnalyticsModule.kt` + `DonationModule.kt` — Bind the no-op implementations
+- `src/fdroid/.../di/AnalyticsModule.kt` — Binds `NoOpAnalyticsManager`; `DonationModule.kt` — Binds `ExternalLinksDonationManager` with `DonationLinks.configured()`
+- `src/fdroid/.../donation/DonationLinks.kt` — The funding URLs. F-Droid source set only (ADR-0014)
 - `src/play/.../analytics/RealAnalyticsManager.kt` + `src/play/.../donation/PlayDonationManager.kt` — The only places referencing Sentry/PostHog/Play Billing
 - `build.gradle.kts` — `fdroid`/`play` flavors; `verifyFdroidFlavorIsClean` guard
 
@@ -242,7 +268,10 @@ All under `core/src/test/` (JVM + Robolectric):
 
 - `BetaHtmlParserTest` — status strings, sign-in vs beta page, Unicode escapes, ineligibility
 - `BetaCheckerTest` — auth failures, redirect handling, false-positive sign-in guard
-- `BetaEnrollmentServiceTest` — CSRF, rate limit, redirect clears cookies
+- `BetaEnrollmentServiceTest` — CSRF, rate limit, redirect clears cookies, rate-limit constant coupling
+- `LoginOriginAllowlistTest` — origin allowlist, userinfo/apex/suffix host parsing
+- `LoginPageProofTest` — `evaluateJavascript` literal decoding; login URLs are neither a beta page
+  nor an endpoint Google blocks in WebViews (ADR-0013)
 - `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck, wishlist `notifiedAt` reset
 - `BackendSyncServiceTest` — HMAC signing, incl. the shared golden vector
 - `AppDatabaseMigrationTest` — Room migrations

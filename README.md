@@ -19,7 +19,7 @@ features:
 | Crash reporting (Sentry) | No — not on the classpath | Opt-in, off by default |
 | Usage analytics (PostHog) | No — not on the classpath | Opt-in, off by default |
 | In-app tip jar (Play Billing) | No — not on the classpath | Yes |
-| External donation links | Yes | Yes |
+| External donation links | Yes | No — Play policy, see [ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md) |
 
 The `fdroid` flavor's freedom from trackers and proprietary billing is enforced by the build, not
 by convention: `./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog`, or
@@ -161,7 +161,7 @@ upload `app-play-release.aab`.
 | --- | --- |
 | Release build unsigned | Set `RELEASE_*` keys in `local.properties` |
 | Tip jar section missing | Create consumable products matching `DONATION_PRODUCT_IDS` in Play Console; test with a licensed tester account |
-| Donation links missing | Fill in the placeholders in `core/.../donation/DonationManager.kt` (`DonationLinks`) |
+| Donation links missing | F-Droid: fill in the placeholders in `app/src/fdroid/.../donation/DonationLinks.kt`. Play: expected — the Play build ships no external links ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)) |
 | `verifyFdroidFlavorIsClean` fails | A dependency reached the F-Droid classpath — move it to `playImplementation` or exclude the transitive pull |
 
 ## Privacy & Analytics
@@ -177,6 +177,12 @@ Optional data sharing is **opt-in and off by default**. On first launch you choo
 The F-Droid APK never links Sentry, PostHog, or Play Billing. Play builds skip SDK init when API keys are blank in `local.properties`.
 
 Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
+
+Your Google sign-in happens in an in-app browser restricted to Google-owned https origins, with the
+origin shown above the page at all times. Session cookies are copied into encrypted device storage
+and the browser's own cookies, cache, and history are wiped immediately afterwards. They are never
+uploaded. The full threat model, and why a Chrome Custom Tab cannot be used, is in
+[SECURITY.md](SECURITY.md#sign-in-surface).
 
 Optional keys (gitignored `local.properties`):
 
