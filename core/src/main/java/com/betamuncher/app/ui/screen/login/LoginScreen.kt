@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.app.data.remote.BetaHtmlParser
 import com.betamuncher.app.data.remote.PlayCookieHelper
 import com.betamuncher.app.data.remote.PlayHttpConstants
 import com.betamuncher.app.util.DemoMode
@@ -224,7 +225,101 @@ private fun LoginExplanation(onStart: () -> Unit, onDemoMode: () -> Unit) {
     }
 }
 
-private const val PLAY_TESTING_URL = "https://play.google.com/apps/testing/com.google.android.gms"
+/**
+ * Where sign-in starts.
+ *
+ * This is **not** an OAuth endpoint and **not** `ServiceLogin`. Google blocks its OAuth
+ * authorization endpoint in embedded WebViews (`disallowed_useragent`, enforced since 2021 and
+ * tightened in 2023), so any `accounts.google.com/o/oauth2/...` or `ServiceLogin?service=...`
+ * landing would be refused outright. `EmbeddedSetup` is the interactive sign-in surface Android's
+ * own device provisioning uses; it is the one flow that still completes inside a WebView, and it is
+ * what microG and Aurora Store depend on for exactly this reason.
+ *
+ * It also must not be a `play.google.com/apps/testing/<pkg>` page. That was the previous landing
+ * and it collided with beta detection two ways: the page renders the very "become a tester" /
+ * "testing program" copy [BetaHtmlParser] exists to interpret, and it put a live enroll button for
+ * Google Play Services in front of a user who was only trying to sign in.
+ * See `docs/adr/0013-login-lands-off-the-beta-surface.md`.
+ */
+internal const val LOGIN_START_URL = "https://accounts.google.com/EmbeddedSetup"
+
+/**
+ * Neutral Play page used to *prove* the harvested session actually authenticates against
+ * play.google.com before login is declared complete. Deliberately not a beta page — it carries no
+ * enroll button and none of the copy the parser keys on.
+ */
+internal const val PLAY_VERIFY_URL = "https://play.google.com/store/account"
+
+/** Host that [PLAY_VERIFY_URL] must land on before a session is trusted. */
+internal const val PLAY_HOST = "play.google.com"
+
+/**
+ * Hands the rendered document to [BetaHtmlParser] — but only once the WebView is actually showing a
+ * finished document served by [PLAY_HOST]. Anything else yields the empty string, which the caller
+ * treats as "no proof yet".
+ *
+ * Reading the DOM rather than re-requesting the URL matters: a second HTTP request would not carry
+ * the WebView's in-flight session state, so it could disagree with what the user is looking at.
+ *
+ * Both guards are evaluated *in the page* rather than against Kotlin state, and that is
+ * load-bearing. `currentUrl` is written from `onPageStarted`, which fires before the new document
+ * commits, so a poll landing in that window would otherwise serialize the *previous* page —
+ * typically the signed-in accounts.google.com step, which is genuinely not a sign-in page and would
+ * therefore be accepted as proof the session works against Play. That false success is the very
+ * thing this two-phase check exists to eliminate.
+ */
+internal const val PAGE_HTML_JS =
+    "(document.readyState === 'complete' && location.hostname === '$PLAY_HOST')" +
+        " ? document.documentElement.outerHTML : ''"
+
+/**
+ * Decodes the JSON string literal `evaluateJavascript` hands back, or null when the script returned
+ * nothing usable.
+ *
+ * Needed because the raw callback value is a *quoted, escaped* literal. [BetaHtmlParser] already
+ * decodes `\uXXXX` and the common HTML entities itself, so this handles the JSON-specific escapes
+ * it does not — `\"`, `\\`, `\n`, `\t` — and strips the surrounding quotes. The goal is that the
+ * parser classifies the same text the user is looking at, rather than a lightly mangled copy.
+ */
+internal fun decodeJsStringLiteral(raw: String?): String? {
+    if (raw == null || raw == "null") return null
+    if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return null
+    val body = raw.substring(1, raw.length - 1)
+    val out = StringBuilder(body.length)
+    var index = 0
+    while (index < body.length) {
+        val char = body[index]
+        if (char != '\\' || index == body.length - 1) {
+            out.append(char)
+            index++
+            continue
+        }
+        when (val escape = body[index + 1]) {
+            'n' -> { out.append('\n'); index += 2 }
+            'r' -> { out.append('\r'); index += 2 }
+            't' -> { out.append('\t'); index += 2 }
+            'b' -> { out.append('\b'); index += 2 }
+            'f' -> { out.append('\u000C'); index += 2 }
+            'u' -> {
+                val code = if (index + 6 <= body.length) {
+                    body.substring(index + 2, index + 6).toIntOrNull(16)
+                } else {
+                    null
+                }
+                if (code != null) {
+                    out.append(code.toChar())
+                    index += 6
+                } else {
+                    out.append(char)
+                    index++
+                }
+            }
+            // Covers `\"`, `\\`, `\/` and anything else: the escaped char stands for itself.
+            else -> { out.append(escape); index += 2 }
+        }
+    }
+    return out.toString()
+}
 
 /** Neutral page the WebView is parked on when a navigation is rejected. */
 internal const val BLANK_PAGE_URL = "about:blank"
@@ -379,14 +474,18 @@ private fun destroyLoginWebView(webView: WebView?) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
-    val playTestingUrl = PLAY_TESTING_URL
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var blockedOrigin by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loginCompleted by remember { mutableStateOf(false) }
-    var currentUrl by remember { mutableStateOf<String?>(playTestingUrl) }
-    var redirectedToPlay by remember { mutableStateOf(false) }
+    var currentUrl by remember { mutableStateOf<String?>(LOGIN_START_URL) }
+    var verifyRequested by remember { mutableStateOf(false) }
+
+    // The same parser BetaChecker uses. Login and checking must agree on what "authenticated"
+    // means; when they disagreed, login accepted a session BetaChecker then rejected, and the user
+    // was bounced straight back here — a sign-in loop.
+    val parser = remember { BetaHtmlParser() }
 
     fun completeLogin(webView: WebView?, cookies: String) {
         loginCompleted = true
@@ -394,22 +493,45 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
         clearSuccessfulLoginWebViewState(webView)
     }
 
+    /**
+     * Two-phase completion: **cookies, then proof.**
+     *
+     * Auth-cookie *names* being present says almost nothing — Google sets SID-family cookies
+     * during partial and expired sessions too. And a URL prefix says nothing either: Play serves a
+     * sign-in interstitial at HTTP 200 on the very URL you asked for, which is precisely why
+     * [BetaHtmlParser.isSignInPage] exists and why it cannot key on the URL.
+     *
+     * So once auth cookies appear, navigate once to a neutral Play page and require the rendered
+     * document to *not* be a sign-in page before saving the session. That makes login's success
+     * condition the same condition `BetaChecker` will apply a moment later.
+     */
     fun attemptLoginCompletion(webView: WebView?, pageUrl: String?) {
         if (loginCompleted) return
         val cookies = PlayCookieHelper.collectPlayCookies() ?: return
         if (!PlayCookieHelper.hasAuthCookies(cookies)) return
 
-        when {
-            pageUrl?.startsWith("https://play.google.com/apps/testing") == true -> {
-                completeLogin(webView, cookies)
+        // Phase 1: signed in somewhere on Google, but not yet proven against Play.
+        if (loginUrlHost(pageUrl) != PLAY_HOST) {
+            // Latch only once the navigation is actually issued. Setting the flag against a null
+            // WebView would spend the single retry without going anywhere, and every later pass
+            // would then return early — leaving no automatic route to Play at all.
+            if (!verifyRequested && webView != null) {
+                verifyRequested = true
+                webView.loadUrl(PLAY_VERIFY_URL)
             }
-            pageUrl?.startsWith("https://play.google.com") == true -> {
+            return
+        }
+
+        // Phase 2: on Play with auth cookies. Ask the page itself, not the URL.
+        webView ?: return
+        webView.evaluateJavascript(PAGE_HTML_JS) { encoded ->
+            val html = decodeJsStringLiteral(encoded)
+            // Blank means the guards in PAGE_HTML_JS rejected the document — still loading, or not
+            // the Play page yet — and an empty string trivially satisfies "not a sign-in page", so
+            // it must never count as proof. Unreadable or still a sign-in page: leave the WebView
+            // where it is so the user can finish (2FA, consent, account picker). The poll re-checks.
+            if (!html.isNullOrBlank() && !parser.isSignInPage(html)) {
                 completeLogin(webView, cookies)
-            }
-            pageUrl?.contains("accounts.google.com") == true && !redirectedToPlay -> {
-                // Signed in (incl. after 2FA) but still on account/challenge page — open Play once.
-                redirectedToPlay = true
-                webView?.loadUrl(playTestingUrl)
             }
         }
     }
@@ -538,7 +660,7 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                             }
                         }
 
-                        loadUrl(playTestingUrl)
+                        loadUrl(LOGIN_START_URL)
                     }
                 },
                 onRelease = { webView ->
@@ -589,14 +711,14 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                         )
                         Spacer(modifier = Modifier.height(24.dp))
                         FilledTonalButton(onClick = {
-                            // A blocked origin must not be reloaded — restart from Play instead.
+                            // A blocked origin must not be reloaded — restart the whole flow.
                             val wasBlocked = blockedOrigin
                             loadError = null
                             blockedOrigin = false
                             isLoading = true
                             if (wasBlocked) {
-                                redirectedToPlay = true
-                                webViewRef?.loadUrl(playTestingUrl)
+                                verifyRequested = false
+                                webViewRef?.loadUrl(LOGIN_START_URL)
                             } else {
                                 webViewRef?.reload()
                             }
@@ -639,8 +761,9 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                             if (webView != null) {
                                 attemptLoginCompletion(webView, currentUrl)
                                 if (!loginCompleted) {
-                                    redirectedToPlay = true
-                                    webView.loadUrl(playTestingUrl)
+                                    // Force the Play-side verification rather than assuming.
+                                    verifyRequested = true
+                                    webView.loadUrl(PLAY_VERIFY_URL)
                                 }
                             }
                         },
