@@ -47,11 +47,7 @@ interface DonationManager {
  * @param price already localized and currency-formatted by the platform — never format this
  *   yourself, and never assume a currency
  */
-data class DonationTier(
-    val id: String,
-    val name: String,
-    val price: String,
-)
+data class DonationTier(val id: String, val name: String, val price: String)
 
 /**
  * A funding destination outside the app.
@@ -60,9 +56,6 @@ data class DonationTier(
  * `SettingsScreen` so the strings stay in `res` and remain translatable. The URLs themselves live
  * in `app/src/fdroid` and are deliberately absent from the Play build — see ADR-0014.
  */
-data class DonationLink(
-    val kind: Kind,
-    val url: String,
-) {
+data class DonationLink(val kind: Kind, val url: String) {
     enum class Kind { GITHUB_SPONSORS, KO_FI }
 }

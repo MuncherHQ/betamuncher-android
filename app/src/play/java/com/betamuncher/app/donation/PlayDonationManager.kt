@@ -44,9 +44,9 @@ import kotlin.coroutines.resume
  * `:core`.
  */
 @Singleton
-class PlayDonationManager @Inject constructor(
-    @ApplicationContext private val context: Context,
-) : DonationManager, PurchasesUpdatedListener {
+class PlayDonationManager @Inject constructor(@ApplicationContext private val context: Context) :
+    DonationManager,
+    PurchasesUpdatedListener {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -97,7 +97,9 @@ class PlayDonationManager @Inject constructor(
         when (result.responseCode) {
             BillingClient.BillingResponseCode.OK ->
                 purchases?.forEach { purchase -> scope.launch { consume(purchase) } }
+
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
+
             else -> scope.launch {
                 _messages.emit(
                     result.debugMessage?.takeIf { it.isNotBlank() }

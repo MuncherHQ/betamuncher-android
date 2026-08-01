@@ -17,9 +17,7 @@ import kotlinx.coroutines.flow.flowOf
  * because the URLs live in `app/src/fdroid` and must stay unreachable from the Play build. See
  * ADR-0014.
  */
-class ExternalLinksDonationManager(
-    override val externalLinks: List<DonationLink>,
-) : DonationManager {
+class ExternalLinksDonationManager(override val externalLinks: List<DonationLink>) : DonationManager {
 
     override val tiers: Flow<List<DonationTier>> = flowOf(emptyList())
 

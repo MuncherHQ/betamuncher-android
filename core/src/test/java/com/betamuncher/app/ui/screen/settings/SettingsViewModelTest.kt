@@ -19,8 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -185,8 +185,7 @@ class SettingsViewModelTest {
         }
     }
 
-    private suspend fun crowdsourceEnabled(): Boolean =
-        dataStore.data.first()[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
+    private suspend fun crowdsourceEnabled(): Boolean = dataStore.data.first()[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false
 
     private fun viewModel() = SettingsViewModel(
         settingsDataStore = dataStore,

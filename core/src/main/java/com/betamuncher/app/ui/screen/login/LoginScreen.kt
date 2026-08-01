@@ -6,10 +6,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.WebView
-import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -38,8 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.delay
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -65,15 +64,13 @@ import com.betamuncher.app.data.remote.PlayCookieHelper
 import com.betamuncher.app.data.remote.PlayHttpConstants
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.core.R
+import kotlinx.coroutines.delay
 
 /** Taps on the lock icon needed to enter developer demo mode (debug builds only). */
 private const val DEMO_MODE_TAP_COUNT = 5
 
 @Composable
-fun LoginScreen(
-    onLoginSuccess: () -> Unit,
-    viewModel: LoginViewModel = hiltViewModel(),
-) {
+fun LoginScreen(onLoginSuccess: () -> Unit, viewModel: LoginViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.loginComplete) {
@@ -87,6 +84,7 @@ fun LoginScreen(
                 onDemoMode = { viewModel.enableDemoMode() },
             )
         }
+
         LoginMode.WEB_VIEW -> {
             LoginWebView(onCookiesObtained = { viewModel.onCookiesObtained(it) })
         }
@@ -295,11 +293,31 @@ internal fun decodeJsStringLiteral(raw: String?): String? {
             continue
         }
         when (val escape = body[index + 1]) {
-            'n' -> { out.append('\n'); index += 2 }
-            'r' -> { out.append('\r'); index += 2 }
-            't' -> { out.append('\t'); index += 2 }
-            'b' -> { out.append('\b'); index += 2 }
-            'f' -> { out.append('\u000C'); index += 2 }
+            'n' -> {
+                out.append('\n')
+                index += 2
+            }
+
+            'r' -> {
+                out.append('\r')
+                index += 2
+            }
+
+            't' -> {
+                out.append('\t')
+                index += 2
+            }
+
+            'b' -> {
+                out.append('\b')
+                index += 2
+            }
+
+            'f' -> {
+                out.append('\u000C')
+                index += 2
+            }
+
             'u' -> {
                 val code = if (index + 6 <= body.length) {
                     body.substring(index + 2, index + 6).toIntOrNull(16)
@@ -314,8 +332,12 @@ internal fun decodeJsStringLiteral(raw: String?): String? {
                     index++
                 }
             }
+
             // Covers `\"`, `\\`, `\/` and anything else: the escaped char stands for itself.
-            else -> { out.append(escape); index += 2 }
+            else -> {
+                out.append(escape)
+                index += 2
+            }
         }
     }
     return out.toString()
@@ -596,10 +618,7 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                         }
 
                         webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest,
-                            ): Boolean {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val url = request.url
                                 val allowed = url.scheme?.lowercase() == "https" &&
                                     isAllowedLoginHost(url.host)
@@ -615,11 +634,7 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                              * parked on a blank page and surfaced as an error rather than
                              * silently rendering a credential prompt.
                              */
-                            override fun onPageStarted(
-                                view: WebView,
-                                url: String,
-                                favicon: Bitmap?,
-                            ) {
+                            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 currentUrl = url
                                 if (url == BLANK_PAGE_URL) return
                                 if (!isAllowedLoginUrl(url)) {
@@ -633,11 +648,7 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                                 isLoading = true
                             }
 
-                            override fun doUpdateVisitedHistory(
-                                view: WebView,
-                                url: String,
-                                isReload: Boolean,
-                            ) {
+                            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                                 currentUrl = url
                             }
 
@@ -648,11 +659,7 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                                 attemptLoginCompletion(view, url)
                             }
 
-                            override fun onReceivedError(
-                                view: WebView,
-                                request: WebResourceRequest,
-                                error: WebResourceError,
-                            ) {
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                 if (request.isForMainFrame && !blockedOrigin) {
                                     loadError = error.description?.toString()
                                         ?: context.getString(R.string.login_load_failed)
