@@ -8,8 +8,9 @@ import kotlinx.coroutines.flow.Flow
  * available in every build — so nothing here gates functionality, and no caller should branch on it.
  *
  * SDK-free by construction, exactly like [com.betamuncher.app.util.AnalyticsManager]: the F-Droid
- * build binds [NoOpDonationManager] and never links Google Play Billing, which would otherwise be a
- * non-free dependency. The Play build binds `PlayDonationManager` from `app/src/play`. See ADR-0012.
+ * build binds [ExternalLinksDonationManager] and never links Google Play Billing, which would
+ * otherwise be a non-free dependency. The Play build binds `PlayDonationManager` from
+ * `app/src/play`. See ADR-0012.
  */
 interface DonationManager {
 
@@ -20,6 +21,19 @@ interface DonationManager {
      * an error.
      */
     val tiers: Flow<List<DonationTier>>
+
+    /**
+     * Funding links this build may show, or empty when it may not.
+     *
+     * Empty on the Play build. Play's Payments policy exempts only *tax-exempt* donations, and a
+     * voluntary tip to a developer is not one — being open source does not qualify either. Linking
+     * out to Sponsors or Ko-fi from a Play build is the anti-steering violation that got a
+     * comparable F-Droid+Play app rejected. See ADR-0014.
+     *
+     * Static per build rather than a [Flow]: which channel the APK was built for cannot change at
+     * runtime.
+     */
+    val externalLinks: List<DonationLink>
 
     /** User-visible results of a tip attempt (thanks, cancellation, failure). */
     val messages: Flow<String>
@@ -40,18 +54,15 @@ data class DonationTier(
 )
 
 /**
- * External funding links, shown in every build.
+ * A funding destination outside the app.
  *
- * These are the only donation route the F-Droid build has, and the only one that works if Play
- * Billing is unavailable.
+ * Carries only *which* link this is, never its label or icon: presentation stays in
+ * `SettingsScreen` so the strings stay in `res` and remain translatable. The URLs themselves live
+ * in `app/src/fdroid` and are deliberately absent from the Play build — see ADR-0014.
  */
-object DonationLinks {
-    // TODO: replace <TODO> with the real handles before release. Left as placeholders rather than
-    // guessed so a wrong URL cannot ship silently; the Settings section hides any link still
-    // containing the placeholder.
-    const val GITHUB_SPONSORS = "https://github.com/sponsors/<TODO>"
-    const val KO_FI = "https://ko-fi.com/<TODO>"
-
-    /** A link is shown only once its placeholder has been filled in. */
-    fun isConfigured(url: String): Boolean = !url.contains("<TODO>")
+data class DonationLink(
+    val kind: Kind,
+    val url: String,
+) {
+    enum class Kind { GITHUB_SPONSORS, KO_FI }
 }

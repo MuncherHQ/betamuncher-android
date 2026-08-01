@@ -61,6 +61,14 @@ class PlayDonationManager @Inject constructor(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     override val messages: Flow<String> = _messages.asSharedFlow()
 
+    /**
+     * Always empty. Play's Payments policy exempts only *tax-exempt* donations, so linking out to
+     * GitHub Sponsors or Ko-fi from this build is an anti-steering violation — the tip jar above is
+     * this flavor's only funding route. The URLs are not merely unused here, they are absent from
+     * the variant: `DonationLinks` lives in `app/src/fdroid`. See ADR-0014.
+     */
+    override val externalLinks: List<DonationLink> = emptyList()
+
     private var billingClient: BillingClient? = null
     private var productDetails: Map<String, ProductDetails> = emptyMap()
     private var reconnectAttempts = 0
