@@ -216,7 +216,7 @@ androidComponents.onVariants(
         group = "verification"
         description =
             "Fails if the F-Droid release runtime classpath contains Sentry, PostHog, or Play " +
-                "Billing. The F-Droid APK must link none of them."
+            "Billing. The F-Droid APK must link none of them."
 
         // Recording the classpath as an input makes the task re-run whenever a dependency
         // changes instead of going stale the first time it passes.
