@@ -2,8 +2,8 @@ package com.betamuncher.app.analytics
 
 import android.content.Context
 import com.betamuncher.app.util.AnalyticsManager
-// App-module BuildConfig: SENTRY_DSN / POSTHOG_API_KEY are declared on the *pro* flavor
-// only, so the free/F-Droid APK never carries the keys.
+// App-module BuildConfig: SENTRY_DSN / POSTHOG_API_KEY are declared on the *play* flavor
+// only, so the F-Droid APK never carries the keys.
 import com.betamuncher.app.BuildConfig
 import com.posthog.PostHog
 import com.posthog.android.PostHogAndroid
@@ -18,9 +18,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Pro-flavor analytics: Sentry (crash reporting) + PostHog (product analytics). This class
+ * Play-flavor analytics: Sentry (crash reporting) + PostHog (product analytics). This class
  * is the only place that references the analytics SDKs, and it is compiled solely into the
- * pro flavor so the free APK never links them. SDKs skip init when their keys are blank.
+ * play flavor so the F-Droid APK never links them. SDKs skip init when their keys are blank.
  *
  * **Neither SDK is initialized until the user has granted the matching consent.** Initializing
  * eagerly and filtering afterwards is not sufficient: `SentryAndroid.init` starts a session

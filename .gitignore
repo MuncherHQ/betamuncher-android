@@ -21,23 +21,33 @@ captures/
 *.apk
 *.aab
 
-# Secrets
+# Secrets / signing material
 *.keystore
 *.jks
+*.p12
+*.pfx
+*.der
+*.key
+*.pem
+*.crt
+*.cer
 google-services.json
 
 # Premium module (private repo, never in public)
 /premium/
 
+# Local agent / session handoffs — not for the public tree
+HANDOFF-*.md
+
 # Misc
 .DS_Store
-*.pem
 nul
 
 # AI tools
 .claude/
 .agents/
 .cursor/
+.taskmaster/
 
 # Env files
 .env*

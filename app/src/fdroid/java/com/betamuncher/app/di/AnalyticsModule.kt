@@ -8,7 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** Free flavor only — pro builds bind RealAnalyticsManager from app/src/pro. */
+/** F-Droid flavor only — Play binds RealAnalyticsManager from app/src/play. */
 @Module
 @InstallIn(SingletonComponent::class)
 object AnalyticsModule {

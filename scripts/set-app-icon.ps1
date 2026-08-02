@@ -1,9 +1,10 @@
-# Copies betamuncher.png into launcher icon resources (adaptive + legacy mipmaps).
-# Usage: .\scripts\set-app-icon.ps1
-# Optional: .\scripts\set-app-icon.ps1 -Source "C:\path\to\betamuncher.png" -Scale 0.68
+# Copies a source PNG into launcher icon resources (adaptive + legacy mipmaps).
+# Usage: .\scripts\set-app-icon.ps1 -Source "C:\path\to\betamuncher.png"
+# Optional: .\scripts\set-app-icon.ps1 -Source ".\icon.png" -Scale 0.68
 
 param(
-    [string]$Source = "C:\@Farzad\OneDrive\Desktop\@Desktop\@Desktop 6\betamuncher.png",
+    [Parameter(Mandatory = $true)]
+    [string]$Source,
     # Fraction of canvas used for artwork (centered). ~0.66 matches Android adaptive safe zone.
     [double]$Scale = 0.68
 )
@@ -13,7 +14,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $resDir = Join-Path $repoRoot "app\src\main\res"
 
 if (-not (Test-Path -LiteralPath $Source)) {
-    Write-Error "Source image not found: $Source"
+    Write-Error "Source image not found: $Source. Pass -Source with a path to your PNG."
 }
 
 Add-Type -AssemblyName System.Drawing

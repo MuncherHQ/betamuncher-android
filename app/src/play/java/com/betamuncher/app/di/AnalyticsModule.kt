@@ -8,7 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/** Pro flavor only — free builds bind NoOpAnalyticsManager from app/src/free. */
+/** Play flavor only — F-Droid binds NoOpAnalyticsManager from app/src/fdroid. */
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class AnalyticsModule {

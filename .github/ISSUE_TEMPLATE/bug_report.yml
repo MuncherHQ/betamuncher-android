@@ -22,10 +22,12 @@ body:
     id: flavor
     attributes:
       label: Build flavor
-      description: Free is the F-Droid / sideloaded APK; Pro is the Play Store build.
+      description: >
+        Flavors differ only by which third-party SDKs they link — every feature ships in both.
+        fdroid is F-Droid / sideload; play is Google Play (opt-in analytics + tip jar).
       options:
-        - Free (F-Droid or sideloaded APK)
-        - Pro (Google Play)
+        - fdroid (F-Droid or sideloaded APK)
+        - play (Google Play)
         - Built from source
         - Not sure
     validations:
@@ -76,8 +78,8 @@ body:
         - Beta detection (wrong OPEN/FULL/NONE status)
         - Enrolling or leaving a beta
         - Notifications / background sync
-        - Wishlist (Pro)
-        - Billing / subscription (Pro)
+        - Wishlist
+        - Donations / tip jar
         - Settings, privacy, or consent
         - UI / theming
         - Other

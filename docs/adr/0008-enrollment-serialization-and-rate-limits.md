@@ -60,8 +60,9 @@ Guard only the **rate-limit reservation** with the mutex; run the network round-
   breaking the derivation fails the build rather than degrading batch enrollment in the field.
 - Because I/O is unlocked, two enrollments for *different* packages can genuinely overlap when
   spaced past the window. This is intended.
-- "Enroll all" in the free flavor deliberately opens browser pages instead of using this path; the
-  in-app batch is a pro feature ([ADR-0001](0001-open-core-module-split.md)).
+- "Enroll all" used to open browser pages in the free flavor because in-app batch was a pro
+  feature ([ADR-0001](0001-open-core-module-split.md)). [ADR-0012](0012-retire-the-paywall.md)
+  removed that gate; every build now uses this in-app path.
 
 ## Enforced by
 

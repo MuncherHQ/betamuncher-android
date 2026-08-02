@@ -90,8 +90,9 @@ android {
             // init.
             buildConfigField("String", "SENTRY_DSN", "\"${secretProperty("SENTRY_DSN")}\"")
             buildConfigField("String", "POSTHOG_API_KEY", "\"${secretProperty("POSTHOG_API_KEY")}\"")
-            // Consumable in-app products backing the tip jar. Blank simply hides the in-app
-            // tipping section -- the external funding links still show. See ADR-0012.
+            // Consumable in-app products backing the tip jar. Blank/unavailable products omit
+            // the Play support section entirely. External funding links are F-Droid-only
+            // (ADR-0014) and never appear in this flavor.
             buildConfigField(
                 "String",
                 "DONATION_PRODUCT_IDS",
@@ -215,7 +216,7 @@ androidComponents.onVariants(
         group = "verification"
         description =
             "Fails if the F-Droid release runtime classpath contains Sentry, PostHog, or Play " +
-                "Billing. The F-Droid APK must link none of them."
+            "Billing. The F-Droid APK must link none of them."
 
         // Recording the classpath as an input makes the task re-run whenever a dependency
         // changes instead of going stale the first time it passes.

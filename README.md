@@ -40,16 +40,16 @@ Status is determined by scraping Google Play's beta testing HTML (`/apps/testing
 - **Grid/list view** — Toggle layouts from the top bar
 - **One-click enrollment** — Opens the Play beta page in your browser (default)
 - **In-app enrollment** — (Experimental, Settings) Enroll or leave a single app without the browser
-- **Enroll all** — Opens the Play beta page for each open app (browser, not in-app batch)
+- **Enroll all** — In-app batch enroll for open betas (Settings → in-app enrollment), with browser
+  fallback when that toggle is off
+- **Wishlist** — Monitor betas for apps you have not installed
+- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default)
+- **Enrollment history** — Record of in-app enrollments
 - **Slot-opening notifications** — Alert when a full/closed beta opens slots
 - **App hide list** — Long-press to hide apps from the main list
 - **Version changelog** — Track beta version changes per app
 - **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
 - **Crowdsourced directory** — Opt-in anonymous status sharing
-
-Plus, in every build: **wishlist** monitoring for apps you have not installed, **auto-enroll**
-when a slot opens (Settings, off by default), **in-app batch enroll-all**, and **enrollment
-history**.
 
 ## Project Structure
 
@@ -105,6 +105,8 @@ Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 ./gradlew lint
 ```
 
+On Windows, use `.\gradlew.bat` with the same task names.
+
 Output APK (F-Droid debug): `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
 
 Both flavors build from this repository alone — there is no private module and no token to
@@ -119,7 +121,7 @@ Use the **play** flavor for Google Play; **fdroid** is for F-Droid and sideloadi
 From PowerShell:
 
 ```powershell
-cd C:\@Farzad\Repos\betamuncher\betamuncher-android
+cd path\to\betamuncher-android
 keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
 ```
 
@@ -133,8 +135,9 @@ The tip jar is voluntary — it unlocks nothing. In
 create **one-time (consumable)** products matching `DONATION_PRODUCT_IDS`
 (default: `donate_small,donate_medium,donate_large`; override in `local.properties`).
 
-If these products do not exist, the in-app tipping section is simply hidden and the external
-funding links still show — the build does not break.
+If these products do not exist, the Play support section is omitted entirely (header included) —
+the build does not break. External funding links (GitHub Sponsors / Ko-fi) ship on the F-Droid
+flavor only; see [ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md).
 
 ### 3. Build the App Bundle (AAB)
 
