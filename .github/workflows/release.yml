@@ -76,4 +76,7 @@ jobs:
             `play` flavor differs only by adding opt-in crash reporting/analytics and the
             in-app tip jar.
 
-            F-Droid builds from source; this APK is for sideloading and quick testing.
+            **Signing:** this CI asset is built without a release keystore, so it is **not
+            signed for install**. Prefer F-Droid (builds and signs from source) or a locally
+            signed `assembleFdroidRelease` with `RELEASE_*` in `local.properties`. Use the
+            attached APK for CI verification / artifact inspection, not day-to-day sideloading.
