@@ -134,7 +134,8 @@
 
     <!-- Enrollment history -->
     <string name="enrollment_history_title">Enrollment history</string>
-    <string name="enrollment_history_empty">No enrollments recorded yet.</string>
+    <string name="enrollment_history_empty_title">No enrollments recorded yet</string>
+    <string name="enrollment_history_empty_message">Betas you join from inside BetaMuncher are listed here.</string>
 
     <!-- Privacy consent (first run) -->
     <string name="privacy_consent_title">Privacy choices</string>
