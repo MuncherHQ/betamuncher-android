@@ -1,15 +1,11 @@
 package com.betamuncher.app.ui.screen.home
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -45,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
+import com.betamuncher.app.ui.component.CardList
+import com.betamuncher.app.util.openBetaEnrollment
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -143,11 +141,7 @@ internal fun SuccessContent(
         when (state.viewMode) {
             ViewMode.LIST -> {
                 // App list
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                CardList {
                     if (openBetas.isNotEmpty()) {
                         item(key = "enroll_all") {
                             Button(
@@ -156,7 +150,7 @@ internal fun SuccessContent(
                                         viewModel.enrollAll(openBetas.map { it.packageName })
                                     } else {
                                         for (app in openBetas) {
-                                            openBetaEnrollment(context, app.packageName)
+                                            context.openBetaEnrollment(app.packageName)
                                         }
                                     }
                                 },
@@ -187,7 +181,7 @@ internal fun SuccessContent(
                                         )
                                     }
                                 } else {
-                                    { openBetaEnrollment(context, app.packageName) }
+                                    { context.openBetaEnrollment(app.packageName) }
                                 }
                             } else {
                                 null
@@ -216,6 +210,7 @@ internal fun SuccessContent(
                     }
                 }
             }
+
             ViewMode.GRID -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
@@ -231,16 +226,22 @@ internal fun SuccessContent(
                                 if (inAppEnrollmentEnabled) {
                                     { viewModel.enrollInApp(app.packageName) }
                                 } else {
-                                    { openBetaEnrollment(context, app.packageName) }
+                                    { context.openBetaEnrollment(app.packageName) }
                                 }
-                            } else null,
+                            } else {
+                                null
+                            },
                             onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
                                 { viewModel.leaveApp(app.packageName) }
-                            } else null,
+                            } else {
+                                null
+                            },
                             onHide = { viewModel.hideApp(app.packageName) },
                             onViewChangelog = if (app.currentVersion != null) {
                                 { onNavigateToChangelog(app.packageName, app.appName) }
-                            } else null,
+                            } else {
+                                null
+                            },
                             isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -251,14 +252,4 @@ internal fun SuccessContent(
     }
 }
 
-private data class ConfirmAction(
-    val title: String,
-    val message: String,
-    val confirmLabel: String,
-    val onConfirm: () -> Unit,
-)
-
-private fun openBetaEnrollment(context: Context, packageName: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/apps/testing/$packageName"))
-    context.startActivity(intent)
-}
+private data class ConfirmAction(val title: String, val message: String, val confirmLabel: String, val onConfirm: () -> Unit)
