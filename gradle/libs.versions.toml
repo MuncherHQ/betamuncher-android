@@ -32,7 +32,7 @@ okhttp = "5.4.0"
 coil = "2.7.0"
 
 # Analytics & Crash Reporting
-sentry = "8.48.0"
+sentry = "8.51.0"
 sentryGradle = "6.0.0"
 posthog = "3.56.7"
 billing = "7.1.1"
