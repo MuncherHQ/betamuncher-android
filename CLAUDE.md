@@ -245,12 +245,43 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent, encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO), `SessionRepository` (login state over `CookieStore`)
-- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip`, `AddToWishlistDialog`, `PrivacyConsentDialog`
+- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip`, `AddToWishlistDialog`, `PrivacyConsentDialog`, plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
 - `util/AnalyticsManager.kt` — **SDK-free interface**; `NoOpAnalyticsManager.kt` is the free binding
 - `util/NotificationHelper.kt`, `util/PackageNameValidator.kt`, `util/IconLoadDispatcher.kt`
+- `util/PlayStoreUrls.kt` — the play.google.com URLs the **UI** navigates to, plus
+  `Context.openBetaEnrollment` / `Context.openPlayStoreListing` (the latter falls back to the web
+  listing when `market://` resolves to nothing). Deliberately **not** shared with `BetaChecker` /
+  `BetaEnrollmentService`, which build the same testing URL for scraping under ADR rules
+
+### Shared UI Components
+
+Reach for these before hand-rolling a screen; each exists because the same block had been copied
+three to six times and had already started to drift.
+
+- `ui/component/DetailScaffold.kt` — every back-stack screen's scaffold. Owns
+  `exitUntilCollapsedScrollBehavior()`, the `nestedScroll` modifier and the `LargeTopAppBar` back
+  arrow. The behaviour must be threaded through **two** places to work; getting one wrong silently
+  stops the title collapsing, which is why callers no longer wire it by hand. Home is not a caller —
+  it has no back arrow and its own `HomeTopBar`
+- `ui/component/EmptyState.kt` — `EmptyState` (icon + title + message, optional action) over
+  `EmptyStateLayout` (the centred shell) and `EmptyStateText` (the title/message pair). Loading and
+  error states use the layout with their own lead-in graphic so they stay pixel-aligned with the
+  plain empty states
+- `ui/component/ListCard.kt` — `CardList` (the list's inset and 8.dp spacing), `ListCard` (the
+  surface, with a clickable overload), `CardRow` (the padded row), `AppIdentity` (app name over
+  package name, both ellipsized). Rows needing a long-press use the plain `ListCard` overload with
+  their own `combinedClickable` — Surface's `onClick` has no long-press counterpart
+- `ui/component/AppIcon.kt` — `rememberAppIcon` / `AppIcon`. **Always load icons through this.**
+  `getApplicationIcon` is a Binder call and a fast scroll through a few hundred apps will otherwise
+  put a few hundred in flight at once; the shared hook is what keeps every caller on
+  `IconLoadDispatcher`'s limited-parallelism pool
+- `ui/screen/settings/SettingsRow.kt` — `SettingsSwitchRow`, `SettingsNavRow`, `SettingsRow`,
+  `SettingsSectionHeader`. Settings rows sit directly on the scaffold background, so each one needs
+  a transparent `ListItem` container and an `onSurfaceVariant` leading icon; the wrappers apply both
+  so a new row cannot forget and paint a visible block against its neighbours
 - `worker/` — `BetaSyncWorker`, `SyncScheduler`
 
 `app/`:

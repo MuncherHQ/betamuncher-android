@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Coffee
@@ -38,32 +36,22 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -71,10 +59,11 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.app.donation.DonationLink
+import com.betamuncher.app.donation.DonationTier
+import com.betamuncher.app.ui.component.DetailScaffold
 import com.betamuncher.core.R
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -87,7 +76,6 @@ fun SettingsScreen(
     val donationTiers by viewModel.donationTiers.collectAsStateWithLifecycle()
     // Not collected: fixed for the lifetime of the build, so there is nothing to observe.
     val externalLinks = viewModel.externalLinks
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -104,54 +92,19 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle()
     if (showDeleteSharedDataPrompt) {
         val deletionScheduledMessage = stringResource(R.string.crowdsource_delete_scheduled)
-        AlertDialog(
-            // Dismissing (back press / outside tap) means "keep" — never destroy data by default.
-            onDismissRequest = { viewModel.dismissDeleteSharedDataPrompt() },
-            icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
-            title = { Text(stringResource(R.string.crowdsource_delete_dialog_title)) },
-            text = { Text(stringResource(R.string.crowdsource_delete_dialog_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.confirmDeleteSharedData()
-                        scope.launch { snackbarHostState.showSnackbar(deletionScheduledMessage) }
-                    },
-                ) {
-                    Text(stringResource(R.string.crowdsource_delete_dialog_confirm))
-                }
+        DeleteSharedDataDialog(
+            onConfirm = {
+                viewModel.confirmDeleteSharedData()
+                scope.launch { snackbarHostState.showSnackbar(deletionScheduledMessage) }
             },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissDeleteSharedDataPrompt() }) {
-                    Text(stringResource(R.string.crowdsource_delete_dialog_keep))
-                }
-            },
+            onDismiss = { viewModel.dismissDeleteSharedDataPrompt() },
         )
     }
 
-    // Request notification permission when the user enables notifications
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        viewModel.setNotificationsEnabled(granted)
-    }
-
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    DetailScaffold(
+        title = stringResource(R.string.settings_title),
+        onBack = onBack,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            LargeTopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -160,186 +113,57 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             // Notifications toggle
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_notifications_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_notifications_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Notifications,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.notificationsEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                                PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                viewModel.setNotificationsEnabled(enabled)
-                            }
-                        },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            NotificationsRow(
+                checked = state.notificationsEnabled,
+                onCheckedChange = { viewModel.setNotificationsEnabled(it) },
             )
 
             // Check interval
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_check_interval_title))
-                },
-                supportingContent = {
-                    Column {
-                        Text(stringResource(R.string.settings_check_interval_summary))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row {
-                            listOf(1L, 3L, 6L, 12L, 24L).forEach { hours ->
-                                val selected = state.checkIntervalHours == hours
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { viewModel.setCheckInterval(hours) },
-                                    label = { Text(stringResource(R.string.settings_check_interval_hours, hours)) },
-                                    shape = RoundedCornerShape(50),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ),
-                                )
-                                if (hours != 24L) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
-                            }
-                        }
-                    }
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            CheckIntervalRow(
+                selectedHours = state.checkIntervalHours,
+                onSelect = { viewModel.setCheckInterval(it) },
             )
 
             // Crowdsource toggle
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_crowdsource_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_crowdsource_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Groups,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.crowdsourceEnabled,
-                        onCheckedChange = { viewModel.setCrowdsourceEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Groups,
+                title = stringResource(R.string.settings_crowdsource_title),
+                summary = stringResource(R.string.settings_crowdsource_summary),
+                checked = state.crowdsourceEnabled,
+                onCheckedChange = { viewModel.setCrowdsourceEnabled(it) },
             )
 
             // Hidden apps
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_hidden_apps_title)) },
-                supportingContent = { Text(stringResource(R.string.settings_hidden_apps_summary)) },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.VisibilityOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                modifier = Modifier.clickable { onNavigateToHiddenApps() },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            SettingsNavRow(
+                icon = Icons.Outlined.VisibilityOff,
+                title = stringResource(R.string.settings_hidden_apps_title),
+                onClick = onNavigateToHiddenApps,
+                summary = stringResource(R.string.settings_hidden_apps_summary),
             )
 
             // In-app enrollment (experimental). Governs whether "Enroll all" uses the in-app
             // path or opens each Play page in the browser.
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_in_app_enrollment_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_in_app_enrollment_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Science,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.inAppEnrollmentEnabled,
-                        onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Science,
+                title = stringResource(R.string.settings_in_app_enrollment_title),
+                summary = stringResource(R.string.settings_in_app_enrollment_summary),
+                checked = state.inAppEnrollmentEnabled,
+                onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
             )
 
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_auto_enroll_title)) },
-                supportingContent = { Text(stringResource(R.string.settings_auto_enroll_summary)) },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Science,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.autoEnrollEnabled,
-                        onCheckedChange = { viewModel.setAutoEnrollEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            SettingsSwitchRow(
+                icon = Icons.Outlined.Science,
+                title = stringResource(R.string.settings_auto_enroll_title),
+                summary = stringResource(R.string.settings_auto_enroll_summary),
+                checked = state.autoEnrollEnabled,
+                onCheckedChange = { viewModel.setAutoEnrollEnabled(it) },
             )
 
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_enrollment_history_title)) },
-                supportingContent = { Text(stringResource(R.string.settings_enrollment_history_summary)) },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                modifier = Modifier.clickable { onNavigateToEnrollmentHistory() },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
+            SettingsNavRow(
+                icon = Icons.Outlined.History,
+                title = stringResource(R.string.settings_enrollment_history_title),
+                onClick = onNavigateToEnrollmentHistory,
+                summary = stringResource(R.string.settings_enrollment_history_summary),
             )
 
             // Support — BetaMuncher has no paid tier. What this section can offer depends on the
@@ -351,184 +175,246 @@ fun SettingsScreen(
             // dead-end. See ADR-0012 for why there is no tier to gate on.
             if (externalLinks.isNotEmpty() || donationTiers.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.settings_support_section),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                SupportSection(
+                    externalLinks = externalLinks,
+                    donationTiers = donationTiers,
+                    onOpenLink = { url ->
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    },
+                    onDonate = { tierId ->
+                        (context as? Activity)?.let { viewModel.donate(it, tierId) }
+                    },
                 )
-
-                externalLinks.forEach { link ->
-                    // Labels and icons are chosen here, not carried on DonationLink: presentation
-                    // belongs to the composable so the strings stay translatable in res/.
-                    val titleRes = when (link.kind) {
-                        DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_title
-                        DonationLink.Kind.KO_FI -> R.string.settings_kofi_title
-                    }
-                    val summaryRes = when (link.kind) {
-                        DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_summary
-                        DonationLink.Kind.KO_FI -> R.string.settings_kofi_summary
-                    }
-                    val icon = when (link.kind) {
-                        DonationLink.Kind.GITHUB_SPONSORS -> Icons.Outlined.Favorite
-                        DonationLink.Kind.KO_FI -> Icons.Outlined.Coffee
-                    }
-
-                    ListItem(
-                        headlineContent = { Text(stringResource(titleRes)) },
-                        supportingContent = { Text(stringResource(summaryRes)) },
-                        leadingContent = {
-                            Icon(
-                                icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
-
-                donationTiers.forEach { tier ->
-                    ListItem(
-                        headlineContent = { Text(tier.name) },
-                        // tier.price is already localized and currency-formatted by Play.
-                        supportingContent = { Text(tier.price) },
-                        leadingContent = {
-                            Icon(
-                                Icons.Outlined.Favorite,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            (context as? Activity)?.let { viewModel.donate(it, tier.id) }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
             }
 
             // Privacy
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.settings_privacy_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            PrivacySection(
+                crashReportingEnabled = state.crashReportingEnabled,
+                analyticsEnabled = state.analyticsEnabled,
+                onCrashReportingChange = { viewModel.setCrashReportingEnabled(it) },
+                onAnalyticsChange = { viewModel.setAnalyticsEnabled(it) },
             )
 
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_crash_reporting_title))
+            LegalSection(
+                onOpenUrl = { url ->
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_crash_reporting_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.BugReport,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.crashReportingEnabled,
-                        onCheckedChange = { viewModel.setCrashReportingEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
-            )
-
-            ListItem(
-                headlineContent = {
-                    Text(stringResource(R.string.settings_analytics_title))
-                },
-                supportingContent = {
-                    Text(stringResource(R.string.settings_analytics_summary))
-                },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Analytics,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = state.analyticsEnabled,
-                        onCheckedChange = { viewModel.setAnalyticsEnabled(it) },
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
-            )
-
-            // Legal
-            val context = LocalContext.current
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_privacy_policy)) },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Policy,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                modifier = Modifier.clickable {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://betamuncher.com/privacy")),
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
-            )
-
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_terms_of_use)) },
-                leadingContent = {
-                    Icon(
-                        Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                modifier = Modifier.clickable {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://betamuncher.com/terms")),
-                    )
-                },
-                colors = ListItemDefaults.colors(
-                    containerColor = Color.Transparent,
-                ),
             )
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Sign out — clear the session via the ViewModel, then navigate.
-            OutlinedButton(
-                onClick = { viewModel.logout(onLogout) },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 32.dp),
-            ) {
-                Icon(
-                    Icons.Outlined.Logout,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-                Text(stringResource(R.string.settings_sign_out))
-            }
+            SignOutButton(onClick = { viewModel.logout(onLogout) })
         }
+    }
+}
+
+/**
+ * Confirmation for wiping data already shared with the crowdsource backend.
+ *
+ * Dismissing (back press / outside tap) means "keep" — never destroy data by default. Crowdsourcing
+ * is already off by the time this shows; the only question is what happens to the past data.
+ */
+@Composable
+private fun DeleteSharedDataDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+        title = { Text(stringResource(R.string.crowdsource_delete_dialog_title)) },
+        text = { Text(stringResource(R.string.crowdsource_delete_dialog_message)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.crowdsource_delete_dialog_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.crowdsource_delete_dialog_keep))
+            }
+        },
+    )
+}
+
+/**
+ * Notification toggle, which on API 33+ has to acquire a runtime permission before it can mean
+ * anything.
+ *
+ * Switching on without POST_NOTIFICATIONS asks for it and defers to the user's answer — the
+ * preference is set from the grant result, not from the tap, so a denied prompt leaves the switch
+ * off rather than silently on-but-inert. Below API 33 the permission does not exist and the tap
+ * applies directly.
+ */
+@Composable
+private fun NotificationsRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        onCheckedChange(granted)
+    }
+
+    SettingsSwitchRow(
+        icon = Icons.Outlined.Notifications,
+        title = stringResource(R.string.settings_notifications_title),
+        summary = stringResource(R.string.settings_notifications_summary),
+        checked = checked,
+        onCheckedChange = { enabled ->
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                onCheckedChange(enabled)
+            }
+        },
+    )
+}
+
+/** Crash-reporting and analytics opt-ins. Both start off and are honoured per flavor. */
+@Composable
+private fun PrivacySection(
+    crashReportingEnabled: Boolean,
+    analyticsEnabled: Boolean,
+    onCrashReportingChange: (Boolean) -> Unit,
+    onAnalyticsChange: (Boolean) -> Unit,
+) {
+    SettingsSectionHeader(stringResource(R.string.settings_privacy_section))
+
+    SettingsSwitchRow(
+        icon = Icons.Outlined.BugReport,
+        title = stringResource(R.string.settings_crash_reporting_title),
+        summary = stringResource(R.string.settings_crash_reporting_summary),
+        checked = crashReportingEnabled,
+        onCheckedChange = onCrashReportingChange,
+    )
+
+    SettingsSwitchRow(
+        icon = Icons.Outlined.Analytics,
+        title = stringResource(R.string.settings_analytics_title),
+        summary = stringResource(R.string.settings_analytics_summary),
+        checked = analyticsEnabled,
+        onCheckedChange = onAnalyticsChange,
+    )
+}
+
+/** How often the background sync runs, as a row of mutually exclusive chips. */
+@Composable
+private fun CheckIntervalRow(selectedHours: Long, onSelect: (Long) -> Unit) {
+    SettingsRow(
+        icon = Icons.Outlined.Schedule,
+        title = stringResource(R.string.settings_check_interval_title),
+        supportingContent = {
+            Column {
+                Text(stringResource(R.string.settings_check_interval_summary))
+                Spacer(modifier = Modifier.height(12.dp))
+                Row {
+                    CHECK_INTERVAL_CHOICES.forEach { hours ->
+                        FilterChip(
+                            selected = selectedHours == hours,
+                            onClick = { onSelect(hours) },
+                            label = { Text(stringResource(R.string.settings_check_interval_hours, hours)) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        )
+                        if (hours != CHECK_INTERVAL_CHOICES.last()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+private val CHECK_INTERVAL_CHOICES = listOf(1L, 3L, 6L, 12L, 24L)
+
+/**
+ * External funding links and the in-app tip jar.
+ *
+ * Callers are responsible for omitting this entirely when both lists are empty — see the comment at
+ * the call site for why the header must not be rendered on its own.
+ */
+@Composable
+private fun SupportSection(
+    externalLinks: List<DonationLink>,
+    donationTiers: List<DonationTier>,
+    onOpenLink: (String) -> Unit,
+    onDonate: (String) -> Unit,
+) {
+    SettingsSectionHeader(stringResource(R.string.settings_support_section))
+
+    externalLinks.forEach { link ->
+        // Labels and icons are chosen here, not carried on DonationLink: presentation
+        // belongs to the composable so the strings stay translatable in res/.
+        val titleRes = when (link.kind) {
+            DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_title
+            DonationLink.Kind.KO_FI -> R.string.settings_kofi_title
+        }
+        val summaryRes = when (link.kind) {
+            DonationLink.Kind.GITHUB_SPONSORS -> R.string.settings_sponsor_summary
+            DonationLink.Kind.KO_FI -> R.string.settings_kofi_summary
+        }
+        val icon = when (link.kind) {
+            DonationLink.Kind.GITHUB_SPONSORS -> Icons.Outlined.Favorite
+            DonationLink.Kind.KO_FI -> Icons.Outlined.Coffee
+        }
+
+        SettingsNavRow(
+            icon = icon,
+            title = stringResource(titleRes),
+            onClick = { onOpenLink(link.url) },
+            summary = stringResource(summaryRes),
+        )
+    }
+
+    donationTiers.forEach { tier ->
+        SettingsNavRow(
+            icon = Icons.Outlined.Favorite,
+            title = tier.name,
+            onClick = { onDonate(tier.id) },
+            // tier.price is already localized and currency-formatted by Play.
+            summary = tier.price,
+        )
+    }
+}
+
+/** Privacy policy and terms, both opened in the browser. */
+@Composable
+private fun LegalSection(onOpenUrl: (String) -> Unit) {
+    SettingsNavRow(
+        icon = Icons.Outlined.Policy,
+        title = stringResource(R.string.settings_privacy_policy),
+        onClick = { onOpenUrl("https://betamuncher.com/privacy") },
+    )
+
+    SettingsNavRow(
+        icon = Icons.Outlined.Description,
+        title = stringResource(R.string.settings_terms_of_use),
+        onClick = { onOpenUrl("https://betamuncher.com/terms") },
+    )
+}
+
+/** Clears the session via the ViewModel, then navigates away. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SignOutButton(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 32.dp),
+    ) {
+        Icon(
+            Icons.Outlined.Logout,
+            contentDescription = null,
+            modifier = Modifier.padding(end = 8.dp),
+        )
+        Text(stringResource(R.string.settings_sign_out))
     }
 }

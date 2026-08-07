@@ -1,15 +1,11 @@
 package com.betamuncher.app.ui.screen.home
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -42,9 +38,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
+import com.betamuncher.app.ui.component.CardList
+import com.betamuncher.app.util.openBetaEnrollment
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -143,11 +142,7 @@ internal fun SuccessContent(
         when (state.viewMode) {
             ViewMode.LIST -> {
                 // App list
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                CardList {
                     if (openBetas.isNotEmpty()) {
                         item(key = "enroll_all") {
                             Button(
@@ -156,7 +151,7 @@ internal fun SuccessContent(
                                         viewModel.enrollAll(openBetas.map { it.packageName })
                                     } else {
                                         for (app in openBetas) {
-                                            openBetaEnrollment(context, app.packageName)
+                                            context.openBetaEnrollment(app.packageName)
                                         }
                                     }
                                 },
@@ -168,54 +163,26 @@ internal fun SuccessContent(
                         }
                     }
                     items(filteredApps, key = { it.packageName }) { app ->
-                        val enrollTitle = stringResource(R.string.home_enroll_confirm_title)
-                        val enrollMessage = stringResource(R.string.home_enroll_confirm_message, app.appName)
-                        val enrollLabel = stringResource(R.string.action_enroll)
-                        val leaveTitle = stringResource(R.string.home_leave_confirm_title)
-                        val leaveMessage = stringResource(R.string.home_leave_confirm_message, app.appName)
-                        val leaveLabel = stringResource(R.string.action_leave)
+                        val actions = appActions(
+                            app = app,
+                            inAppEnrollmentEnabled = inAppEnrollmentEnabled,
+                            viewModel = viewModel,
+                            onNavigateToChangelog = onNavigateToChangelog,
+                            onConfirm = { confirmAction = it },
+                        )
                         AppBetaCard(
                             app = app,
-                            onEnroll = if (app.status == BetaStatus.OPEN) {
-                                if (inAppEnrollmentEnabled) {
-                                    {
-                                        confirmAction = ConfirmAction(
-                                            title = enrollTitle,
-                                            message = enrollMessage,
-                                            confirmLabel = enrollLabel,
-                                            onConfirm = { viewModel.enrollInApp(app.packageName) },
-                                        )
-                                    }
-                                } else {
-                                    { openBetaEnrollment(context, app.packageName) }
-                                }
-                            } else {
-                                null
-                            },
-                            onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
-                                {
-                                    confirmAction = ConfirmAction(
-                                        title = leaveTitle,
-                                        message = leaveMessage,
-                                        confirmLabel = leaveLabel,
-                                        onConfirm = { viewModel.leaveApp(app.packageName) },
-                                    )
-                                }
-                            } else {
-                                null
-                            },
+                            onEnroll = actions.onEnroll,
+                            onLeave = actions.onLeave,
                             onHide = { viewModel.hideApp(app.packageName) },
-                            onViewChangelog = if (app.currentVersion != null) {
-                                { onNavigateToChangelog(app.packageName, app.appName) }
-                            } else {
-                                null
-                            },
+                            onViewChangelog = actions.onViewChangelog,
                             isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             }
+
             ViewMode.GRID -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 160.dp),
@@ -225,22 +192,19 @@ internal fun SuccessContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filteredApps, key = { it.packageName }) { app ->
+                        val actions = appActions(
+                            app = app,
+                            inAppEnrollmentEnabled = inAppEnrollmentEnabled,
+                            viewModel = viewModel,
+                            onNavigateToChangelog = onNavigateToChangelog,
+                            onConfirm = { confirmAction = it },
+                        )
                         AppBetaGridItem(
                             app = app,
-                            onEnroll = if (app.status == BetaStatus.OPEN) {
-                                if (inAppEnrollmentEnabled) {
-                                    { viewModel.enrollInApp(app.packageName) }
-                                } else {
-                                    { openBetaEnrollment(context, app.packageName) }
-                                }
-                            } else null,
-                            onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
-                                { viewModel.leaveApp(app.packageName) }
-                            } else null,
+                            onEnroll = actions.onEnroll,
+                            onLeave = actions.onLeave,
                             onHide = { viewModel.hideApp(app.packageName) },
-                            onViewChangelog = if (app.currentVersion != null) {
-                                { onNavigateToChangelog(app.packageName, app.appName) }
-                            } else null,
+                            onViewChangelog = actions.onViewChangelog,
                             isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -251,14 +215,78 @@ internal fun SuccessContent(
     }
 }
 
-private data class ConfirmAction(
-    val title: String,
-    val message: String,
-    val confirmLabel: String,
-    val onConfirm: () -> Unit,
-)
+private data class ConfirmAction(val title: String, val message: String, val confirmLabel: String, val onConfirm: () -> Unit)
 
-private fun openBetaEnrollment(context: Context, packageName: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/apps/testing/$packageName"))
-    context.startActivity(intent)
+/** The three optional row actions, each null when it does not apply to the app's current status. */
+private data class AppActions(val onEnroll: (() -> Unit)?, val onLeave: (() -> Unit)?, val onViewChangelog: (() -> Unit)?)
+
+/**
+ * Builds the enroll / leave / changelog callbacks for one app.
+ *
+ * Shared by both view modes so the two cannot drift. They previously had: list mode routed in-app
+ * enroll and leave through a confirmation dialog while grid mode called the ViewModel directly, so
+ * whether joining or leaving a beta asked first depended on which view the user happened to be in.
+ * Leaving is the one that stings — it drops the user from the programme and can cost them the beta
+ * build — and in grid mode it was reachable as a long-press followed by a single menu tap.
+ *
+ * Only the in-app path needs confirming. With in-app enrollment off, both actions open the Play
+ * page, which asks for its own confirmation before changing anything.
+ */
+@Composable
+private fun appActions(
+    app: AppWithBeta,
+    inAppEnrollmentEnabled: Boolean,
+    viewModel: HomeViewModel,
+    onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
+    onConfirm: (ConfirmAction) -> Unit,
+): AppActions {
+    val context = LocalContext.current
+    val enrollTitle = stringResource(R.string.home_enroll_confirm_title)
+    val enrollMessage = stringResource(R.string.home_enroll_confirm_message, app.appName)
+    val enrollLabel = stringResource(R.string.action_enroll)
+    val leaveTitle = stringResource(R.string.home_leave_confirm_title)
+    val leaveMessage = stringResource(R.string.home_leave_confirm_message, app.appName)
+    val leaveLabel = stringResource(R.string.action_leave)
+
+    return AppActions(
+        onEnroll = when {
+            app.status != BetaStatus.OPEN -> null
+
+            !inAppEnrollmentEnabled -> {
+                { context.openBetaEnrollment(app.packageName) }
+            }
+
+            else -> {
+                {
+                    onConfirm(
+                        ConfirmAction(
+                            title = enrollTitle,
+                            message = enrollMessage,
+                            confirmLabel = enrollLabel,
+                            onConfirm = { viewModel.enrollInApp(app.packageName) },
+                        ),
+                    )
+                }
+            }
+        },
+        onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
+            {
+                onConfirm(
+                    ConfirmAction(
+                        title = leaveTitle,
+                        message = leaveMessage,
+                        confirmLabel = leaveLabel,
+                        onConfirm = { viewModel.leaveApp(app.packageName) },
+                    ),
+                )
+            }
+        } else {
+            null
+        },
+        onViewChangelog = if (app.currentVersion != null) {
+            { onNavigateToChangelog(app.packageName, app.appName) }
+        } else {
+            null
+        },
+    )
 }
