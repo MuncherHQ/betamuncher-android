@@ -220,11 +220,24 @@ internal fun SuccessContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filteredApps, key = { it.packageName }) { app ->
+                        val enrollTitle = stringResource(R.string.home_enroll_confirm_title)
+                        val enrollMessage = stringResource(R.string.home_enroll_confirm_message, app.appName)
+                        val enrollLabel = stringResource(R.string.action_enroll)
+                        val leaveTitle = stringResource(R.string.home_leave_confirm_title)
+                        val leaveMessage = stringResource(R.string.home_leave_confirm_message, app.appName)
+                        val leaveLabel = stringResource(R.string.action_leave)
                         AppBetaGridItem(
                             app = app,
                             onEnroll = if (app.status == BetaStatus.OPEN) {
                                 if (inAppEnrollmentEnabled) {
-                                    { viewModel.enrollInApp(app.packageName) }
+                                    {
+                                        confirmAction = ConfirmAction(
+                                            title = enrollTitle,
+                                            message = enrollMessage,
+                                            confirmLabel = enrollLabel,
+                                            onConfirm = { viewModel.enrollInApp(app.packageName) },
+                                        )
+                                    }
                                 } else {
                                     { context.openBetaEnrollment(app.packageName) }
                                 }
@@ -232,7 +245,14 @@ internal fun SuccessContent(
                                 null
                             },
                             onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
-                                { viewModel.leaveApp(app.packageName) }
+                                {
+                                    confirmAction = ConfirmAction(
+                                        title = leaveTitle,
+                                        message = leaveMessage,
+                                        confirmLabel = leaveLabel,
+                                        onConfirm = { viewModel.leaveApp(app.packageName) },
+                                    )
+                                }
                             } else {
                                 null
                             },
