@@ -67,7 +67,7 @@ jobs:
           build-mode: manual
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6.2.0
 
       # Manual build mode: compile one flavor so CodeQL sees all sources. Since ADR-0012 both
       # flavors share every source file except the analytics/donation bindings, so the F-Droid
