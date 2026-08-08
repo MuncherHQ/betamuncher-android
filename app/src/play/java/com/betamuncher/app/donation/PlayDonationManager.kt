@@ -102,7 +102,7 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
 
             else -> scope.launch {
                 _messages.emit(
-                    result.debugMessage?.takeIf { it.isNotBlank() }
+                    result.debugMessage.takeIf { it.isNotBlank() }
                         ?: "Could not complete that (${result.responseCode})",
                 )
             }

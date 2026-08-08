@@ -5,7 +5,7 @@ composeBom = "2026.06.01"
 # Material3 1.5 alpha required: app uses ExperimentalMaterial3ExpressiveApi
 # (MaterialExpressiveTheme, LoadingIndicator, LinearWavyProgressIndicator,
 # FilledTonalButton expressive variants). Stable 1.4.0 lacks these APIs.
-material3 = "1.5.0-alpha24"
+material3 = "1.5.0-alpha25"
 composeGoogleFonts = "1.11.4"
 
 # AndroidX
@@ -32,13 +32,13 @@ okhttp = "5.4.0"
 coil = "2.7.0"
 
 # Analytics & Crash Reporting
-sentry = "8.48.0"
-sentryGradle = "6.0.0"
-posthog = "3.56.7"
-billing = "7.1.1"
+sentry = "8.51.0"
+sentryGradle = "6.17.0"
+posthog = "3.58.0"
+billing = "9.1.0"
 
 # Build plugins
-agp = "9.2.1"
+agp = "9.3.1"
 ksp = "2.3.10"
 
 # Quality tooling
@@ -52,7 +52,7 @@ junit = "4.13.2"
 mockk = "1.14.11"
 coroutinesTest = "1.11.0"
 turbine = "1.2.1"
-robolectric = "4.14.1"
+robolectric = "4.16.1"
 androidxTestCore = "1.7.0"
 
 [libraries]
