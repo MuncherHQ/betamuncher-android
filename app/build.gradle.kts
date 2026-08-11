@@ -280,10 +280,37 @@ sentry {
     tracingInstrumentation.enabled.set(false)
 }
 
+// Resolved here, during configuration, and captured as a plain Boolean — deliberately NOT read
+// inside the doFirst below.
+//
+// This project runs with org.gradle.configuration-cache=true. Touching the `android` extension from
+// a task action is not configuration-cache compatible: the Project is not available at execution
+// time, so the generated accessor is handed a null target and the build dies with
+//
+//     Parameter specified as non-null is null: method RuntimeKt.extensionOf, parameter target
+//
+// That happens while *reading* signingConfigs, i.e. before this guard can evaluate anything — so
+// `assemblePlayRelease` and `bundlePlayRelease` failed unconditionally, including when signing was
+// configured correctly, and reported a Gradle internals error instead of the actionable message
+// below. A captured Boolean serializes into the configuration cache without touching the extension.
+//
+// `signingConfigs` is populated earlier in this same script from local.properties, so it is fully
+// resolved by now; buildTypes.release performs the identical check to decide whether to attach the
+// config at all.
+val releaseSigningConfigured = android.signingConfigs.findByName("release")?.storeFile?.exists() == true
+
 tasks.matching { it.name == "bundlePlayRelease" || it.name == "assemblePlayRelease" }.configureEach {
+    // Copied into a local first. Referring to the script-level val directly from inside doFirst
+    // captures the *build script object* rather than the value, and the configuration cache has no
+    // script instance to hand back at execution time:
+    //
+    //     Cannot invoke "Build_gradle.getReleaseSigningConfigured()" because "this.this$0" is null
+    //
+    // configureEach runs during configuration, so reading it here is safe; the lambda below then
+    // closes over a plain Boolean.
+    val signingConfigured = releaseSigningConfigured
     doFirst {
-        val releaseSigning = android.signingConfigs.findByName("release")
-        if (releaseSigning?.storeFile?.exists() != true) {
+        if (!signingConfigured) {
             error(
                 "Release signing is not configured. Add RELEASE_* keys to local.properties " +
                     "(see local.properties.example) before building for Play Store upload.",
