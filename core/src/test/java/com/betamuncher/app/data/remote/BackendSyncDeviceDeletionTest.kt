@@ -178,14 +178,13 @@ class BackendSyncDeviceDeletionTest {
         every { call.execute() } returns response
     }
 
-    private fun response(code: Int): Response =
-        Response.Builder()
-            .request(Request.Builder().url("https://betamuncher.com/api/device").build())
-            .protocol(Protocol.HTTP_1_1)
-            .code(code)
-            .message(if (code in 200..299) "No Content" else "Error")
-            .body("".toResponseBody("application/json".toMediaType()))
-            .build()
+    private fun response(code: Int): Response = Response.Builder()
+        .request(Request.Builder().url("https://betamuncher.com/api/device").build())
+        .protocol(Protocol.HTTP_1_1)
+        .code(code)
+        .message(if (code in 200..299) "No Content" else "Error")
+        .body("".toResponseBody("application/json".toMediaType()))
+        .build()
 
     private fun hmacHex(key: ByteArray, message: String): String {
         val mac = Mac.getInstance("HmacSHA256")
