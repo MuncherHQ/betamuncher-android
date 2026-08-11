@@ -122,12 +122,28 @@ class BackendSyncDeviceDeletionTest {
 
     @Test
     fun `rejected requests are not retryable`() = runTest {
-        // 401 (bad signature) and 400 (malformed device id) fail identically on every replay.
-        listOf(400, 401).forEach { code ->
+        // 401 (bad signature), 400 (malformed device id) and 413 (a body that should not exist)
+        // fail identically on every replay.
+        listOf(400, 401, 413).forEach { code ->
             stub(response(code))
 
             val result = service.deleteDeviceData() as DeviceDataDeletionResult.Failed
             assertFalse("HTTP $code should not be retryable", result.retryable)
+        }
+    }
+
+    @Test
+    fun `throttling is retryable even though it is a 4xx`() = runTest {
+        // The backend throttles *failed authentications* per IP, not per device, so a user behind
+        // carrier NAT can be handed a 429 for someone else's probing. It arrives with a
+        // Retry-After: it means "later", not "never". Lumping it in with 400/401 abandoned a
+        // deletion the user explicitly asked for. 408 is transient for the same reason.
+        listOf(408, 429).forEach { code ->
+            stub(response(code))
+
+            val result = service.deleteDeviceData() as DeviceDataDeletionResult.Failed
+            assertTrue("HTTP $code should be retryable", result.retryable)
+            assertEquals(code, result.code)
         }
     }
 
