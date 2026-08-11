@@ -98,9 +98,17 @@ class BackendSyncService @Inject constructor(
             okHttpClient.newCall(request).execute().use { response ->
                 when {
                     response.isSuccessful -> DeviceDataDeletionResult.Deleted
-                    // 4xx means the backend rejected *this* request (bad signature, malformed id).
-                    // Replaying it verbatim would be rejected the same way, so don't spin on it.
-                    response.code in 400..499 ->
+                    // "Come back later", not "no": the backend sends 429 with a Retry-After when
+                    // the caller's IP has tripped the failed-auth throttle. That counter is keyed
+                    // on IP rather than device, so a user behind carrier NAT can be throttled by
+                    // someone else's probing -- treating it as permanent would abandon a deletion
+                    // the user asked for, which is the exact failure this worker exists to avoid.
+                    response.code in RETRY_LATER_CODES ->
+                        DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
+                    // Any other 4xx means the backend rejected *this* request (bad signature,
+                    // malformed id). Replaying it verbatim would be rejected the same way, so
+                    // don't spin on it.
+                    response.code in HTTP_CLIENT_ERRORS ->
                         DeviceDataDeletionResult.Failed(retryable = false, code = response.code)
                     else -> DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
                 }.also {
@@ -167,6 +175,16 @@ class BackendSyncService @Inject constructor(
         private const val MAX_APPS_PER_REQUEST = 500
         private const val HTTP_UNAUTHORIZED = 401
         private const val JSON_CONTENT_TYPE = "application/json"
+
+        /** 4xx: the backend rejected this specific request. */
+        private val HTTP_CLIENT_ERRORS = 400..499
+
+        /**
+         * The 4xx codes that are transient despite being 4xx — 408 Request Timeout and 429 Too
+         * Many Requests. Both mean the same request can succeed later, so they belong with the
+         * 5xx-style retries rather than with the permanent rejections.
+         */
+        private val RETRY_LATER_CODES = setOf(408, 429)
 
         /** DELETE /api/device carries no body, and the signature covers that empty body. */
         internal const val EMPTY_BODY = ""
