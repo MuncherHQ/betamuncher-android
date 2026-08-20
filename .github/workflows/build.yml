@@ -42,6 +42,16 @@ jobs:
           name: fdroid-apks
           path: app/build/outputs/apk/fdroid/**/*.apk
           if-no-files-found: warn
+          # Shorter than the repo-wide 14 days, because these are ~24MB per build and
+          # every push produces one. At 90-day retention they reached 1.7GB and filled
+          # the MuncherHQ org's shared artifact storage, which then broke *other*
+          # repos: uploads org-wide started failing with "Artifact storage quota has
+          # been hit", including the gitleaks SARIF on betamuncher-web.
+          #
+          # Three days keeps an APK grabbable for testing right after a build. A build
+          # meant to be kept goes through release.yml, which publishes to GitHub
+          # Releases -- those assets do not expire and do not count against this quota.
+          retention-days: 3
 
       - name: Build Play debug APK
         run: ./gradlew assemblePlayDebug
