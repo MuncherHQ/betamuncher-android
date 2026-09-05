@@ -12,8 +12,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.DeviceDataDeletionResult
-import com.betamuncher.app.data.remote.DeviceIdStore
-import com.betamuncher.app.data.remote.SyncSigningKeyStore
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,35 +32,19 @@ class DeviceDataDeletionWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val backendSyncService: BackendSyncService,
-    private val deviceIdStore: DeviceIdStore,
-    private val syncSigningKeyStore: SyncSigningKeyStore,
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result =
-        when (val result = backendSyncService.deleteDeviceData()) {
-            is DeviceDataDeletionResult.Deleted -> {
-                // Only now — the delete is signed with the *current* identity, so rotating any
-                // earlier would sign the request with a key the backend cannot match and strand
-                // the very data the user asked to remove.
-                rotateIdentity()
-                Result.success()
+    override suspend fun doWork(): Result = when (val result = backendSyncService.deleteDeviceData()) {
+        // BackendSyncService rotates inside the same exclusion window as the deletion,
+        // so an in-flight upload cannot restore data between erasure and identity retirement.
+        is DeviceDataDeletionResult.Deleted -> Result.success()
+
+        is DeviceDataDeletionResult.Failed ->
+            if (result.retryable && runAttemptCount < MAX_ATTEMPTS) {
+                Result.retry()
+            } else {
+                Result.failure()
             }
-
-            is DeviceDataDeletionResult.Failed ->
-                if (result.retryable && runAttemptCount < MAX_ATTEMPTS) {
-                    Result.retry()
-                } else {
-                    Result.failure()
-                }
-        }
-
-    /**
-     * Replaces both halves of the crowdsource identity so a later re-enable starts fresh instead
-     * of re-attaching to the identity whose data was just deleted.
-     */
-    private fun rotateIdentity() {
-        deviceIdStore.rotateDeviceId()
-        syncSigningKeyStore.rotateSecret()
     }
 
     companion object {
@@ -82,9 +64,7 @@ class DeviceDataDeletionWorker @AssistedInject constructor(
  * Enqueues [DeviceDataDeletionWorker]. Injected rather than called statically so callers (and
  * their tests) do not have to reach for a real [WorkManager].
  */
-class DeviceDataDeletionScheduler @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-) {
+class DeviceDataDeletionScheduler @Inject constructor(@param:ApplicationContext private val context: Context) {
 
     fun requestDeletion() {
         val constraints = Constraints.Builder()

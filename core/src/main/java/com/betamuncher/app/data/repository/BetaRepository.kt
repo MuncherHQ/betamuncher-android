@@ -11,13 +11,13 @@ import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
+import javax.inject.Singleton
 
-data class SyncResult(
-    val newOpenCount: Int,
-    val slotOpenedCount: Int,
-)
+data class SyncResult(val newOpenCount: Int, val slotOpenedCount: Int)
 
+@Singleton
 class BetaRepository @Inject constructor(
     private val betaDao: BetaDao,
     private val betaVersionDao: BetaVersionDao,
@@ -31,30 +31,53 @@ class BetaRepository @Inject constructor(
 
     fun getAllBetaStatusFlow(): Flow<List<BetaStatusEntity>> = betaDao.getAllFlow()
 
-    suspend fun getAllBetaStatuses(): List<BetaStatusEntity> = betaDao.getAll()
+    suspend fun getAllBetaStatuses(): List<BetaStatusEntity> = betaDao.getAllVisible()
 
-    suspend fun setHidden(packageName: String, hidden: Boolean) =
-        betaDao.setHidden(packageName, hidden)
+    suspend fun setHidden(packageName: String, hidden: Boolean) = betaDao.setHidden(packageName, hidden)
+
+    /**
+     * Persist the canonical Play status verified by a successful enroll/leave action.
+     * Advance each cache timestamp even within the same millisecond. Scans compare their
+     * original timestamp with the transaction's fresh row before merging, so an older Play
+     * response cannot restore the pre-enrollment status and this write need not wait for a scan.
+     */
+    suspend fun recordEnrollmentStatus(packageName: String, status: BetaStatus) {
+        db.withTransaction<Unit> {
+            val now = System.currentTimeMillis()
+            betaDao.getByPackage(packageName)?.let { existing ->
+                betaDao.upsertAll(
+                    listOf(
+                        existing.copy(
+                            status = status.name,
+                            checkedAt = maxOf(now, existing.checkedAt + 1),
+                            previousStatus = existing.status,
+                            slotOpenedNotifiedAt = slotNotificationAfterStatus(status, existing),
+                        ),
+                    ),
+                )
+            }
+            wishlistDao.getByPackage(packageName)?.let { existing ->
+                wishlistDao.upsert(
+                    existing.copy(
+                        currentStatus = status.name,
+                        lastCheckedAt = maxOf(now, (existing.lastCheckedAt ?: 0L) + 1),
+                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt else null,
+                    ),
+                )
+            }
+        }
+    }
 
     /**
      * Full sync: scan installed apps, check beta status for each, update DB.
      * Returns [SyncResult] with counts of newly discovered open betas and slot openings.
+     * Waits for an active scan, then re-evaluates the current cache before checking packages.
      */
-    suspend fun syncAll(
-        onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
-    ): SyncResult {
-        // Skip if a sync is already in flight (e.g. Worker + ViewModel racing)
-        if (!syncMutex.tryLock()) return SyncResult(0, 0)
-        return try {
-            doSyncAll(onProgress)
-        } finally {
-            syncMutex.unlock()
-        }
+    suspend fun syncAll(onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): SyncResult = syncMutex.withLock {
+        doSyncAll(onProgress)
     }
 
-    private suspend fun doSyncAll(
-        onProgress: (checked: Int, total: Int) -> Unit,
-    ): SyncResult {
+    private suspend fun doSyncAll(onProgress: (checked: Int, total: Int) -> Unit): SyncResult {
         val installed = appRepository.getInstalledUserApps()
         val installedPackages = installed.map { it.packageName }
 
@@ -69,10 +92,7 @@ class BetaRepository @Inject constructor(
         // Filter to packages that need rechecking (stale or missing cache)
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
-            val existing = existingMap[app.packageName]
-            existing == null ||
-                existing.status == BetaStatus.UNKNOWN.name ||
-                (now - existing.checkedAt) > CACHE_MAX_AGE
+            needsStatusCheck(existingMap[app.packageName], now)
         }
 
         if (toCheck.isEmpty()) {
@@ -98,6 +118,8 @@ class BetaRepository @Inject constructor(
             for ((pkg, betaInfo) in results) {
                 val app = installed.firstOrNull { it.packageName == pkg } ?: continue
                 val existing = freshMap[pkg]
+                // A verified enrollment may have updated this package during the network phase.
+                if (existing?.checkedAt != existingMap[pkg]?.checkedAt) continue
 
                 if (betaInfo.status == BetaStatus.OPEN && existing?.status != "OPEN") {
                     newOpenCount++
@@ -125,8 +147,8 @@ class BetaRepository @Inject constructor(
                         status = betaInfo.status.name,
                         checkedAt = now,
                         notifiedAt = existing?.notifiedAt,
-                        previousStatus = existing?.status,
-                        slotOpenedNotifiedAt = existing?.slotOpenedNotifiedAt,
+                        previousStatus = previousStatusAfterSync(betaInfo.status, existing),
+                        slotOpenedNotifiedAt = slotNotificationAfterStatus(betaInfo.status, existing),
                         isHidden = existing?.isHidden ?: false,
                         currentVersion = betaInfo.version ?: existing?.currentVersion,
                         versionCode = betaInfo.versionCode ?: existing?.versionCode,
@@ -147,26 +169,18 @@ class BetaRepository @Inject constructor(
      * Sync wishlist items: check beta status for each wishlisted package.
      * Returns count of newly discovered open betas in wishlist.
      *
-     * Mirrors [syncAll]'s protections: guarded by [syncMutex] (dropped if a sync is already
-     * in flight), skips packages checked within [CACHE_MAX_AGE], and writes results in a
-     * single transaction.
+     * Mirrors [syncAll]'s protections: waits for [syncMutex], skips packages checked within
+     * [CACHE_MAX_AGE], and writes results in a single transaction. Waiting preserves immediate
+     * checks for newly added wishlist items even when a foreground scan is already running.
      */
-    suspend fun syncWishlist(
-        onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
-    ): Int {
-        if (!syncMutex.tryLock()) return 0
-        return try {
-            doSyncWishlist(onProgress)
-        } finally {
-            syncMutex.unlock()
-        }
+    suspend fun syncWishlist(onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): Int = syncMutex.withLock {
+        doSyncWishlist(onProgress)
     }
 
-    private suspend fun doSyncWishlist(
-        onProgress: (checked: Int, total: Int) -> Unit,
-    ): Int {
+    private suspend fun doSyncWishlist(onProgress: (checked: Int, total: Int) -> Unit): Int {
         val wishlistItems = wishlistDao.getAll()
         if (wishlistItems.isEmpty()) return 0
+        val existingMap = wishlistItems.associateBy { it.packageName }
 
         val now = System.currentTimeMillis()
         val toCheck = wishlistItems.filter { item ->
@@ -187,8 +201,11 @@ class BetaRepository @Inject constructor(
 
         var newOpenCount = 0
         db.withTransaction {
+            // An item may have been removed or renamed while Play requests were in flight.
+            val freshMap = wishlistDao.getAll().associateBy { it.packageName }
             for ((pkg, status) in results) {
-                val existing = wishlistItems.firstOrNull { it.packageName == pkg } ?: continue
+                val existing = freshMap[pkg] ?: continue
+                if (existing.lastCheckedAt != existingMap[pkg]?.lastCheckedAt) continue
 
                 if (status == BetaStatus.OPEN && existing.currentStatus != "OPEN") {
                     newOpenCount++
@@ -203,9 +220,8 @@ class BetaRepository @Inject constructor(
                         // slot notifiable again. getUnnotifiedOpenWishlist() matches on
                         // `notifiedAt IS NULL`, so carrying the stamp forward unconditionally
                         // meant an OPEN -> FULL -> OPEN wishlist item was announced once and then
-                        // silently never again. beta_status gets this via its previousStatus
-                        // transition check (BetaDao.getSlotOpenedBetas); the wishlist table has no
-                        // previousStatus column, so the stamp itself carries the state.
+                        // silently never again. Installed apps reset their slot notification
+                        // stamp on the same transition.
                         notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt else null,
                     ),
                 )
@@ -217,5 +233,20 @@ class BetaRepository @Inject constructor(
 
     companion object {
         private const val CACHE_MAX_AGE = 6 * 60 * 60 * 1000L // 6 hours
+
+        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean =
+            existing == null || existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+
+        private fun slotNotificationAfterStatus(status: BetaStatus, existing: BetaStatusEntity?): Long? =
+            if (status == BetaStatus.OPEN) existing?.slotOpenedNotifiedAt else null
+
+        private fun previousStatusAfterSync(status: BetaStatus, existing: BetaStatusEntity?): String? =
+            if (status == BetaStatus.OPEN && existing?.status == "OPEN") {
+                // Keep the opening while its slot remains available. Notification acknowledgement
+                // must not consume auto-enrollment eligibility after a failed attempt or later opt-in.
+                existing.previousStatus?.takeIf { it in listOf("FULL", "NONE") } ?: existing.status
+            } else {
+                existing?.status
+            }
     }
 }

@@ -11,13 +11,21 @@ import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
 import com.betamuncher.app.data.remote.BetaInfo
 import io.mockk.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BetaRepositoryTest {
 
     private val betaDao = mockk<BetaDao>()
@@ -47,6 +55,125 @@ class BetaRepositoryTest {
         coEvery { betaDao.removeUninstalled(any()) } just Runs
 
         repository = BetaRepository(betaDao, betaVersionDao, wishlistDao, betaChecker, appRepository, db)
+    }
+
+    @After
+    fun tearDown() {
+        unmockkStatic("androidx.room.RoomDatabaseKt")
+    }
+
+    @Test
+    fun `home snapshot excludes hidden apps just like its observer`() = runTest {
+        val visible = entity("com.visible", "OPEN")
+        coEvery { betaDao.getAllVisible() } returns listOf(visible)
+
+        assertEquals(listOf(visible), repository.getAllBetaStatuses())
+
+        coVerify(exactly = 0) { betaDao.getAll() }
+    }
+
+    @Test
+    fun `verified enrollment updates installed and wishlist cache immediately`() = runTest {
+        val installed = entity("com.example.a", "OPEN").copy(
+            isHidden = true,
+            slotOpenedNotifiedAt = 123L,
+        )
+        val wished = WishlistEntity(packageName = "com.example.a", addedAt = 1, currentStatus = "OPEN")
+        coEvery { betaDao.getByPackage("com.example.a") } returns installed
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns wished
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
+
+        coVerify {
+            betaDao.upsertAll(
+                match {
+                    it.single().status == "ENROLLED" && it.single().isHidden &&
+                        it.single().slotOpenedNotifiedAt == null
+                },
+            )
+            wishlistDao.upsert(match { it.currentStatus == "ENROLLED" && it.lastCheckedAt != null })
+        }
+        coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any()) }
+    }
+
+    @Test
+    fun `verified leave persists the returned FULL status instead of assuming OPEN`() = runTest {
+        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "ENROLLED")
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns null
+
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.FULL)
+
+        coVerify { betaDao.upsertAll(match { it.single().status == "FULL" }) }
+    }
+
+    @Test
+    fun `verified enrollment is immediate and an older installed scan cannot overwrite it`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var current = entity("com.example.a", "OPEN", checkedAt = 0L)
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.a", "App A"),
+        )
+        coEvery { betaDao.getAll() } coAnswers { listOf(current) }
+        coEvery { betaDao.getByPackage("com.example.a") } coAnswers { current }
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns null
+        coEvery { betaDao.upsertAll(any()) } answers {
+            firstArg<List<BetaStatusEntity>>().singleOrNull()?.let { current = it }
+            Unit
+        }
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+            started.complete(Unit)
+            release.await()
+            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+        }
+        val scan = async { repository.syncAll() }
+        started.await()
+        val enrollment = async { repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED) }
+        runCurrent()
+        assertTrue(enrollment.isCompleted)
+        assertEquals("ENROLLED", current.status)
+
+        release.complete(Unit)
+        scan.await()
+        enrollment.await()
+
+        assertEquals("ENROLLED", current.status)
+    }
+
+    @Test
+    fun `wishlist check cannot overwrite a verified enrollment during the request`() = runTest {
+        var current = WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN")
+        coEvery { betaDao.getByPackage("com.wish") } returns null
+        coEvery { wishlistDao.getByPackage("com.wish") } coAnswers { current }
+        coEvery { wishlistDao.getAll() } coAnswers { listOf(current) }
+        coEvery { wishlistDao.upsert(any()) } answers { current = firstArg() }
+        coEvery { betaChecker.checkBatch(any(), any()) } coAnswers {
+            repository.recordEnrollmentStatus("com.wish", BetaStatus.ENROLLED)
+            mapOf("com.wish" to BetaStatus.OPEN)
+        }
+
+        assertEquals(0, repository.syncWishlist())
+
+        assertEquals("ENROLLED", current.currentStatus)
+        coVerify(exactly = 1) { wishlistDao.upsert(any()) }
+    }
+
+    @Test
+    fun `verified status advances cache timestamps even if the clock has not advanced`() = runTest {
+        val timestamp = System.currentTimeMillis() + 1_000L
+        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN", timestamp)
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
+            packageName = "com.example.a",
+            addedAt = 1,
+            lastCheckedAt = timestamp,
+        )
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
+
+        coVerify { betaDao.upsertAll(match { it.single().checkedAt > timestamp }) }
+        coVerify { wishlistDao.upsert(match { (it.lastCheckedAt ?: 0L) > timestamp }) }
     }
 
     @Test
@@ -102,6 +229,58 @@ class BetaRepositoryTest {
 
         assertEquals(1, result.newOpenCount)
         assertEquals(0, result.slotOpenedCount)
+    }
+
+    @Test
+    fun `slot opening survives repeated scans even after notification is acknowledged`() = runTest {
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.a", "App A"),
+        )
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
+            "com.example.a" to BetaInfo(BetaStatus.OPEN),
+        )
+        for (closedStatus in listOf("FULL", "NONE")) {
+            var current = entity("com.example.a", closedStatus, checkedAt = 0L)
+            coEvery { betaDao.getAll() } coAnswers { listOf(current) }
+            coEvery { betaDao.upsertAll(any()) } answers {
+                current = firstArg<List<BetaStatusEntity>>().single()
+            }
+
+            assertEquals(1, repository.syncAll().slotOpenedCount)
+            current = current.copy(checkedAt = 0L)
+            assertEquals(0, repository.syncAll().slotOpenedCount)
+
+            assertEquals(closedStatus, current.previousStatus)
+            assertNull(current.slotOpenedNotifiedAt)
+
+            current = current.copy(checkedAt = 0L, slotOpenedNotifiedAt = 123L)
+            repository.syncAll()
+
+            assertEquals(closedStatus, current.previousStatus)
+            assertEquals(123L, current.slotOpenedNotifiedAt)
+        }
+    }
+
+    @Test
+    fun `manual leave followed by open scans does not create auto-enrollment eligibility`() = runTest {
+        var current = entity("com.example.a", "ENROLLED", checkedAt = 0L)
+        coEvery { betaDao.getByPackage("com.example.a") } coAnswers { current }
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns null
+        coEvery { betaDao.getAll() } coAnswers { listOf(current) }
+        coEvery { betaDao.upsertAll(any()) } answers {
+            current = firstArg<List<BetaStatusEntity>>().single()
+        }
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(InstalledApp("com.example.a", "App A"))
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.OPEN)
+        assertEquals("ENROLLED", current.previousStatus)
+
+        repeat(2) {
+            current = current.copy(checkedAt = 0L)
+            assertEquals(0, repository.syncAll().slotOpenedCount)
+            assertEquals("OPEN", current.previousStatus)
+        }
     }
 
     @Test
@@ -187,33 +366,100 @@ class BetaRepositoryTest {
     }
 
     @Test
-    fun `syncAll returns 0 counts when concurrent sync already running`() = runTest {
-        val field = BetaRepository::class.java.getDeclaredField("syncMutex")
-        field.isAccessible = true
-        val mutex = field.get(repository) as kotlinx.coroutines.sync.Mutex
-        mutex.lock()
-
-        try {
-            val result = repository.syncAll()
-            assertEquals(SyncResult(0, 0), result)
-            coVerify(exactly = 0) { appRepository.getInstalledUserApps() }
-        } finally {
-            mutex.unlock()
+    fun `wishlist check queued during foreground scan processes the newly added item`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.installed", "Installed"),
+        )
+        coEvery { betaDao.getAll() } returns emptyList()
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+            started.complete(Unit)
+            release.await()
+            mapOf("com.installed" to BetaInfo(BetaStatus.OPEN))
         }
+        val foreground = async { repository.syncAll() }
+        started.await()
+        val wish = WishlistEntity(packageName = "com.wish", addedAt = 1)
+        coEvery { wishlistDao.getAll() } returns listOf(wish)
+        coEvery { wishlistDao.upsert(any()) } just Runs
+        coEvery { betaChecker.checkBatch(any(), any()) } returns mapOf("com.wish" to BetaStatus.OPEN)
+
+        val wishlist = async { repository.syncWishlist() }
+        runCurrent()
+        assertFalse(wishlist.isCompleted)
+        coVerify(exactly = 0) { betaChecker.checkBatch(any(), any()) }
+
+        release.complete(Unit)
+        foreground.await()
+        assertEquals(1, wishlist.await())
+        coVerify(exactly = 1) { betaChecker.checkBatch(listOf("com.wish"), any()) }
+        coVerify { wishlistDao.upsert(match { it.packageName == "com.wish" && it.currentStatus == "OPEN" }) }
     }
 
-    private fun entity(
-        packageName: String,
-        status: String,
-        checkedAt: Long = System.currentTimeMillis(),
-        versionCode: Long? = null,
-    ) = BetaStatusEntity(
-        packageName = packageName,
-        appName = packageName,
-        status = status,
-        checkedAt = checkedAt,
-        versionCode = versionCode,
-    )
+    @Test
+    fun `queued sync waits for foreground scan and reuses its fresh cache`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var cached = emptyList<BetaStatusEntity>()
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.a", "App A"),
+        )
+        coEvery { betaDao.getAll() } coAnswers { cached }
+        coEvery { betaDao.upsertAll(any()) } answers { cached = firstArg() }
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+            started.complete(Unit)
+            release.await()
+            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+        }
+        val foreground = async { repository.syncAll() }
+        started.await()
+
+        val background = async { repository.syncAll() }
+        runCurrent()
+        assertFalse(background.isCompleted)
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any()) }
+
+        release.complete(Unit)
+        assertEquals(SyncResult(1, 0), foreground.await())
+        assertEquals(SyncResult(0, 0), background.await())
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any()) }
+    }
+
+    @Test
+    fun `installed app slot notification resets across two opening cycles`() = runTest {
+        var current = entity("com.example.a", "FULL", checkedAt = 0L)
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.a", "App A"),
+        )
+        coEvery { betaDao.getAll() } coAnswers { listOf(current) }
+        coEvery { betaDao.upsertAll(any()) } answers { current = firstArg<List<BetaStatusEntity>>().single() }
+        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returnsMany listOf(
+            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)),
+            mapOf("com.example.a" to BetaInfo(BetaStatus.FULL)),
+            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)),
+        )
+
+        assertEquals(1, repository.syncAll().slotOpenedCount)
+        current = current.copy(slotOpenedNotifiedAt = 123L, checkedAt = 0L)
+
+        repository.syncAll()
+        assertNull(current.slotOpenedNotifiedAt)
+        current = current.copy(checkedAt = 0L)
+
+        assertEquals(1, repository.syncAll().slotOpenedCount)
+        assertEquals("FULL", current.previousStatus)
+        assertNull(current.slotOpenedNotifiedAt)
+    }
+
+    private fun entity(packageName: String, status: String, checkedAt: Long = System.currentTimeMillis(), versionCode: Long? = null) =
+        BetaStatusEntity(
+            packageName = packageName,
+            appName = packageName,
+            status = status,
+            checkedAt = checkedAt,
+            versionCode = versionCode,
+        )
 
     // ------------------------------------------------------- wishlist re-open (ADR-0012)
 
@@ -259,5 +505,35 @@ class BetaRepositoryTest {
         repository.syncWishlist()
 
         assertEquals(999L, saved.single().notifiedAt)
+    }
+
+    @Test
+    fun `wishlist sync does not restore an item removed during the check`() = runTest {
+        val original = WishlistEntity(packageName = "com.wish", addedAt = 1)
+        coEvery { wishlistDao.getAll() } returnsMany listOf(listOf(original), emptyList())
+        coEvery { betaChecker.checkBatch(any(), any()) } returns mapOf("com.wish" to BetaStatus.OPEN)
+
+        assertEquals(0, repository.syncWishlist())
+
+        coVerify(exactly = 0) { wishlistDao.upsert(any()) }
+    }
+
+    @Test
+    fun `wishlist sync preserves a name and notification changed during the check`() = runTest {
+        val original = WishlistEntity(
+            packageName = "com.wish",
+            addedAt = 1,
+            currentStatus = "OPEN",
+        )
+        val fresh = original.copy(appName = "New name", notifiedAt = 123L)
+        coEvery { wishlistDao.getAll() } returnsMany listOf(listOf(original), listOf(fresh))
+        coEvery { betaChecker.checkBatch(any(), any()) } returns mapOf("com.wish" to BetaStatus.OPEN)
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        repository.syncWishlist()
+
+        coVerify {
+            wishlistDao.upsert(match { it.appName == "New name" && it.notifiedAt == 123L })
+        }
     }
 }

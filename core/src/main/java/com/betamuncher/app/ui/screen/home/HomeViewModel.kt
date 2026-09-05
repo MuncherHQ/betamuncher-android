@@ -5,8 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
-import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.model.SortOption
+import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.EnrollmentResult
@@ -16,8 +16,13 @@ import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,17 +30,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class ViewMode { LIST, GRID }
 
 sealed interface HomeUiState {
-    data class Loading(
-        val progress: Float = 0f,
-        val checked: Int = 0,
-        val total: Int = 0,
-    ) : HomeUiState
+    data class Loading(val progress: Float = 0f, val checked: Int = 0, val total: Int = 0) : HomeUiState
 
     data class Success(
         val apps: List<AppWithBeta>,
@@ -60,8 +62,11 @@ sealed interface HomeUiState {
                     compareBy<AppWithBeta> { it.status.ordinal }
                         .thenBy { it.appName.lowercase() },
                 )
+
                 SortOption.NAME_ASC -> filtered.sortedBy { it.appName.lowercase() }
+
                 SortOption.NAME_DESC -> filtered.sortedByDescending { it.appName.lowercase() }
+
                 SortOption.RECENTLY_CHECKED -> filtered.sortedByDescending { it.checkedAt }
             }
         }
@@ -101,12 +106,20 @@ class HomeViewModel @Inject constructor(
 
     private var initialSortOption = SortOption.STATUS
     private var initialViewMode = ViewMode.LIST
+    private var refreshJob: Job? = null
+    private val enrollmentJobs = mutableSetOf<Job>()
 
     init {
         // Restore saved search/filter state after process death
         val savedSearchQuery = savedStateHandle.get<String>("searchQuery") ?: ""
         val savedStatuses = savedStateHandle.get<Array<String>>("selectedStatuses")
-            ?.mapNotNull { name -> try { BetaStatus.valueOf(name) } catch (_: Exception) { null } }
+            ?.mapNotNull { name ->
+                try {
+                    BetaStatus.valueOf(name)
+                } catch (_: Exception) {
+                    null
+                }
+            }
             ?.toSet() ?: emptySet()
 
         // Load preferences FIRST, then start Room observer — prevents race where
@@ -114,10 +127,18 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val prefs = userPreferencesRepository.getHomePreferences()
             initialSortOption = prefs.sortOption?.let {
-                try { SortOption.valueOf(it) } catch (_: Exception) { null }
+                try {
+                    SortOption.valueOf(it)
+                } catch (_: Exception) {
+                    null
+                }
             } ?: SortOption.STATUS
             initialViewMode = prefs.viewMode?.let {
-                try { ViewMode.valueOf(it) } catch (_: Exception) { null }
+                try {
+                    ViewMode.valueOf(it)
+                } catch (_: Exception) {
+                    null
+                }
             } ?: ViewMode.LIST
 
             syncScheduler.schedulePeriodicSync(prefs.checkIntervalHours)
@@ -136,8 +157,12 @@ class HomeViewModel @Inject constructor(
                     }
                 }
                 .collect { apps ->
-                    if (apps.isNotEmpty()) {
-                        val current = _uiState.value
+                    val current = _uiState.value
+                    // Empty is a real update when the last visible app is hidden. Preserve
+                    // auth/error states and let refresh finish the initial empty loading state.
+                    if (current is HomeUiState.Success ||
+                        (apps.isNotEmpty() && current is HomeUiState.Loading)
+                    ) {
                         _uiState.value = if (current is HomeUiState.Success) {
                             current.copy(apps = apps)
                         } else {
@@ -169,23 +194,29 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             // checkLoggedIn() (not isLoggedIn()) — this is an EncryptedSharedPreferences read,
             // and refresh() is called from init on the main thread. The blocking variant is a
             // StrictMode disk-read violation there.
             if (!sessionRepository.checkLoggedIn()) {
-                _uiState.value = HomeUiState.NeedAuth
+                authenticationRequired()
                 return@launch
             }
 
             _uiState.value = HomeUiState.Loading()
             try {
+                val refreshContext = coroutineContext
                 betaRepository.syncAll { checked, total ->
-                    _uiState.value = HomeUiState.Loading(
-                        progress = if (total > 0) checked.toFloat() / total else 0f,
-                        checked = checked,
-                        total = total,
-                    )
+                    // A Play callback may arrive after enrollment invalidated this session.
+                    _uiState.update {
+                        refreshContext.ensureActive()
+                        HomeUiState.Loading(
+                            progress = if (total > 0) checked.toFloat() / total else 0f,
+                            checked = checked,
+                            total = total,
+                        )
+                    }
                 }
                 // When all results were cached, Room Flow won't emit (no DB write happened).
                 // Explicitly transition to Success by reading current DB state.
@@ -202,7 +233,13 @@ class HomeViewModel @Inject constructor(
                     // Preserve search/filter from SavedStateHandle if available
                     val restoredQuery = savedStateHandle.get<String>("searchQuery") ?: ""
                     val restoredStatuses = savedStateHandle.get<Array<String>>("selectedStatuses")
-                        ?.mapNotNull { name -> try { BetaStatus.valueOf(name) } catch (_: Exception) { null } }
+                        ?.mapNotNull { name ->
+                            try {
+                                BetaStatus.valueOf(name)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
                         ?.toSet() ?: emptySet()
                     _uiState.value = HomeUiState.Success(
                         apps = apps,
@@ -224,7 +261,9 @@ class HomeViewModel @Inject constructor(
                     analyticsManager.addBreadcrumb("Sync completed: ${currentState.apps.size} apps", "sync")
                 }
             } catch (_: AuthenticationRequiredException) {
-                _uiState.value = HomeUiState.NeedAuth
+                authenticationRequired()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Error(
                     message = e.message ?: "Failed to check betas",
@@ -287,93 +326,152 @@ class HomeViewModel @Inject constructor(
     }
 
     fun enrollInApp(packageName: String) {
-        viewModelScope.launch {
+        launchEnrollment {
+            if (packageName in _enrollingPackages.value) return@launchEnrollment
             // Fix 16: Atomic update
             _enrollingPackages.update { it + packageName }
-            when (val result = enrollmentService.enroll(packageName)) {
-                is EnrollmentResult.Success -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in beta"))
-                    analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                    delay(2000)
-                    refresh()
+            try {
+                val result = enrollmentService.enroll(packageName)
+                coroutineContext.ensureActive()
+                when (result) {
+                    is EnrollmentResult.Success -> {
+                        betaRepository.recordEnrollmentStatus(packageName, result.status)
+                        _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in beta"))
+                        analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
+                        delay(2000)
+                        refresh()
+                    }
+
+                    is EnrollmentResult.Error -> {
+                        _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
+                    }
+
+                    is EnrollmentResult.RateLimited -> {
+                        _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
+                    }
+
+                    is EnrollmentResult.NoCookies -> {
+                        authenticationRequired()
+                    }
                 }
-                is EnrollmentResult.Error -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
-                }
-                is EnrollmentResult.RateLimited -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
-                }
-                is EnrollmentResult.NoCookies -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
-                }
+            } finally {
+                _enrollingPackages.update { it - packageName }
             }
-            _enrollingPackages.update { it - packageName }
         }
     }
 
     fun leaveApp(packageName: String) {
-        viewModelScope.launch {
+        launchEnrollment {
+            if (packageName in _enrollingPackages.value) return@launchEnrollment
             _enrollingPackages.update { it + packageName }
-            when (val result = enrollmentService.leave(packageName)) {
-                is EnrollmentResult.Success -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Success("Left beta program"))
-                    analyticsManager.capture("beta_left", mapOf("package" to packageName))
-                    delay(2000)
-                    refresh()
+            try {
+                val result = enrollmentService.leave(packageName)
+                coroutineContext.ensureActive()
+                when (result) {
+                    is EnrollmentResult.Success -> {
+                        betaRepository.recordEnrollmentStatus(packageName, result.status)
+                        _enrollmentEvents.send(EnrollmentEvent.Success("Left beta program"))
+                        analyticsManager.capture("beta_left", mapOf("package" to packageName))
+                        delay(2000)
+                        refresh()
+                    }
+
+                    is EnrollmentResult.Error -> {
+                        _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
+                    }
+
+                    is EnrollmentResult.RateLimited -> {
+                        _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
+                    }
+
+                    is EnrollmentResult.NoCookies -> {
+                        authenticationRequired()
+                    }
                 }
-                is EnrollmentResult.Error -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
-                }
-                is EnrollmentResult.RateLimited -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
-                }
-                is EnrollmentResult.NoCookies -> {
-                    _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
-                }
+            } finally {
+                _enrollingPackages.update { it - packageName }
             }
-            _enrollingPackages.update { it - packageName }
         }
     }
 
     fun enrollAll(packages: List<String>) {
-        viewModelScope.launch {
+        launchEnrollment {
             for (packageName in packages) {
+                if (packageName in _enrollingPackages.value) continue
                 _enrollingPackages.update { it + packageName }
-                when (val result = enrollmentService.enroll(packageName)) {
-                    is EnrollmentResult.Success -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
-                        analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                    }
-                    is EnrollmentResult.Error -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: ${result.message}"))
-                    }
-                    is EnrollmentResult.RateLimited -> {
-                        // Shouldn't happen given the inter-package spacing below, but retry once
-                        // as a safety net against clock granularity.
-                        delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
-                        when (val retry = enrollmentService.enroll(packageName)) {
-                            is EnrollmentResult.Success -> {
-                                _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
-                                analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                            }
-                            else -> {
-                                _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: retry failed"))
+                try {
+                    val result = enrollmentService.enroll(packageName)
+                    coroutineContext.ensureActive()
+                    when (result) {
+                        is EnrollmentResult.Success -> {
+                            betaRepository.recordEnrollmentStatus(packageName, result.status)
+                            _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
+                            analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
+                        }
+
+                        is EnrollmentResult.Error -> {
+                            _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: ${result.message}"))
+                        }
+
+                        is EnrollmentResult.RateLimited -> {
+                            // Shouldn't happen given the inter-package spacing below, but retry once
+                            // as a safety net against clock granularity.
+                            delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
+                            val retry = enrollmentService.enroll(packageName)
+                            coroutineContext.ensureActive()
+                            when (retry) {
+                                is EnrollmentResult.Success -> {
+                                    betaRepository.recordEnrollmentStatus(packageName, retry.status)
+                                    _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
+                                    analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
+                                }
+
+                                is EnrollmentResult.NoCookies -> {
+                                    authenticationRequired()
+                                    return@launchEnrollment
+                                }
+
+                                else -> {
+                                    _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: retry failed"))
+                                }
                             }
                         }
+
+                        is EnrollmentResult.NoCookies -> {
+                            authenticationRequired()
+                            return@launchEnrollment
+                        }
                     }
-                    is EnrollmentResult.NoCookies -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
-                        _enrollingPackages.update { it - packageName }
-                        return@launch
-                    }
+                } finally {
+                    _enrollingPackages.update { it - packageName }
                 }
-                _enrollingPackages.update { it - packageName }
                 // Derived from the service's own rate limit — never hardcode a second copy.
                 delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
             }
             delay(2000)
             refresh()
         }
+    }
+
+    private fun launchEnrollment(block: suspend CoroutineScope.() -> Unit) {
+        viewModelScope.launch {
+            if (_uiState.value is HomeUiState.NeedAuth) return@launch
+            val job = coroutineContext.job
+            enrollmentJobs.add(job)
+            try {
+                block()
+            } finally {
+                enrollmentJobs.remove(job)
+            }
+        }
+    }
+
+    private suspend fun authenticationRequired() {
+        val currentJob = currentCoroutineContext().job
+        refreshJob?.takeUnless { it === currentJob }?.cancel()
+        enrollmentJobs.toList().filterNot { it === currentJob }.forEach { it.cancel() }
+        _uiState.value = HomeUiState.NeedAuth
+        _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
     }
 }
 

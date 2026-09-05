@@ -43,10 +43,10 @@ interface BetaDao {
     @Upsert
     suspend fun upsertAll(entities: List<BetaStatusEntity>)
 
-    @Query("SELECT * FROM beta_status WHERE status = 'OPEN' AND notifiedAt IS NULL")
+    @Query("SELECT * FROM beta_status WHERE status = 'OPEN' AND notifiedAt IS NULL AND isHidden = 0")
     suspend fun getUnnotifiedOpenBetas(): List<BetaStatusEntity>
 
-    @Query("UPDATE beta_status SET notifiedAt = :time WHERE packageName IN (:packages)")
+    @Query("UPDATE beta_status SET notifiedAt = :time WHERE packageName IN (:packages) AND status = 'OPEN' AND isHidden = 0")
     suspend fun markNotified(packages: List<String>, time: Long)
 
     @Query("DELETE FROM beta_status WHERE packageName NOT IN (:currentPackages)")
@@ -59,11 +59,26 @@ interface BetaDao {
         WHERE status = 'OPEN'
         AND previousStatus IN ('FULL', 'NONE')
         AND slotOpenedNotifiedAt IS NULL
+        AND isHidden = 0
         """,
     )
     suspend fun getSlotOpenedBetas(): List<BetaStatusEntity>
 
-    @Query("UPDATE beta_status SET slotOpenedNotifiedAt = :time WHERE packageName IN (:packages)")
+    // Alert delivery and enrollment are independent: an announced slot still needs enrollment
+    // after a failed attempt, or when the user enables auto-enrollment after seeing the alert.
+    @Query(
+        """
+        SELECT * FROM beta_status
+        WHERE status = 'OPEN'
+        AND previousStatus IN ('FULL', 'NONE')
+        AND isHidden = 0
+        """,
+    )
+    suspend fun getAutoEnrollCandidates(): List<BetaStatusEntity>
+
+    // Auto-enrollment may have already changed the captured OPEN row to ENROLLED. Do not restore
+    // an opening's stamp after that status change cleared it for the next opening.
+    @Query("UPDATE beta_status SET slotOpenedNotifiedAt = :time WHERE packageName IN (:packages) AND status = 'OPEN' AND isHidden = 0")
     suspend fun markSlotOpenedNotified(packages: List<String>, time: Long)
 
     // Hidden apps management

@@ -58,7 +58,7 @@ exceptions:
 naming:
   FunctionNaming:
     # Test names are backticked sentences; Compose functions are PascalCase.
-    ignoreAnnotated: ['Composable']
+    ignoreAnnotated: ['Composable', 'Test']
     excludes: ['**/test/**', '**/androidTest/**']
   TopLevelPropertyNaming:
     excludes: ['**/test/**', '**/androidTest/**']

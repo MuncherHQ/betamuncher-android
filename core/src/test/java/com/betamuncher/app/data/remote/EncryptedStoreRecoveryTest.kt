@@ -147,6 +147,22 @@ class EncryptedStoreRecoveryTest {
         assertNotNull(UUID.fromString(DeviceIdStore(context, vault.factory).getDeviceId()))
     }
 
+    @Test
+    fun deviceIdStore_rotationReportsOnlyPersistedReplacement() {
+        val store = DeviceIdStore(context, vault.factory)
+        val original = store.getDeviceId()
+        vault.handle(DEVICE_PREFS).rejectCommits = true
+
+        assertFalse(store.rotateDeviceId())
+        assertEquals(original, DeviceIdStore(context, vault.factory).getDeviceId())
+
+        vault.handle(DEVICE_PREFS).rejectCommits = false
+        val recovered = DeviceIdStore(context, vault.factory)
+        assertTrue(recovered.rotateDeviceId())
+        assertNotEquals(original, recovered.getDeviceId())
+        assertEquals(recovered.getDeviceId(), DeviceIdStore(context, vault.factory).getDeviceId())
+    }
+
     // ---------------------------------------------------------------- SyncSigningKeyStore
 
     @Test
@@ -176,6 +192,29 @@ class EncryptedStoreRecoveryTest {
         vault.failOpen = true
 
         assertTrue(SyncSigningKeyStore(context, vault.factory).getOrCreateSecret().isNotEmpty())
+    }
+
+    @Test
+    fun syncSigningKeyStore_rotationReportsOnlyPersistedReplacement() {
+        val store = SyncSigningKeyStore(context, vault.factory)
+        val original = store.getOrCreateSecret()
+        vault.handle(SYNC_PREFS).rejectCommits = true
+
+        assertFalse(store.rotateSecret())
+        assertEquals(original, SyncSigningKeyStore(context, vault.factory).getOrCreateSecret())
+
+        val recovered = SyncSigningKeyStore(context, vault.factory)
+        assertTrue(recovered.rotateSecret())
+        assertNotEquals(original, recovered.getOrCreateSecret())
+        assertEquals(recovered.getOrCreateSecret(), SyncSigningKeyStore(context, vault.factory).getOrCreateSecret())
+    }
+
+    @Test
+    fun identityRotation_failsClosedWhenEncryptedStorageCannotRecover() {
+        vault.failOpen = true
+
+        assertFalse(DeviceIdStore(context, vault.factory).rotateDeviceId())
+        assertFalse(SyncSigningKeyStore(context, vault.factory).rotateSecret())
     }
 
     // ---------------------------------------------------------------- Key isolation
@@ -256,25 +295,29 @@ private class FakeVault {
     fun openCount(prefsName: String): Int = openCounts[prefsName] ?: 0
 }
 
-private class FailablePrefs(
-    private val delegate: SharedPreferences,
-) : SharedPreferences by delegate {
+private class FailablePrefs(private val delegate: SharedPreferences) : SharedPreferences by delegate {
 
     var failReads = false
     var failWrites = false
+    var rejectCommits = false
 
     override fun getString(key: String?, defValue: String?): String? {
         if (failReads) throw SecurityException("Could not decrypt value.")
         return delegate.getString(key, defValue)
     }
 
-    override fun edit(): SharedPreferences.Editor =
-        if (failWrites) FailingEditor(delegate.edit()) else delegate.edit()
+    override fun edit(): SharedPreferences.Editor = when {
+        failWrites -> FailingEditor(delegate.edit())
+
+        rejectCommits -> object : SharedPreferences.Editor by delegate.edit() {
+            override fun commit() = false
+        }
+
+        else -> delegate.edit()
+    }
 }
 
-private class FailingEditor(
-    delegate: SharedPreferences.Editor,
-) : SharedPreferences.Editor by delegate {
+private class FailingEditor(delegate: SharedPreferences.Editor) : SharedPreferences.Editor by delegate {
 
     override fun commit(): Boolean = throw SecurityException("Could not encrypt value.")
 }

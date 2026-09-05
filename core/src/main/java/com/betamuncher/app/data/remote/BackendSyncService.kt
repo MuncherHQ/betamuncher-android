@@ -1,9 +1,17 @@
 package com.betamuncher.app.data.remote
 
 import android.util.Log
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
+import com.betamuncher.app.util.DemoMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -16,12 +24,19 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.inject.Inject
 import javax.inject.Named
+import javax.inject.Singleton
 
+@Singleton
 class BackendSyncService @Inject constructor(
     @param:Named("backend") private val okHttpClient: OkHttpClient,
     private val deviceIdStore: DeviceIdStore,
     private val syncSigningKeyStore: SyncSigningKeyStore,
+    private val settingsDataStore: DataStore<Preferences>,
 ) {
+
+    // All uploads and deletion/rotation share this lock. Deletion must wait for an admitted
+    // request to finish, otherwise its registration retry could resurrect the retired identity.
+    private val identityMutex = Mutex()
 
     /**
      * Send beta results to the backend. Fire-and-forget — failures are logged but not propagated.
@@ -30,11 +45,22 @@ class BackendSyncService @Inject constructor(
         if (reports.isEmpty()) return@withContext
 
         reports.chunked(MAX_APPS_PER_REQUEST).forEach { chunk ->
-            postChunk(chunk)
+            identityMutex.withLock {
+                if (!canUpload()) return@withContext
+                postChunk(chunk)
+            }
         }
     }
 
-    private fun postChunk(reports: List<BetaStatusEntity>) {
+    private suspend fun canUpload(): Boolean {
+        val prefs = settingsDataStore.data.first()
+        return prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] == true &&
+            prefs[PreferencesKeys.CROWDSOURCE_ENABLED] == true &&
+            prefs[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] != true &&
+            !(DemoMode.IS_SUPPORTED && DemoMode.isActive)
+    }
+
+    private suspend fun postChunk(reports: List<BetaStatusEntity>) {
         try {
             val deviceId = deviceIdStore.getDeviceId()
             val secret = syncSigningKeyStore.getOrCreateSecret()
@@ -61,9 +87,11 @@ class BackendSyncService @Inject constructor(
                 }
             }
 
-            if (shouldRegisterSigningKey) {
+            if (shouldRegisterSigningKey && canUpload()) {
                 retryWithSigningKey(request, secret)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Backend sync failed", e)
         }
@@ -81,50 +109,76 @@ class BackendSyncService @Inject constructor(
      * device the backend never heard of also reports success.
      */
     suspend fun deleteDeviceData(): DeviceDataDeletionResult = withContext(Dispatchers.IO) {
-        try {
-            val deviceId = deviceIdStore.getDeviceId()
-            val secret = syncSigningKeyStore.getOrCreateSecret()
-            val timestamp = System.currentTimeMillis().toString()
-            val signature = signPayload(secret, timestamp, deviceId, EMPTY_BODY)
+        identityMutex.withLock {
+            try {
+                // Persist before touching the server. The marker also excludes uploads after
+                // process death, partial rotation, or re-enabling crowdsourcing during retries.
+                settingsDataStore.edit { it[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] = true }
+                val result = performDeletion()
+                if (result != DeviceDataDeletionResult.Deleted) return@withLock result
 
-            val request = Request.Builder()
-                .url("$BASE_URL/api/device")
-                .header("X-Device-Id", deviceId)
-                .header("X-Timestamp", timestamp)
-                .header("X-Signature", signature)
-                .delete()
-                .build()
+                // Keep both writes inside the upload exclusion window. No new request may read
+                // the old identity, or a new id paired with the old key, after a successful erase.
+                if (!deviceIdStore.rotateDeviceId() || !syncSigningKeyStore.rotateSecret()) {
+                    return@withLock DeviceDataDeletionResult.Failed(retryable = true, code = null)
+                }
+                settingsDataStore.edit { it.remove(PreferencesKeys.DEVICE_DATA_DELETION_PENDING) }
+                DeviceDataDeletionResult.Deleted
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Device data deletion could not persist identity retirement", e)
+                DeviceDataDeletionResult.Failed(retryable = true, code = null)
+            }
+        }
+    }
 
-            okHttpClient.newCall(request).execute().use { response ->
-                when {
-                    response.isSuccessful -> DeviceDataDeletionResult.Deleted
-                    // "Come back later", not "no": the backend sends 429 with a Retry-After when
-                    // the caller's IP has tripped the failed-auth throttle. That counter is keyed
-                    // on IP rather than device, so a user behind carrier NAT can be throttled by
-                    // someone else's probing -- treating it as permanent would abandon a deletion
-                    // the user asked for, which is the exact failure this worker exists to avoid.
-                    response.code in RETRY_LATER_CODES ->
-                        DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
-                    // Any other 4xx means the backend rejected *this* request (bad signature,
-                    // malformed id). Replaying it verbatim would be rejected the same way, so
-                    // don't spin on it.
-                    response.code in HTTP_CLIENT_ERRORS ->
-                        DeviceDataDeletionResult.Failed(retryable = false, code = response.code)
-                    else -> DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
-                }.also {
-                    if (it is DeviceDataDeletionResult.Failed) {
-                        // Status only — response bodies are readable via logcat.
-                        Log.w(TAG, "Device data deletion returned HTTP ${response.code}")
-                    }
+    private fun performDeletion(): DeviceDataDeletionResult = try {
+        val deviceId = deviceIdStore.getDeviceId()
+        val secret = syncSigningKeyStore.getOrCreateSecret()
+        val timestamp = System.currentTimeMillis().toString()
+        val signature = signPayload(secret, timestamp, deviceId, EMPTY_BODY)
+
+        val request = Request.Builder()
+            .url("$BASE_URL/api/device")
+            .header("X-Device-Id", deviceId)
+            .header("X-Timestamp", timestamp)
+            .header("X-Signature", signature)
+            .delete()
+            .build()
+
+        okHttpClient.newCall(request).execute().use { response ->
+            when {
+                response.isSuccessful -> DeviceDataDeletionResult.Deleted
+
+                // "Come back later", not "no": the backend sends 429 with a Retry-After when
+                // the caller's IP has tripped the failed-auth throttle. That counter is keyed
+                // on IP rather than device, so a user behind carrier NAT can be throttled by
+                // someone else's probing -- treating it as permanent would abandon a deletion
+                // the user asked for, which is the exact failure this worker exists to avoid.
+                response.code in RETRY_LATER_CODES ->
+                    DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
+
+                // Any other 4xx means the backend rejected *this* request (bad signature,
+                // malformed id). Replaying it verbatim would be rejected the same way, so
+                // don't spin on it.
+                response.code in HTTP_CLIENT_ERRORS ->
+                    DeviceDataDeletionResult.Failed(retryable = false, code = response.code)
+
+                else -> DeviceDataDeletionResult.Failed(retryable = true, code = response.code)
+            }.also {
+                if (it is DeviceDataDeletionResult.Failed) {
+                    // Status only — response bodies are readable via logcat.
+                    Log.w(TAG, "Device data deletion returned HTTP ${response.code}")
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Offline, DNS failure, pinning failure mid-rotation — all worth another attempt.
-            Log.w(TAG, "Device data deletion failed", e)
-            DeviceDataDeletionResult.Failed(retryable = true, code = null)
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Offline, DNS failure, pinning failure mid-rotation — all worth another attempt.
+        Log.w(TAG, "Device data deletion failed", e)
+        DeviceDataDeletionResult.Failed(retryable = true, code = null)
     }
 
     private fun retryWithSigningKey(request: Request, secret: String) {
@@ -140,20 +194,14 @@ class BackendSyncService @Inject constructor(
         }
     }
 
-    private fun buildSyncRequest(
-        deviceId: String,
-        timestamp: String,
-        signature: String,
-        json: String,
-    ): Request =
-        Request.Builder()
-            .url("$BASE_URL/api/sync")
-            .header("X-Device-Id", deviceId)
-            .header("X-Timestamp", timestamp)
-            .header("X-Signature", signature)
-            .header("Content-Type", JSON_CONTENT_TYPE)
-            .post(json.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
-            .build()
+    private fun buildSyncRequest(deviceId: String, timestamp: String, signature: String, json: String): Request = Request.Builder()
+        .url("$BASE_URL/api/sync")
+        .header("X-Device-Id", deviceId)
+        .header("X-Timestamp", timestamp)
+        .header("X-Signature", signature)
+        .header("Content-Type", JSON_CONTENT_TYPE)
+        .post(json.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
+        .build()
 
     private fun buildJsonBody(reports: List<BetaStatusEntity>): String {
         val appsArray = JSONArray()
@@ -227,11 +275,11 @@ class BackendSyncService @Inject constructor(
  * Outcome of a crowdsource-data deletion request.
  *
  * [Failed.retryable] is the only thing the caller needs to decide between backing off and giving
- * up; [Failed.code] is null when the request never produced an HTTP response at all.
+ * up; [Failed.code] is null for network or local persistence failures.
  */
 sealed interface DeviceDataDeletionResult {
 
-    /** The backend confirmed the device's crowdsourced rows are gone (HTTP 204). */
+    /** The backend erased the rows and both replacement identity values were persisted. */
     data object Deleted : DeviceDataDeletionResult
 
     data class Failed(val retryable: Boolean, val code: Int?) : DeviceDataDeletionResult
