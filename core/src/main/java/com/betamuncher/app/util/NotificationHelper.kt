@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,9 +17,7 @@ import com.betamuncher.app.data.local.entity.WishlistEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
-class NotificationHelper @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class NotificationHelper @Inject constructor(@ApplicationContext private val context: Context) {
 
     fun createChannel() {
         val channel = NotificationChannel(
@@ -32,8 +31,8 @@ class NotificationHelper @Inject constructor(
         manager.createNotificationChannel(channel)
     }
 
-    fun showNewBetasNotification(betas: List<BetaStatusEntity>) {
-        if (betas.isEmpty()) return
+    fun showNewBetasNotification(betas: List<BetaStatusEntity>): Boolean {
+        if (betas.isEmpty()) return false
 
         val title = if (betas.size == 1) {
             "${betas[0].appName} has an open beta!"
@@ -42,11 +41,11 @@ class NotificationHelper @Inject constructor(
         }
 
         val body = betas.joinToString(", ") { it.appName }
-        showNotification(NOTIFICATION_ID_NEW_BETAS, title, body)
+        return showNotification(NOTIFICATION_ID_NEW_BETAS, title, body)
     }
 
-    fun showSlotOpenedNotification(betas: List<BetaStatusEntity>) {
-        if (betas.isEmpty()) return
+    fun showSlotOpenedNotification(betas: List<BetaStatusEntity>): Boolean {
+        if (betas.isEmpty()) return false
 
         val title = if (betas.size == 1) {
             "Beta slot opened: ${betas[0].appName}"
@@ -60,11 +59,11 @@ class NotificationHelper @Inject constructor(
             betas.joinToString(", ") { it.appName }
         }
 
-        showNotification(NOTIFICATION_ID_SLOT_OPENED, title, body, highPriority = true)
+        return showNotification(NOTIFICATION_ID_SLOT_OPENED, title, body, highPriority = true)
     }
 
-    fun showWishlistOpenNotification(items: List<WishlistEntity>) {
-        if (items.isEmpty()) return
+    fun showWishlistOpenNotification(items: List<WishlistEntity>): Boolean {
+        if (items.isEmpty()) return false
 
         val title = if (items.size == 1) {
             "Wishlist beta available: ${items[0].appName ?: items[0].packageName}"
@@ -73,19 +72,27 @@ class NotificationHelper @Inject constructor(
         }
 
         val body = items.joinToString(", ") { it.appName ?: it.packageName }
-        showNotification(NOTIFICATION_ID_WISHLIST, title, body, highPriority = true)
+        return showNotification(NOTIFICATION_ID_WISHLIST, title, body, highPriority = true)
     }
 
     // The notify() call below is guarded by an explicit POST_NOTIFICATIONS runtime check,
     // but lint's data-flow analysis doesn't credit the guard on pre-API-33 paths (where the
     // permission is implicitly granted), so it is suppressed here.
     @SuppressLint("MissingPermission")
-    private fun showNotification(
-        id: Int,
-        title: String,
-        body: String,
-        highPriority: Boolean = false,
-    ) {
+    private fun showNotification(id: Int, title: String, body: String, highPriority: Boolean = false): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled() ||
+            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+        ) {
+            return false
+        }
+
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         } ?: Intent()
@@ -104,18 +111,16 @@ class NotificationHelper @Inject constructor(
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .setPriority(
-                if (highPriority) NotificationCompat.PRIORITY_HIGH
-                else NotificationCompat.PRIORITY_DEFAULT,
+                if (highPriority) {
+                    NotificationCompat.PRIORITY_HIGH
+                } else {
+                    NotificationCompat.PRIORITY_DEFAULT
+                },
             )
             .build()
 
-        if (ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS,
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            NotificationManagerCompat.from(context).notify(id, notification)
-        }
+        manager.notify(id, notification)
+        return true
     }
 
     companion object {
