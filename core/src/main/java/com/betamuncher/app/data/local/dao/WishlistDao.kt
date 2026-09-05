@@ -27,6 +27,10 @@ interface WishlistDao {
     @Query("SELECT * FROM wishlist WHERE currentStatus = 'OPEN' AND notifiedAt IS NULL")
     suspend fun getUnnotifiedOpenWishlist(): List<WishlistEntity>
 
-    @Query("UPDATE wishlist SET notifiedAt = :time WHERE packageName IN (:packages)")
+    @Query("SELECT * FROM wishlist WHERE currentStatus = 'OPEN'")
+    suspend fun getAutoEnrollCandidates(): List<WishlistEntity>
+
+    // Preserve the reset performed by a concurrent status update or successful auto-enrollment.
+    @Query("UPDATE wishlist SET notifiedAt = :time WHERE packageName IN (:packages) AND currentStatus = 'OPEN'")
     suspend fun markNotified(packages: List<String>, time: Long)
 }

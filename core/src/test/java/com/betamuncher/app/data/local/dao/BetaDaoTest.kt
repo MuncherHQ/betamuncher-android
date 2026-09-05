@@ -8,6 +8,7 @@ import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +63,7 @@ class BetaDaoTest {
                 entity("c.wasopen", status = "OPEN", previousStatus = "OPEN"),
                 entity("d.notified", status = "OPEN", previousStatus = "FULL", slotOpenedNotifiedAt = 123L),
                 entity("e.stillfull", status = "FULL", previousStatus = "NONE"),
+                entity("f.hidden", status = "OPEN", previousStatus = "FULL", isHidden = true),
             ),
         )
 
@@ -71,12 +73,31 @@ class BetaDaoTest {
     }
 
     @Test
+    fun `auto-enrollment includes announced slots and excludes hidden closed new or manually left apps`() = runTest {
+        dao.upsertAll(
+            listOf(
+                entity("a.full", status = "OPEN", previousStatus = "FULL", slotOpenedNotifiedAt = 123L),
+                entity("b.none", status = "OPEN", previousStatus = "NONE"),
+                entity("c.new", status = "OPEN"),
+                entity("d.left", status = "OPEN", previousStatus = "ENROLLED"),
+                entity("e.full", status = "FULL", previousStatus = "NONE"),
+                entity("f.hidden", status = "OPEN", previousStatus = "FULL", isHidden = true),
+                entity("g.enrolled", status = "ENROLLED", previousStatus = "FULL"),
+            ),
+        )
+
+        assertEquals(setOf("a.full", "b.none"), dao.getAutoEnrollCandidates().map { it.packageName }.toSet())
+        assertEquals(setOf("b.none"), dao.getSlotOpenedBetas().map { it.packageName }.toSet())
+    }
+
+    @Test
     fun `getUnnotifiedOpenBetas returns only OPEN with null notifiedAt`() = runTest {
         dao.upsertAll(
             listOf(
                 entity("a.open", status = "OPEN"),
                 entity("b.opennotified", status = "OPEN", notifiedAt = 123L),
                 entity("c.full", status = "FULL"),
+                entity("d.hidden", status = "OPEN", isHidden = true),
             ),
         )
 
@@ -111,6 +132,29 @@ class BetaDaoTest {
         dao.markSlotOpenedNotified(listOf("a.full"), time = 999L)
 
         assertEquals(setOf("b.none"), dao.getSlotOpenedBetas().map { it.packageName }.toSet())
+    }
+
+    @Test
+    fun `notification stamps skip rows enrolled closed or hidden since the opening was read`() = runTest {
+        val packages = listOf("a.enrolled", "b.full", "c.hidden", "d.open")
+        dao.upsertAll(
+            listOf(
+                entity("a.enrolled", status = "ENROLLED"),
+                entity("b.full", status = "FULL"),
+                entity("c.hidden", status = "OPEN", isHidden = true),
+                entity("d.open", status = "OPEN"),
+            ),
+        )
+
+        dao.markNotified(packages, time = 999L)
+        dao.markSlotOpenedNotified(packages, time = 999L)
+
+        packages.take(3).forEach { pkg ->
+            assertNull(dao.getByPackage(pkg)!!.notifiedAt)
+            assertNull(dao.getByPackage(pkg)!!.slotOpenedNotifiedAt)
+        }
+        assertEquals(999L, dao.getByPackage("d.open")!!.notifiedAt)
+        assertEquals(999L, dao.getByPackage("d.open")!!.slotOpenedNotifiedAt)
     }
 
     /**
