@@ -1,5 +1,5 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import java.util.Properties
 
 plugins {
@@ -20,14 +20,12 @@ fun readLocalProperty(key: String): String? {
 }
 
 /** Comma-separated consumable product ids for the tip jar; falls back to the default tiers. */
-fun donationProductIds(): String =
-    secretProperty("DONATION_PRODUCT_IDS")
-        .ifBlank { "donate_small,donate_medium,donate_large" }
+fun donationProductIds(): String = secretProperty("DONATION_PRODUCT_IDS")
+    .ifBlank { "donate_small,donate_medium,donate_large" }
 
-fun secretProperty(key: String): String =
-    findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
-        ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
-        ?: ""
+fun secretProperty(key: String): String = findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
+    ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
+    ?: ""
 
 android {
     namespace = "com.betamuncher.app"
@@ -156,10 +154,8 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 
-    // JVM unit tests. There are none yet, but :app owns the flavor-specific sources
-    // (src/fdroid/di/*, src/play/analytics/*, src/play/donation/*) that nothing else can cover,
-    // and CI runs testFdroidDebugUnitTest / testPlayDebugUnitTest — so the harness is in place
-    // for the first test that gets written.
+    // JVM unit tests cover flavor-specific sources that :core cannot link, including Play
+    // purchase recovery in src/testPlay. CI runs testFdroidDebugUnitTest / testPlayDebugUnitTest.
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)

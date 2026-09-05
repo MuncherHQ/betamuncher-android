@@ -12,12 +12,15 @@ import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.consumePurchase
 import com.android.billingclient.api.queryProductDetails
+import com.android.billingclient.api.queryPurchasesAsync
 import com.betamuncher.app.BuildConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +31,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -44,11 +49,28 @@ import kotlin.coroutines.resume
  * `:core`.
  */
 @Singleton
-class PlayDonationManager @Inject constructor(@ApplicationContext private val context: Context) :
-    DonationManager,
+class PlayDonationManager internal constructor(
+    private val createBillingClient: (PurchasesUpdatedListener) -> BillingClient,
+    private val productIds: List<String>,
+    private val scope: CoroutineScope,
+) : DonationManager,
     PurchasesUpdatedListener {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Inject
+    constructor(@ApplicationContext context: Context) : this(
+        createBillingClient = { listener ->
+            BillingClient.newBuilder(context)
+                .setListener(listener)
+                .enablePendingPurchases(
+                    PendingPurchasesParams.newBuilder().enableOneTimeProducts().build(),
+                )
+                .build()
+        },
+        productIds = BuildConfig.DONATION_PRODUCT_IDS.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() },
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    )
 
     private val _tiers = MutableStateFlow<List<DonationTier>>(emptyList())
 
@@ -71,12 +93,11 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
 
     private var billingClient: BillingClient? = null
     private var productDetails: Map<String, ProductDetails> = emptyMap()
-    private var reconnectAttempts = 0
-
-    private val productIds: List<String> =
-        BuildConfig.DONATION_PRODUCT_IDS.split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+    private var reconnectJob: Job? = null
+    private val connectionMutex = Mutex()
+    private val refreshMutex = Mutex()
+    private val consumingTokens = mutableSetOf<String>()
+    private val consumedTokens = mutableSetOf<String>()
 
     override suspend fun donate(activity: Activity, tierId: String) {
         val client = billingClient ?: return
@@ -90,7 +111,10 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
                 ),
             )
             .build()
-        client.launchBillingFlow(activity, params)
+        val result = client.launchBillingFlow(activity, params)
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            onPurchasesUpdated(result, null)
+        }
     }
 
     override fun onPurchasesUpdated(result: BillingResult, purchases: MutableList<Purchase>?) {
@@ -99,6 +123,12 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
                 purchases?.forEach { purchase -> scope.launch { consume(purchase) } }
 
             BillingClient.BillingResponseCode.USER_CANCELED -> Unit
+
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> scope.launch {
+                // A previous tip can still be owned when its callback or consumption was lost.
+                _messages.emit("Restoring your previous tip. Please try again once it completes.")
+                ensureConnectedAndLoaded()
+            }
 
             else -> scope.launch {
                 _messages.emit(
@@ -110,49 +140,84 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
     }
 
     /**
-     * Consuming makes the product purchasable again. A failure here is not surfaced: the money has
-     * already changed hands, so thanking the user is the honest outcome — Play re-delivers the
-     * unconsumed purchase on the next connection and this runs again.
+     * Callbacks and purchase queries can report the same token. Process it once at a time, and
+     * thank the user only after Play confirms consumption. Outstanding purchases are queried on
+     * every connection/Settings visit, so a process death does not lose the retry obligation.
      */
     private suspend fun consume(purchase: Purchase) {
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
+        if (purchase.products.none { it in productIds }) return
         val client = billingClient ?: return
-        client.consumePurchase(
-            ConsumeParams.newBuilder().setPurchaseToken(purchase.purchaseToken).build(),
-        )
-        _messages.emit("Thank you for supporting BetaMuncher")
+        val token = purchase.purchaseToken
+        if (token in consumedTokens || !consumingTokens.add(token)) return
+        try {
+            for (attempt in 0 until MAX_CONSUME_ATTEMPTS) {
+                if (attempt > 0) delay(RECONNECT_DELAY_MS * (1L shl (attempt - 1)))
+                val connectionResult = connect()
+                val result = if (connectionResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                    client.consumePurchase(
+                        ConsumeParams.newBuilder().setPurchaseToken(token).build(),
+                    ).billingResult
+                } else {
+                    connectionResult
+                }
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    consumedTokens.add(token)
+                    _messages.emit("Thank you for supporting BetaMuncher")
+                    return
+                }
+                if (result.responseCode !in RETRYABLE_RESPONSE_CODES) break
+            }
+            _messages.emit("Your tip could not be finalized. Reopen Settings to retry.")
+        } finally {
+            consumingTokens.remove(token)
+        }
     }
 
     private suspend fun ensureConnectedAndLoaded() {
         if (productIds.isEmpty()) return
         if (billingClient == null) {
-            billingClient = BillingClient.newBuilder(context)
-                .setListener(this)
-                .enablePendingPurchases(
-                    PendingPurchasesParams.newBuilder().enableOneTimeProducts().build(),
-                )
-                .build()
+            billingClient = createBillingClient(this)
         }
-        reconnectAttempts = 0
-        connect()
-        loadProducts()
+        if (!refreshBilling()) scheduleReconnect()
     }
 
-    private suspend fun connect() {
-        val client = billingClient ?: return
+    private suspend fun refreshBilling(): Boolean = refreshMutex.withLock {
+        if (connect().responseCode != BillingClient.BillingResponseCode.OK) {
+            _tiers.value = emptyList()
+            productDetails = emptyMap()
+            return@withLock false
+        }
+        val recovered = recoverPurchases()
+        loadProducts()
+        recovered
+    }
+
+    private suspend fun recoverPurchases(): Boolean {
+        val client = billingClient ?: return false
+        val result = client.queryPurchasesAsync(
+            QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(),
+        )
+        if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) return false
+        result.purchasesList.forEach { purchase -> scope.launch { consume(purchase) } }
+        return true
+    }
+
+    private suspend fun connect(): BillingResult = connectionMutex.withLock {
+        val client = checkNotNull(billingClient)
         suspendCancellableCoroutine { cont ->
             if (client.isReady) {
-                cont.resume(Unit)
+                cont.resume(BillingResult.newBuilder().setResponseCode(BillingClient.BillingResponseCode.OK).build())
                 return@suspendCancellableCoroutine
             }
             client.startConnection(
                 object : BillingClientStateListener {
                     override fun onBillingSetupFinished(result: BillingResult) {
-                        if (cont.isActive) cont.resume(Unit)
+                        if (cont.isActive) cont.resume(result)
                     }
 
                     override fun onBillingServiceDisconnected() {
-                        scheduleReconnect()
+                        scope.launch { scheduleReconnect() }
                     }
                 },
             )
@@ -160,24 +225,19 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
     }
 
     private fun scheduleReconnect() {
-        if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) return
-        reconnectAttempts++
-        scope.launch {
-            delay(RECONNECT_DELAY_MS * reconnectAttempts)
-            try {
-                connect()
-                loadProducts()
-                reconnectAttempts = 0
-            } catch (_: Exception) {
-                scheduleReconnect()
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            for (attempt in 1..MAX_RECONNECT_ATTEMPTS) {
+                delay(RECONNECT_DELAY_MS * attempt)
+                if (refreshBilling()) return@launch
             }
+            _messages.emit("Could not restore Play purchases. Reopen Settings to retry.")
         }
     }
 
     /**
      * Leaves [_tiers] empty on any failure — no Play Store, no network, products not yet created
-     * in the console. Settings hides the in-app section when the list is empty, so the user sees
-     * the external links rather than a broken row.
+     * in the console. Settings hides the in-app section when the list is empty.
      */
     private suspend fun loadProducts() {
         val client = billingClient ?: return
@@ -195,6 +255,7 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
         val (result, details) = client.queryProductDetails(params)
         if (result.responseCode != BillingClient.BillingResponseCode.OK || details == null) {
             _tiers.value = emptyList()
+            productDetails = emptyMap()
             return
         }
 
@@ -210,6 +271,13 @@ class PlayDonationManager @Inject constructor(@ApplicationContext private val co
 
     private companion object {
         const val MAX_RECONNECT_ATTEMPTS = 5
+        const val MAX_CONSUME_ATTEMPTS = 3
         const val RECONNECT_DELAY_MS = 1_000L
+        val RETRYABLE_RESPONSE_CODES = setOf(
+            BillingClient.BillingResponseCode.SERVICE_DISCONNECTED,
+            BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE,
+            BillingClient.BillingResponseCode.NETWORK_ERROR,
+            BillingClient.BillingResponseCode.ERROR,
+        )
     }
 }
