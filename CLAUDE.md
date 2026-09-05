@@ -35,8 +35,9 @@ Requires **JDK 21** (Temurin) to run Gradle — this is what CI uses. The module
 to **Java 17** bytecode (`sourceCompatibility`/`targetCompatibility`/`jvmTarget` = 17), so do not
 "fix" those to 21. Dependencies managed via version catalog at `gradle/libs.versions.toml`.
 
-All unit tests live in `core/src/test/` and run on the JVM with Robolectric; there is no
-`androidTest` source set.
+Core unit tests live in `core/src/test/` and run on the JVM with Robolectric. Play Billing
+regression tests live in `app/src/testPlay/` (`:app:testPlayDebugUnitTest`). Compose
+instrumentation tests live in `app/src/androidTest/`.
 
 ## Setup
 
@@ -95,8 +96,10 @@ Voluntary, and they unlock nothing. Same Hilt module-replacement pattern as `Ana
 3. `app/src/fdroid/.../donation/DonationLinks.kt` — the GitHub Sponsors / Ko-fi URLs, **F-Droid
    source set only**.
 4. `app/src/play/.../donation/PlayDonationManager.kt` — Play Billing, **one-time consumable**
-   products consumed immediately (a tip is repeatable and confers no entitlement, so nothing reads
-   purchase state). Product ids come from the `DONATION_PRODUCT_IDS` buildConfigField.
+   products consumed immediately (a tip is repeatable and confers no entitlement). Outstanding
+   purchases are recovered after connection and on Settings revisits; transient consumption
+   failures retry with backoff, and success is reported only after confirmed consumption.
+   Product ids come from the `DONATION_PRODUCT_IDS` buildConfigField.
    `externalLinks` is `emptyList()`.
 
 **External funding links ship on F-Droid only** ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)).
@@ -142,6 +145,9 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 - `UNKNOWN` results are rechecked on every sync (not cached for 6h)
 
 **Home re-auth:** `HomeViewModel.refresh()` catches `AuthenticationRequiredException` → `HomeUiState.NeedAuth` → `NavGraph` navigates to Login.
+Enrollment/leave results of `NoCookies` use the same re-auth path and stop any active refresh,
+other enrollment actions, and remaining enrollment batches. Cancelled actions cannot publish late
+results. Busy indicators are cleared even when an action is cancelled.
 
 ### Data Flow
 
@@ -165,6 +171,14 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 - `core/src/test/resources/sync-hmac-vector.json` is a **cross-repo golden vector**; a byte-identical
   copy lives at `betamuncher-web/src/lib/__fixtures__/sync-hmac-vector.json`. Change both together.
 - Full wire contract: `betamuncher-web/docs/sync-protocol.md`.
+- `BackendSyncService` is a singleton. A shared mutex serializes each upload chunk with
+  device-data deletion and identity rotation. Consent is rechecked under that lock before every
+  chunk and signing-key retry. The service rotates both identity stores after successful deletion
+  before releasing the lock; the worker must never rotate them separately.
+- A durable `DEVICE_DATA_DELETION_PENDING` preference blocks uploads during deletion retries,
+  including after restart or re-enabling sharing. It is cleared only after the server confirms
+  deletion and both encrypted identity writes persist. Storage failure remains retryable and
+  cannot report successful identity retirement.
 
 ### Key Architectural Patterns
 
@@ -173,15 +187,24 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 - The mutex guards **only the rate-limit reservation**, not the network round-trips. Widening it to
   cover the I/O makes a user's manual enroll block behind a background auto-enroll's in-flight
   request (ADR-0008)
+- The reservation also admits at most one active action per package. A second enroll/leave for
+  that package returns `RateLimited` until the first finishes; other packages can proceed after
+  the normal rate-limit window. Cancellation releases the reservation and prevents later POSTs.
 - `RATE_LIMIT_MS = 5s` → `EnrollmentResult.RateLimited`. `MIN_ACTION_SPACING_MS` and
   `RATE_LIMIT_RETRY_BACKOFF_MS` are **derived from it** — callers must never hold a second copy
 - CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`
 - Redirect to sign-in → clear cookies → `EnrollmentResult.NoCookies`
+- After POST, only a safe redirect to the same beta page is accepted; a canonical GET must prove
+  the resulting enrollment state. `Success(status)` carries that verified status to the repository
+  so manual and automatic actions update the local cache immediately.
 
 **Beta check caching** (`BetaRepository.CACHE_MAX_AGE = 6h`): a package is rechecked when its
 status is `UNKNOWN` **or** its last check is older than 6 hours. `UNKNOWN` is deliberately not
 cached — the condition is `status == UNKNOWN || age > CACHE_MAX_AGE`, applied in both `syncAll()`
 and `syncWishlist()`.
+`BetaRepository` is a singleton so scans from workers and Home share their mutex. Verified
+enrollment writes advance the affected cache timestamps immediately; each scan compares its
+original timestamp with the fresh transactional row and skips results superseded by an action.
 
 **Navigation**: Start at Login if no cookies. Every route is registered in all builds.
 
@@ -198,6 +221,24 @@ so a newly added app is checked without waiting for the next period.
 leaves `OPEN`. `BetaSyncWorker` finds openings with `currentStatus = OPEN AND notifiedAt IS NULL`,
 so carrying the stamp forward would mean an `OPEN → FULL → OPEN` item is announced exactly once,
 ever. Covered by `BetaRepositoryTest`; do not "simplify" the copy back to an unconditional carry.
+Installed apps likewise clear `slotOpenedNotifiedAt` when leaving `OPEN`, allowing repeated
+slot-opening alerts. Subsequent `OPEN → OPEN` scans preserve the `FULL`/`NONE` opening marker even
+after notification delivery, because auto-enrollment may still be pending. Wishlist writes re-read
+membership and flags inside their transaction so an in-flight check cannot resurrect a removed item.
+
+**Notifications and auto-enrollment**: Pending notification queries are independent of the current
+sync's discovery counts, since a foreground scan may have discovered the beta first. Auto-enrollment
+has its own setting and candidate queries, independent of notification stamps. Failed attempts
+remain eligible for later syncs, and enabling auto-enrollment after an alert still finds them.
+`AutoEnrollService` retries `RateLimited` once using the service-derived backoff before recording
+any success; cancellation during backoff stops that retry.
+Verified enrollment removes the candidate; manually leaving an installed beta does not mark it
+as a new slot opening. Home's observed and one-shot queries both exclude hidden apps, and an empty
+observed list must clear the previous contents.
+Hidden installed apps are also excluded from alert and auto-enrollment queues. Notification stamps
+are written only when Android accepts a post and the row is still visible and `OPEN`; denied
+permission, a blocked channel, or an intervening enrollment must not consume a pending alert.
+Android versions before API 33 do not require the `POST_NOTIFICATIONS` runtime permission.
 
 **Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login.
 
@@ -295,7 +336,7 @@ three to six times and had already started to drift.
 
 ### Tests
 
-All under `core/src/test/` (JVM + Robolectric):
+Core tests under `core/src/test/` (JVM + Robolectric):
 
 - `BetaHtmlParserTest` — status strings, sign-in vs beta page, Unicode escapes, ineligibility
 - `BetaCheckerTest` — auth failures, redirect handling, false-positive sign-in guard
@@ -309,7 +350,12 @@ All under `core/src/test/` (JVM + Robolectric):
 - `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths
 - `EnrollmentHistoryStoreTest` — persistence, ordering, 50-record cap, corrupt-blob recovery
 - `BetaSyncWorkerTest` — notifications, auto-enroll spacing, wishlist announcements
+- `NotificationHelperTest` — Android notification permission, channel settings, and delivery
+- `HomeViewModelTest` — visible cache updates, authentication loss, and action cancellation
 - `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
+
+`PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
+consumption retries, duplicate callbacks, and success reporting.
 
 ## Preferences
 
