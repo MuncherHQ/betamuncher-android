@@ -4,10 +4,7 @@ import android.content.Context
 import android.util.Base64
 import java.security.SecureRandom
 
-class SyncSigningKeyStore internal constructor(
-    context: Context,
-    prefsFactory: EncryptedPrefsFactory,
-) {
+class SyncSigningKeyStore internal constructor(context: Context, prefsFactory: EncryptedPrefsFactory) {
 
     constructor(context: Context) : this(context, ::createEncryptedPrefs)
 
@@ -34,14 +31,13 @@ class SyncSigningKeyStore internal constructor(
      *
      * Paired with [DeviceIdStore.rotateDeviceId] after the backend confirms a crowdsource-data
      * deletion: a new device id signed with the retired key would still be correlatable, so both
-     * halves of the identity are replaced together. Uses the same guarded write path as
-     * [getOrCreateSecret] — no storage or recovery behaviour changes.
+     * halves of the identity are replaced together. Returns true only when the guarded write
+     * persisted the replacement, so a failed rotation cannot be mistaken for a retired identity.
      */
     @Synchronized
-    fun rotateSecret(): String {
+    fun rotateSecret(): Boolean {
         val secret = mintSecret()
-        prefs.edit { it.putString(KEY_SECRET, secret) }
-        return secret
+        return prefs.edit { it.putString(KEY_SECRET, secret) }
     }
 
     private fun mintSecret(): String {

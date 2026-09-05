@@ -1,8 +1,11 @@
 package com.betamuncher.app.data.remote
 
+import com.betamuncher.app.data.local.PreferencesKeys
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -15,15 +18,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
+import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
-import java.util.Base64
 
 /**
  * Covers `DELETE /api/device` — the request the app sends when a user turns crowdsourcing off and
@@ -40,8 +44,9 @@ import java.util.Base64
 class BackendSyncDeviceDeletionTest {
 
     private val okHttpClient = mockk<OkHttpClient>()
-    private val deviceIdStore = mockk<DeviceIdStore>()
-    private val syncSigningKeyStore = mockk<SyncSigningKeyStore>()
+    private val deviceIdStore = mockk<DeviceIdStore>(relaxed = true)
+    private val syncSigningKeyStore = mockk<SyncSigningKeyStore>(relaxed = true)
+    private val settings = TestPreferencesDataStore()
 
     private lateinit var service: BackendSyncService
 
@@ -49,7 +54,9 @@ class BackendSyncDeviceDeletionTest {
     fun setUp() {
         every { deviceIdStore.getDeviceId() } returns DEVICE_ID
         every { syncSigningKeyStore.getOrCreateSecret() } returns SIGNING_KEY
-        service = BackendSyncService(okHttpClient, deviceIdStore, syncSigningKeyStore)
+        every { deviceIdStore.rotateDeviceId() } returns true
+        every { syncSigningKeyStore.rotateSecret() } returns true
+        service = BackendSyncService(okHttpClient, deviceIdStore, syncSigningKeyStore, settings)
     }
 
     @Test
@@ -98,6 +105,48 @@ class BackendSyncDeviceDeletionTest {
         stub(response(204))
 
         assertEquals(DeviceDataDeletionResult.Deleted, service.deleteDeviceData())
+        verify(exactly = 1) { deviceIdStore.rotateDeviceId() }
+        verify(exactly = 1) { syncSigningKeyStore.rotateSecret() }
+        assertNull(settings.data.value[PreferencesKeys.DEVICE_DATA_DELETION_PENDING])
+    }
+
+    @Test
+    fun `deletion fails before HTTP when pending marker cannot be persisted`() = runTest {
+        settings.beforeCommit = { throw IOException("disk full") }
+
+        assertEquals(DeviceDataDeletionResult.Failed(retryable = true, code = null), service.deleteDeviceData())
+
+        verify(exactly = 0) { okHttpClient.newCall(any()) }
+        verify(exactly = 0) { deviceIdStore.rotateDeviceId() }
+    }
+
+    @Test
+    fun `failure to clear pending marker does not report completed retirement`() = runTest {
+        stub(response(204))
+        settings.beforeCommit = { updated ->
+            if (updated[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] != true) throw IOException("disk full")
+        }
+
+        assertEquals(DeviceDataDeletionResult.Failed(retryable = true, code = null), service.deleteDeviceData())
+
+        assertTrue(settings.data.value[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] == true)
+        verify(exactly = 1) { deviceIdStore.rotateDeviceId() }
+        verify(exactly = 1) { syncSigningKeyStore.rotateSecret() }
+    }
+
+    @Test
+    fun `cancellation during rotation propagates and leaves uploads blocked`() = runTest {
+        stub(response(204))
+        every { syncSigningKeyStore.rotateSecret() } throws CancellationException("work stopped")
+
+        try {
+            service.deleteDeviceData()
+            fail("Cancellation must propagate")
+        } catch (expected: CancellationException) {
+            assertEquals("work stopped", expected.message)
+        }
+
+        assertTrue(settings.data.value[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] == true)
     }
 
     @Test
@@ -108,6 +157,8 @@ class BackendSyncDeviceDeletionTest {
 
         assertTrue(result is DeviceDataDeletionResult.Failed)
         assertEquals(500, (result as DeviceDataDeletionResult.Failed).code)
+        verify(exactly = 0) { deviceIdStore.rotateDeviceId() }
+        verify(exactly = 0) { syncSigningKeyStore.rotateSecret() }
     }
 
     @Test
@@ -130,6 +181,8 @@ class BackendSyncDeviceDeletionTest {
             val result = service.deleteDeviceData() as DeviceDataDeletionResult.Failed
             assertFalse("HTTP $code should not be retryable", result.retryable)
         }
+        verify(exactly = 0) { deviceIdStore.rotateDeviceId() }
+        verify(exactly = 0) { syncSigningKeyStore.rotateSecret() }
     }
 
     @Test

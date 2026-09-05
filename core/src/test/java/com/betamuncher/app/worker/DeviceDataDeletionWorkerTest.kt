@@ -6,12 +6,10 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.DeviceDataDeletionResult
-import com.betamuncher.app.data.remote.DeviceIdStore
-import com.betamuncher.app.data.remote.SyncSigningKeyStore
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -30,8 +28,6 @@ import org.robolectric.annotation.Config
 class DeviceDataDeletionWorkerTest {
 
     private val backendSyncService = mockk<BackendSyncService>()
-    private val deviceIdStore = mockk<DeviceIdStore>(relaxed = true)
-    private val syncSigningKeyStore = mockk<SyncSigningKeyStore>(relaxed = true)
 
     private lateinit var context: Context
 
@@ -41,14 +37,13 @@ class DeviceDataDeletionWorkerTest {
     }
 
     @Test
-    fun `success rotates the device identity`() = runTest {
+    fun `success completes the coordinated deletion`() = runTest {
         coEvery { backendSyncService.deleteDeviceData() } returns DeviceDataDeletionResult.Deleted
 
         val result = worker().doWork()
 
         assertEquals(ListenableWorker.Result.success(), result)
-        verify(exactly = 1) { deviceIdStore.rotateDeviceId() }
-        verify(exactly = 1) { syncSigningKeyStore.rotateSecret() }
+        coVerify(exactly = 1) { backendSyncService.deleteDeviceData() }
     }
 
     @Test
@@ -59,10 +54,7 @@ class DeviceDataDeletionWorkerTest {
         val result = worker(runAttemptCount = 0).doWork()
 
         assertEquals(ListenableWorker.Result.retry(), result)
-        // Rotating on a failed delete would strand the data: the retry would be signed with a key
-        // the backend cannot match to the rows the user asked to remove.
-        verify(exactly = 0) { deviceIdStore.rotateDeviceId() }
-        verify(exactly = 0) { syncSigningKeyStore.rotateSecret() }
+        coVerify(exactly = 1) { backendSyncService.deleteDeviceData() }
     }
 
     @Test
@@ -81,8 +73,7 @@ class DeviceDataDeletionWorkerTest {
         val result = worker(runAttemptCount = 0).doWork()
 
         assertEquals(ListenableWorker.Result.failure(), result)
-        verify(exactly = 0) { deviceIdStore.rotateDeviceId() }
-        verify(exactly = 0) { syncSigningKeyStore.rotateSecret() }
+        coVerify(exactly = 1) { backendSyncService.deleteDeviceData() }
     }
 
     @Test
@@ -104,8 +95,6 @@ class DeviceDataDeletionWorkerTest {
             context = context,
             params = params,
             backendSyncService = backendSyncService,
-            deviceIdStore = deviceIdStore,
-            syncSigningKeyStore = syncSigningKeyStore,
         )
     }
 }

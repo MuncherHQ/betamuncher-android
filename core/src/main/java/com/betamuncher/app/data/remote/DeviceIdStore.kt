@@ -3,11 +3,9 @@ package com.betamuncher.app.data.remote
 import android.annotation.SuppressLint
 import android.content.Context
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
-class DeviceIdStore internal constructor(
-    private val context: Context,
-    prefsFactory: EncryptedPrefsFactory,
-) {
+class DeviceIdStore internal constructor(private val context: Context, prefsFactory: EncryptedPrefsFactory) {
 
     constructor(context: Context) : this(context, ::createEncryptedPrefs)
 
@@ -37,22 +35,23 @@ class DeviceIdStore internal constructor(
      *
      * Called only after the backend has confirmed it deleted this device's crowdsourced data, so
      * re-enabling crowdsourcing later starts a new, unlinkable identity instead of re-attaching to
-     * the one that was just erased. Storage and corruption-recovery behaviour is untouched: this
-     * simply overwrites the stored value through the same guarded handle.
+     * the one that was just erased. Returns true only after the replacement has been persisted;
+     * callers must keep uploads blocked when this guarded write fails.
      */
     @Synchronized
-    fun rotateDeviceId(): String {
+    fun rotateDeviceId(): Boolean {
         // Suppress the legacy migration: it must never resurrect the retired id after a rotation.
         migrated = true
         try {
             context.deleteSharedPreferences(LEGACY_PREFS_NAME)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Best effort — the migration guard above already prevents the old id coming back.
         }
 
         val newId = UUID.randomUUID().toString()
-        prefs.edit { it.putString(KEY_DEVICE_ID, newId) }
-        return newId
+        return prefs.edit { it.putString(KEY_DEVICE_ID, newId) }
     }
 
     /**
