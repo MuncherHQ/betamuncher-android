@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -60,16 +61,24 @@ class BetaChecker internal constructor(
         try {
             val response = okHttpClient.newCall(request).execute()
             response.use { resp ->
-                if (resp.isRedirect || resp.code in REDIRECT_CODES) {
-                    cookieStore.clear()
-                    throw AuthenticationRequiredException()
-                }
+                if (resp.isRedirect) throwForRedirect(packageName, PlayRedirects.target(resp))
 
                 if (resp.code == 404) {
                     return@withContext BetaInfo(BetaStatus.NONE)
                 }
 
-                if (resp.request.url.host.contains("accounts.google.com")) {
+                if (resp.code == HTTP_TOO_MANY_REQUESTS) {
+                    throw BetaCheckRateLimitedException(packageName, "HTTP ${resp.code}")
+                }
+
+                // A 403, a 5xx or anything else outside 2xx is an error page, not a beta page.
+                // Parsed, it comes out UNKNOWN, and persisting that would wipe a known status
+                // together with the FULL→OPEN marker that drives slot alerts and auto-enroll.
+                if (!resp.isSuccessful) {
+                    throw BetaCheckUnavailableException(packageName, "HTTP ${resp.code}")
+                }
+
+                if (PlayRedirects.isSignIn(resp.request.url)) {
                     cookieStore.clear()
                     throw AuthenticationRequiredException()
                 }
@@ -91,8 +100,24 @@ class BetaChecker internal constructor(
         } catch (e: IOException) {
             // Transient failure (connectivity blip, timeout). Do NOT return UNKNOWN —
             // the caller would persist it and clobber a previously-known status.
-            throw BetaCheckUnavailableException(packageName, e)
+            throw BetaCheckUnavailableException(packageName, "network error", e)
         }
+    }
+
+    /**
+     * Only a redirect to Google's sign-in means the session is gone. Anywhere else — the
+     * `/sorry/` page Google throttles with, an unknown target, no `Location` at all — is not an
+     * answer, so it must cost neither the session nor the cached status.
+     */
+    private suspend fun throwForRedirect(packageName: String, target: HttpUrl?): Nothing {
+        if (PlayRedirects.isSignIn(target)) {
+            cookieStore.clear()
+            throw AuthenticationRequiredException()
+        }
+        if (PlayRedirects.isRateLimit(target)) {
+            throw BetaCheckRateLimitedException(packageName, "redirected to ${target?.encodedPath}")
+        }
+        throw BetaCheckUnavailableException(packageName, "unexpected redirect to ${target?.host ?: "nowhere"}")
     }
 
     /**
@@ -104,16 +129,22 @@ class BetaChecker internal constructor(
     /**
      * Check multiple packages with detailed info (version, changelog).
      * Rate limited (200-500ms between requests).
+     *
+     * Stops at the first [BetaCheckRateLimitedException] and returns what it already has: once
+     * Play is throttling, every further request only deepens the block. Packages never reached
+     * are simply absent, like any other unavailable package, so their cached status survives.
      */
     suspend fun checkBatchDetailed(
         packages: List<String>,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
     ): Map<String, BetaInfo> = withContext(ioDispatcher) {
         val results = mutableMapOf<String, BetaInfo>()
-        packages.forEachIndexed { index, pkg ->
+        for ((index, pkg) in packages.withIndex()) {
             if (index > 0) paceRequests()
             try {
                 results[pkg] = checkBetaDetailed(pkg)
+            } catch (_: BetaCheckRateLimitedException) {
+                break
             } catch (_: BetaCheckUnavailableException) {
                 // Skip transient failures — leave the cached status untouched.
             }
@@ -147,7 +178,7 @@ class BetaChecker internal constructor(
         private const val MIN_REQUEST_GAP_MS = 200L
         private const val MAX_REQUEST_GAP_MS = 500L
 
-        private val REDIRECT_CODES = 301..303
+        private const val HTTP_TOO_MANY_REQUESTS = 429
 
         /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
         private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
@@ -155,8 +186,49 @@ class BetaChecker internal constructor(
 }
 
 /**
- * Thrown when a beta check fails for a transient reason (network error, timeout).
- * Callers should skip the package and preserve any previously cached status rather
- * than downgrading it to [BetaStatus.UNKNOWN].
+ * Thrown when a beta check produced no answer: a network error or timeout, a status outside 2xx
+ * other than 404, or a redirect that is not a sign-in. Callers should skip the package and preserve
+ * any previously cached status rather than downgrading it to [BetaStatus.UNKNOWN] (ADR-0006).
  */
-class BetaCheckUnavailableException(packageName: String, cause: Throwable) : Exception("Beta check unavailable for $packageName", cause)
+open class BetaCheckUnavailableException(packageName: String, reason: String, cause: Throwable? = null) :
+    Exception("Beta check unavailable for $packageName: $reason", cause)
+
+/**
+ * Play is throttling this client: HTTP 429, or a redirect to Google's `/sorry/` page. Unlike other
+ * unavailability this is not about one package, so a batch stops at the first one instead of
+ * moving on to the next request.
+ */
+class BetaCheckRateLimitedException(packageName: String, reason: String) : BetaCheckUnavailableException(packageName, reason)
+
+/**
+ * Reads where a Play response points. The `play` client never follows redirects (ADR-0006), so a
+ * redirect's target is the only evidence of what it means, and only one kind of target means the
+ * session is over. Treating every redirect as a sign-out logged users out whenever Google bounced
+ * a request anywhere else — including to the `/sorry/` page it serves while rate limiting.
+ *
+ * Shared by [BetaChecker] and [BetaEnrollmentService] so a check and an enrollment can never
+ * disagree about whether the same redirect ended the session.
+ */
+internal object PlayRedirects {
+
+    private const val ACCOUNTS_HOST = "accounts.google.com"
+
+    /** Where [response] redirects to, resolved against its request; null without a `Location`. */
+    fun target(response: Response): HttpUrl? = response.header("Location")?.let { response.request.url.resolve(it) }
+
+    /**
+     * True only for Google's sign-in surface: anything on `accounts.google.com`, or a sign-in path
+     * such as `/accounts/ServiceLogin` on another Google host.
+     */
+    fun isSignIn(url: HttpUrl?): Boolean {
+        if (url == null || !isGoogleHost(url.host)) return false
+        if (url.host == ACCOUNTS_HOST) return true
+        val segments = url.pathSegments
+        return segments.first() == "accounts" || segments.any { it.startsWith("ServiceLogin") }
+    }
+
+    /** True for Google's `/sorry/` interstitial, which it serves to clients it is throttling. */
+    fun isRateLimit(url: HttpUrl?): Boolean = url != null && isGoogleHost(url.host) && url.pathSegments.first() == "sorry"
+
+    private fun isGoogleHost(host: String): Boolean = host == "google.com" || host.endsWith(".google.com")
+}

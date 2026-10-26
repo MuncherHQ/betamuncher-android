@@ -15,6 +15,7 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import java.io.IOException
 import javax.inject.Inject
@@ -121,14 +122,11 @@ class BetaEnrollmentService internal constructor(
 
         val pageBody = okHttpClient.newCall(pageRequest).execute().use { resp ->
             // followRedirects(false) — session expiry surfaces as redirect, not final URL.
-            if (resp.isRedirect || resp.code in REDIRECT_CODES) {
-                cookieStore.clear()
-                return EnrollmentResult.NoCookies
-            }
+            if (resp.isRedirect) return unexpectedRedirect(resp, "Unexpected beta page redirect")
             if (!resp.isSuccessful) {
                 return EnrollmentResult.Error("Failed to load beta page (${resp.code})")
             }
-            if (resp.request.url.host == "accounts.google.com") {
+            if (PlayRedirects.isSignIn(resp.request.url)) {
                 cookieStore.clear()
                 return EnrollmentResult.NoCookies
             }
@@ -167,14 +165,12 @@ class BetaEnrollmentService internal constructor(
         return okHttpClient.newCall(actionRequest).execute().use { resp ->
             lastActionTime = clock()
             val actionBody = resp.body?.let { resp.peekBody(MAX_RESPONSE_BYTES).string() }.orEmpty()
-            val redirectUrl = resp.header("Location")?.let { resp.request.url.resolve(it) }
-            if (resp.request.url.host == "accounts.google.com" ||
-                redirectUrl?.host == "accounts.google.com" || parser.isSignInPage(actionBody)
-            ) {
+            val redirectUrl = PlayRedirects.target(resp)
+            if (PlayRedirects.isSignIn(resp.request.url) || PlayRedirects.isSignIn(redirectUrl) || parser.isSignInPage(actionBody)) {
                 cookieStore.clear()
                 return EnrollmentResult.NoCookies
             }
-            if (resp.isRedirect || resp.code in REDIRECT_CODES) {
+            if (resp.isRedirect) {
                 // Accept only this beta page as a redirect target; verification still must follow.
                 if (!isSameBetaPage(redirectUrl, pageRequest.url)) {
                     return EnrollmentResult.Error("Unexpected action redirect")
@@ -191,7 +187,8 @@ class BetaEnrollmentService internal constructor(
         // A 2xx or same-page redirect only acknowledges the request. Verify the account's
         // resulting state before recording enrollment history or reporting success.
         return okHttpClient.newCall(pageRequest).execute().use { resp ->
-            if (resp.isRedirect || resp.code in REDIRECT_CODES || resp.request.url.host == "accounts.google.com") {
+            if (resp.isRedirect) return unexpectedRedirect(resp, "Unexpected verification redirect")
+            if (PlayRedirects.isSignIn(resp.request.url)) {
                 cookieStore.clear()
                 return EnrollmentResult.NoCookies
             }
@@ -216,6 +213,17 @@ class BetaEnrollmentService internal constructor(
                 EnrollmentResult.Error("Could not verify beta ${if (enroll) "enrollment" else "departure"}")
             }
         }
+    }
+
+    /**
+     * A redirect where the beta page was expected. Only a redirect to Google sign-in ends the
+     * session; anything else — the `/sorry/` page Google rate-limits with, an unknown target, no
+     * `Location` — fails this attempt and must not wipe the cookies of a still-valid session.
+     */
+    private suspend fun unexpectedRedirect(resp: Response, message: String): EnrollmentResult {
+        if (!PlayRedirects.isSignIn(PlayRedirects.target(resp))) return EnrollmentResult.Error(message)
+        cookieStore.clear()
+        return EnrollmentResult.NoCookies
     }
 
     private fun extractCsrfToken(html: String): String? = CSRF_REGEX.find(html)?.groupValues?.get(1)
@@ -274,7 +282,6 @@ class BetaEnrollmentService internal constructor(
          */
         const val RATE_LIMIT_RETRY_BACKOFF_MS = RATE_LIMIT_MS + 500L
         private val CSRF_REGEX = Regex("""CSRFToken['":\s]+['"]([^'"]+)['"]""")
-        private val REDIRECT_CODES = 301..303
 
         /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
         private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
