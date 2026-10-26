@@ -17,6 +17,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +145,28 @@ class HomeViewModelTest {
 
         coVerify(exactly = 1) { repository.recordEnrollmentStatus("com.first", BetaStatus.ENROLLED) }
         coVerify(exactly = 1) { repository.recordEnrollmentStatus("com.retry", BetaStatus.ENROLLED) }
+    }
+
+    @Test
+    fun `analytics events never name the app`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.hideApp("com.visible")
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.visible"))
+        advanceUntilIdle()
+
+        verify(exactly = 1) { analytics.capture("app_hidden", null) }
+        verify(exactly = 2) { analytics.capture("beta_enrolled", null) }
+        verify(exactly = 1) { analytics.capture("beta_left", null) }
+        verify(exactly = 0) { analytics.capture(any(), match<Map<String, Any>> { "package" in it }) }
     }
 
     @Test

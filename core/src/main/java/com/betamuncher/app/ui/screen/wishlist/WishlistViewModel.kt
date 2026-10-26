@@ -36,14 +36,15 @@ class WishlistViewModel @Inject constructor(
             // ExistingWorkPolicy.KEEP, so adding several apps in a row coalesces into one run
             // rather than queueing a check per app.
             syncScheduler.runImmediateSync()
-            analyticsManager.capture("wishlist_added", mapOf("package" to packageName))
+            // No package property: the analytics opt-in promises anonymous usage data.
+            analyticsManager.capture("wishlist_added")
         }
     }
 
     fun removeFromWishlist(packageName: String) {
         viewModelScope.launch {
             wishlistDao.remove(packageName)
-            analyticsManager.capture("wishlist_removed", mapOf("package" to packageName))
+            analyticsManager.capture("wishlist_removed")
         }
     }
 }

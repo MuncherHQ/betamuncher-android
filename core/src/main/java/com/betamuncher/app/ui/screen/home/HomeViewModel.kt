@@ -268,7 +268,10 @@ class HomeViewModel @Inject constructor(
     fun hideApp(packageName: String) {
         viewModelScope.launch {
             betaRepository.setHidden(packageName, true)
-            analyticsManager.capture("app_hidden", mapOf("package" to packageName))
+            // No package property here or on any other event: the opt-in promises anonymous usage
+            // data, and package names under a persistent ID would profile the user's apps —
+            // including the ones they just chose to hide.
+            analyticsManager.capture("app_hidden")
         }
     }
 
@@ -353,7 +356,8 @@ class HomeViewModel @Inject constructor(
             is EnrollmentResult.Success -> {
                 betaRepository.recordEnrollmentStatus(packageName, result.status)
                 _enrollmentEvents.send(EnrollmentEvent.Success(outcome.success))
-                analyticsManager.capture(outcome.analyticsEvent, mapOf("package" to packageName))
+                // Anonymous by design, like every event here; see hideApp.
+                analyticsManager.capture(outcome.analyticsEvent)
             }
 
             is EnrollmentResult.Error -> _enrollmentEvents.send(EnrollmentEvent.Error(outcome.error(result.message)))

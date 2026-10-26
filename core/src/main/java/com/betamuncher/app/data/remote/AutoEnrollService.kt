@@ -40,7 +40,8 @@ class AutoEnrollService @Inject constructor(
                 appName = resolveAppName(packageName),
                 status = EnrollmentStatus.ENROLLED,
             )
-            analyticsManager.capture("auto_enroll_completed", mapOf("package" to packageName))
+            // No package property: the analytics opt-in promises anonymous usage data.
+            analyticsManager.capture("auto_enroll_completed")
             Result.success(Unit)
         }
 

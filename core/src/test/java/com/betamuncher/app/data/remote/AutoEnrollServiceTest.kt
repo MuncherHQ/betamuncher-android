@@ -14,6 +14,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -61,6 +62,16 @@ class AutoEnrollServiceTest {
         assertTrue(result.isSuccess)
         coVerify { betaRepository.recordEnrollmentStatus("com.a", BetaStatus.ENROLLED) }
         coVerify { historyStore.record("com.a", "App A", EnrollmentStatus.ENROLLED) }
+    }
+
+    @Test
+    fun `the completion event does not name the enrolled app`() = runTest {
+        coEvery { enrollmentService.enroll("com.a") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+
+        service.enroll("com.a")
+
+        verify(exactly = 1) { analyticsManager.capture("auto_enroll_completed", null) }
+        verify(exactly = 0) { analyticsManager.capture(any(), match<Map<String, Any>> { "package" in it }) }
     }
 
     @Test
