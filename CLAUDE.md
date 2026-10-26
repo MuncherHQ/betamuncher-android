@@ -166,8 +166,8 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 **Home re-auth:** `HomeViewModel.refresh()` catches `AuthenticationRequiredException` → `HomeUiState.NeedAuth` → `NavGraph` navigates to Login.
 Enrollment/leave results of `NoCookies` use the same re-auth path and stop any active refresh,
-other enrollment actions, and remaining enrollment batches. Cancelled actions cannot publish late
-results. Busy indicators are cleared even when an action is cancelled.
+other enrollment actions, and remaining enrollment batches, and clear `refreshProgress`. Cancelled
+actions cannot publish late results. Busy indicators are cleared even when an action is cancelled.
 
 ### Data Flow
 
@@ -232,9 +232,19 @@ original timestamp with the fresh transactional row and skips results superseded
 
 **Navigation**: Start at Login if no cookies. Every route is registered in all builds.
 
-**HomeViewModel**: `SavedStateHandle` for search/filters; `Channel` for enrollment events.
+**HomeViewModel**: `SavedStateHandle` for search/filters. One-shot snackbars go out on
+`messages: Flow<UiMessage>` — a string-resource id plus args, or `UiMessage.Plain` for text that
+arrives already worded (a service error). The ViewModel holds no English; the screen resolves text
+in the current locale. Scan progress lives in `refreshProgress`, apart from `uiState`: the
+full-screen loader shows only while nothing is on screen, otherwise the list stays (scroll, search,
+filters) under a progress bar, and a failed rescan with a list on screen is a snackbar, not the
+error screen. Every enroll/leave outcome goes through `publishOutcome`: a verified one persists its
+status via `recordEnrollmentStatus` and is recorded in `EnrollmentHistoryStore` as `MANUAL`, and
+never triggers a rescan — Room updates the row.
 `enrollAll` derives its inter-package delay from `BetaEnrollmentService.MIN_ACTION_SPACING_MS` and
-retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008).
+retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008). "Enroll all"
+is offered only while in-app enrollment is on, in list and grid views alike; with it off, the
+button used to open one Play page per open beta back to back.
 
 **Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync, including
 wishlist sync and auto-enroll. This is the **single** auto-enroll path — ADR-0012 deleted the
@@ -310,6 +320,10 @@ currently checked in — the earlier versions predate schema export being enable
 - `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
 - **Sentry** — Crash reporting (play only); `beforeSend` respects opt-in crash-reporting flag. **PostHog** — Product analytics (play only); opt-in via consent. **Crowdsource** — Backend sync (both flavors); opt-in via first-run dialog + Settings, default off.
 - Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
+- `capture()` events never carry a package name or any other app identifier. The opt-in promises
+  *anonymous* usage data, and package names under a persistent ID would profile the user's apps.
+  Tests pin this for Home, the wishlist and auto-enroll; a property naming an app needs a change to
+  the consent copy first.
 
 ### Key Files
 
@@ -317,21 +331,21 @@ currently checked in — the earlier versions predate schema export being enable
 
 - `donation/DonationManager.kt` — SDK-free interface + the `DonationLink` model (no URLs — those live in `app/src/fdroid`); `ExternalLinksDonationManager.kt` is the F-Droid binding
 - `data/remote/AutoEnrollService.kt` — Unattended enroll + history record; used by `BetaSyncWorker`
-- `data/local/EnrollmentHistoryStore.kt` — Capped JSON log of in-app enrollments
-- `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus`
+- `data/local/EnrollmentHistoryStore.kt` — Capped (50) JSON log of verified in-app enrolls and leaves, manual (`HomeViewModel`) and automatic (`AutoEnrollService`). Records saved without a `source` load as `AUTOMATIC`, their only former writer; an unreadable record is skipped alone
+- `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus` (`ENROLLED`, `LEFT`) / `EnrollmentSource` (`MANUAL`, `AUTOMATIC`)
 - `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`
 - `data/local/AppDatabase.kt` — Room DB + `MIGRATION_1_2`, `MIGRATION_2_3`
 - `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles)
 - `data/local/dao/` — `BetaDao` (`getVisibleWithBetas()` for crowdsource; `getAllVisible()` is the wider all-apps query and must not feed the uploader; `removeUninstalled` takes the difference in Kotlin and deletes in `IN` chunks of 500, because API 26–30 SQLite allows 999 bound variables per statement), `WishlistDao`, `BetaVersionDao`
 - `data/local/entity/` — `BetaStatusEntity`, `WishlistEntity`, `BetaVersionEntity`
-- `data/model/` — `BetaStatus`, `AppWithBeta`, `SortOption`
+- `data/model/` — `BetaStatus`, `AppWithBeta`, `SortOption` (persisted by name; carries no display text — `HomeTopBar` maps each option to a string resource)
 - `data/remote/BetaChecker.kt` — Play HTTP checks in one paced, chunked batch loop; `followRedirects(false)`; `AuthenticationRequiredException` only for sign-in, `BetaCheckUnavailableException` / `BetaCheckRateLimitedException` for everything else that is not an answer; also holds `PlayRedirects`, the redirect-target predicate `BetaEnrollmentService` shares
 - `data/remote/BetaHtmlParser.kt` — HTML heuristics + `\uXXXX` decoding; sign-in vs beta page detection; `PAGE_LANGUAGE` / `ACCEPT_LANGUAGE`, the English pin every page it reads is requested with
 - `data/remote/BetaEnrollmentService.kt` — In-app enroll/leave with CSRF + rate limit
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent, encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
-- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip`, `AddToWishlistDialog`, `PrivacyConsentDialog`, plus the shared building blocks below
+- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree), `AddToWishlistDialog`, `PrivacyConsentDialog`, plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
@@ -399,13 +413,17 @@ Core tests under `core/src/test/` (JVM + Robolectric):
   chunks kept across cancellation, hidden apps skipped until unhidden
 - `BackendSyncServiceTest` — HMAC signing, incl. the shared golden vector
 - `AppDatabaseMigrationTest` — Room migrations
-- `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths
-- `EnrollmentHistoryStoreTest` — persistence, ordering, 50-record cap, corrupt-blob recovery
+- `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths, anonymous event
+- `EnrollmentHistoryStoreTest` — persistence, ordering, 50-record cap, corrupt-blob recovery,
+  per-record skip, `source` round trip and legacy records as `AUTOMATIC`
 - `BetaSyncWorkerTest` — notifications, auto-enroll spacing, wishlist announcements; auto-enroll
   before alerts and the "joined" notification; lost session: no retry, one reminder, re-armed
 - `NotificationHelperTest` — Android notification permission, channel settings, and delivery;
   resource wording, the monochrome icon, the separately mutable sign-in channel
-- `HomeViewModelTest` — visible cache updates, authentication loss, and action cancellation
+- `HomeViewModelTest` — visible cache updates, authentication loss, and action cancellation; list
+  kept through refreshes and failed rescans, messages as resources, history recording, no rescan
+  after verified actions, no app identifiers in analytics
+- `WishlistViewModelTest` — wishlist analytics never name the app
 - `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
