@@ -199,6 +199,12 @@ actions cannot publish late results. Busy indicators are cleared even when an ac
   including after restart or re-enabling sharing. It is cleared only after the server confirms
   deletion and both encrypted identity writes persist. Storage failure remains retryable and
   cannot report successful identity retirement.
+- `DeviceDataDeletionWorker` gives up after `MAX_ATTEMPTS` or a rejection it cannot retry, which
+  would leave uploads blocked for good. `BetaMuncherApp` therefore calls
+  `DeviceDataDeletionScheduler.resumeIfPending()` on every start (off the main thread): while the
+  flag is set it re-queues the deletion with `KEEP`. Settings shows `PENDING`, or `FAILED` with
+  Retry, from `observeStatus()`, which combines the flag with the unique work's `WorkInfo` because
+  neither alone is enough.
 
 ### Key Architectural Patterns
 
@@ -333,7 +339,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/AutoEnrollService.kt` — Unattended enroll + history record; used by `BetaSyncWorker`
 - `data/local/EnrollmentHistoryStore.kt` — Capped (50) JSON log of verified in-app enrolls and leaves, manual (`HomeViewModel`) and automatic (`AutoEnrollService`). Records saved without a `source` load as `AUTOMATIC`, their only former writer; an unreadable record is skipped alone
 - `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus` (`ENROLLED`, `LEFT`) / `EnrollmentSource` (`MANUAL`, `AUTOMATIC`)
-- `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`
+- `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`. The backend client's `CertificatePinner` pins **CA root keys only** — ISRG Root YR, ISRG Root X1, and ISRG Root X2 as a backup — verified against the live chain on 2026-10-26. Never pin a leaf or intermediate (Let's Encrypt rotates both, bricking uploads and deletions on every installed copy); if the site changes CA, ship the new root's pin first. See SECURITY.md
 - `data/local/AppDatabase.kt` — Room DB + `MIGRATION_1_2`, `MIGRATION_2_3`
 - `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles)
 - `data/local/dao/` — `BetaDao` (`getVisibleWithBetas()` for crowdsource; `getAllVisible()` is the wider all-apps query and must not feed the uploader; `removeUninstalled` takes the difference in Kotlin and deletes in `IN` chunks of 500, because API 26–30 SQLite allows 999 bound variables per statement), `WishlistDao`, `BetaVersionDao`
@@ -345,7 +351,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent, encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
-- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree), `AddToWishlistDialog`, `PrivacyConsentDialog`, plus the shared building blocks below
+- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree), `AddToWishlistDialog`, `PrivacyConsentDialog`, `PrivacyConsentGate` + `PrivacyConsentViewModel` (tri-state `LOADING` / `REQUIRED` / `COMPLETED` over the Hilt-provided DataStore; draws nothing while `LOADING`. Folding `LOADING` into `REQUIRED` flashes the dialog at every cold start; into `COMPLETED` starts the app before the first-run privacy choice), plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
@@ -383,11 +389,13 @@ three to six times and had already started to drift.
   `SettingsSectionHeader`. Settings rows sit directly on the scaffold background, so each one needs
   a transparent `ListItem` container and an `onSurfaceVariant` leading icon; the wrappers apply both
   so a new row cannot forget and paint a visible block against its neighbours
-- `worker/` — `BetaSyncWorker`, `SyncScheduler`
+- `worker/` — `BetaSyncWorker`, `SyncScheduler`; `DeviceDataDeletionWorker.kt` holds the worker,
+  `DeviceDataDeletionScheduler` and `DeviceDataDeletionStatus`
 
 `app/`:
 
-- `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()`
+- `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()` and, on every start,
+  `DeviceDataDeletionScheduler.resumeIfPending()`
 - `MainActivity.kt` — Hosts `BetaMuncherNavGraph`
 - `src/fdroid/.../di/AnalyticsModule.kt` — Binds `NoOpAnalyticsManager`; `DonationModule.kt` — Binds `ExternalLinksDonationManager` with `DonationLinks.configured()`
 - `src/fdroid/.../donation/DonationLinks.kt` — The funding URLs. F-Droid source set only (ADR-0014)
@@ -424,6 +432,11 @@ Core tests under `core/src/test/` (JVM + Robolectric):
   kept through refreshes and failed rescans, messages as resources, history recording, no rescan
   after verified actions, no app identifiers in analytics
 - `WishlistViewModelTest` — wishlist analytics never name the app
+- `PrivacyConsentViewModelTest` — `LOADING` until the store is read, then `REQUIRED`/`COMPLETED`
+- `DeviceDataDeletionSchedulerTest` — `KEEP` on repeat requests, resume only while pending, status
+  derivation
+- `SettingsViewModelTest` — crowdsource deletion prompt, deletion status and retry, logout
+  cancelling the periodic sync before clearing the session
 - `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
