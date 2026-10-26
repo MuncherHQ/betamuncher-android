@@ -12,10 +12,10 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# Analytics SDKs — pro flavor only. No-ops on the free flavor (classes absent).
+# Analytics SDKs — play flavor only. No-ops on the fdroid flavor (classes absent).
 # Deliberately NO blanket `-keep class io.sentry.**/com.posthog.**` rules: both SDKs ship
 # their own consumer ProGuard rules, and keeping every class disables shrinking and
-# obfuscation for two entire SDKs. Only the -dontwarn entries are needed here, so the free
+# obfuscation for two entire SDKs. Only the -dontwarn entries are needed here, so the fdroid
 # flavor (where neither SDK is on the classpath) does not fail on missing references.
 -dontwarn io.sentry.**
 -dontwarn com.posthog.**
