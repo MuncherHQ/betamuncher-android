@@ -50,7 +50,8 @@ class BetaMuncherApp :
         notificationHelper.createChannel()
         // Must not start any analytics SDK: consent has not been read yet, and Sentry/PostHog
         // both transmit on init (session envelope / remote-config fetch) regardless of any
-        // event-level filter. The pro implementation defers SDK startup to setConsent() below.
+        // event-level filter. The play implementation (RealAnalyticsManager) defers SDK startup to
+        // setConsent() below; the fdroid binding links no SDK at all.
         analyticsManager.initialize()
         loadPreferencesAndObserve()
         resumePendingDeviceDataDeletion()
