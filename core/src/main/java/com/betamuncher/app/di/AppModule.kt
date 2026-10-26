@@ -58,37 +58,32 @@ object AppModule {
     @Provides
     @Singleton
     @Named("play")
-    fun providePlayOkHttpClient(): OkHttpClient =
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .build()
+    fun providePlayOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
 
     @Provides
     @Singleton
     @Named("backend")
-    fun provideBackendOkHttpClient(): OkHttpClient =
-        OkHttpClient.Builder()
-            .certificatePinner(backendCertificatePinner)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
+    fun provideBackendOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .certificatePinner(backendCertificatePinner)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
 
     @Provides
     @Singleton
-    fun provideCookieStore(@ApplicationContext context: Context): CookieStore =
-        CookieStore(context)
+    fun provideCookieStore(@ApplicationContext context: Context): CookieStore = CookieStore(context)
 
     @Provides
     @Singleton
-    fun provideDeviceIdStore(@ApplicationContext context: Context): DeviceIdStore =
-        DeviceIdStore(context)
+    fun provideDeviceIdStore(@ApplicationContext context: Context): DeviceIdStore = DeviceIdStore(context)
 
     @Provides
     @Singleton
-    fun provideSyncSigningKeyStore(@ApplicationContext context: Context): SyncSigningKeyStore =
-        SyncSigningKeyStore(context)
+    fun provideSyncSigningKeyStore(@ApplicationContext context: Context): SyncSigningKeyStore = SyncSigningKeyStore(context)
 
     /**
      * The app's settings DataStore, exposed through Hilt so consumers don't have to reach for the
@@ -98,6 +93,5 @@ object AppModule {
      */
     @Provides
     @Singleton
-    fun provideSettingsDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
-        context.settingsDataStore
+    fun provideSettingsDataStore(@ApplicationContext context: Context): DataStore<Preferences> = context.settingsDataStore
 }
