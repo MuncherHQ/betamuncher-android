@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
+import com.betamuncher.core.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -109,6 +110,14 @@ class NotificationHelperTest {
         assertPosted("Wishlist beta available: com.example.wish", "com.example.wish")
         helper.showWishlistOpenNotification(listOf(wishlist, wishlist.copy(packageName = "com.example.other", appName = "Other")))
         assertPosted("2 wishlist betas now open!", "Wish, Other")
+    }
+
+    @Test
+    fun `alerts use the app's monochrome status bar icon`() {
+        // The framework's ic_dialog_info "i" said nothing about which app was speaking.
+        helper.showNewBetasNotification(listOf(beta))
+
+        assertEquals(R.drawable.ic_notification, manager.activeNotifications.single().notification.smallIcon.resId)
     }
 
     @Test
