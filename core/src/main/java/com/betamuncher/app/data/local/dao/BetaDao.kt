@@ -38,9 +38,6 @@ interface BetaDao {
     @Query("SELECT * FROM beta_status WHERE status IN ('OPEN', 'ENROLLED', 'FULL') AND isHidden = 0")
     suspend fun getVisibleWithBetas(): List<BetaStatusEntity>
 
-    @Query("SELECT * FROM beta_status WHERE status = 'OPEN' AND isHidden = 0")
-    fun getOpenBetasFlow(): Flow<List<BetaStatusEntity>>
-
     @Query("SELECT * FROM beta_status WHERE packageName = :pkg")
     suspend fun getByPackage(pkg: String): BetaStatusEntity?
 
