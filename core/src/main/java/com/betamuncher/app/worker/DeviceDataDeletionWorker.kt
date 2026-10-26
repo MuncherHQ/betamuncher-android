@@ -55,8 +55,14 @@ class DeviceDataDeletionWorker @AssistedInject constructor(
         internal const val WORK_NAME = "device_data_deletion"
 
         /**
-         * Generous on purpose: with 30s exponential backoff this keeps trying for well over a day,
-         * which covers a phone that stays offline overnight.
+         * Retries before the worker gives up. With a 30 s exponential backoff, ten retries add up to
+         * about 8.5 hours of waiting (30 s × (2^10 − 1)) — not days. Time offline costs nothing:
+         * the work only runs while the network constraint is met, so a phone that stays offline
+         * spends no attempts. What the budget covers is the server failing while the device is
+         * online — a backend outage, or an IP throttled by the backend's 429s.
+         *
+         * Running out is not the end of the request: the pending marker stays set, and
+         * [DeviceDataDeletionScheduler.resumeIfPending] queues it again on the next app start.
          */
         internal const val MAX_ATTEMPTS = 10
 
