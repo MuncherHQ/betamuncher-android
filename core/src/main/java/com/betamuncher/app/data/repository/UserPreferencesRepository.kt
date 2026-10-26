@@ -3,6 +3,7 @@ package com.betamuncher.app.data.repository
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.PreferencesKeys
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -22,11 +23,7 @@ class UserPreferencesRepository @Inject constructor(
     private val settingsDataStore: DataStore<Preferences>,
 ) {
 
-    data class HomePreferences(
-        val sortOption: String?,
-        val viewMode: String?,
-        val checkIntervalHours: Long,
-    )
+    data class HomePreferences(val sortOption: String?, val viewMode: String?, val checkIntervalHours: Long)
 
     /** One-shot read of the preferences needed to initialize the home screen. */
     suspend fun getHomePreferences(): HomePreferences {
@@ -34,7 +31,7 @@ class UserPreferencesRepository @Inject constructor(
         return HomePreferences(
             sortOption = prefs[PreferencesKeys.SORT_OPTION],
             viewMode = prefs[PreferencesKeys.VIEW_MODE],
-            checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: DEFAULT_INTERVAL_HOURS,
+            checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: PreferenceDefaults.CHECK_INTERVAL_HOURS,
         )
     }
 
@@ -42,7 +39,7 @@ class UserPreferencesRepository @Inject constructor(
         .map { it[PreferencesKeys.IN_APP_ENROLLMENT] ?: false }
 
     val notificationsEnabled: Flow<Boolean> = settingsDataStore.data
-        .map { it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true }
+        .map { it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED }
 
     suspend fun setSortOption(option: String) {
         settingsDataStore.edit { it[PreferencesKeys.SORT_OPTION] = option }
@@ -50,9 +47,5 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setViewMode(mode: String) {
         settingsDataStore.edit { it[PreferencesKeys.VIEW_MODE] = mode }
-    }
-
-    companion object {
-        private const val DEFAULT_INTERVAL_HOURS = 12L
     }
 }

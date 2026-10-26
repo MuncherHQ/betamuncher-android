@@ -21,3 +21,16 @@ object PreferencesKeys {
     val PRIVACY_CONSENT_COMPLETED = booleanPreferencesKey("privacy_consent_completed")
     val AUTO_ENROLL_ENABLED = booleanPreferencesKey("auto_enroll_enabled")
 }
+
+/**
+ * What a preference reads as before the user has ever set it.
+ *
+ * The settings screen, the home screen, the scheduler and the background worker each read these
+ * keys independently. Each used to carry its own literal default, and a default that differs
+ * between readers shows the user one value while the app acts on another — so there is one copy,
+ * here, next to the keys it belongs to.
+ */
+object PreferenceDefaults {
+    const val NOTIFICATIONS_ENABLED = true
+    const val CHECK_INTERVAL_HOURS = 12L
+}

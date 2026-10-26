@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.donation.DonationLink
@@ -26,8 +27,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class SettingsState(
-    val notificationsEnabled: Boolean = true,
-    val checkIntervalHours: Long = 12,
+    val notificationsEnabled: Boolean = PreferenceDefaults.NOTIFICATIONS_ENABLED,
+    val checkIntervalHours: Long = PreferenceDefaults.CHECK_INTERVAL_HOURS,
     val crowdsourceEnabled: Boolean = false,
     val inAppEnrollmentEnabled: Boolean = false,
     val autoEnrollEnabled: Boolean = false,
@@ -92,8 +93,8 @@ class SettingsViewModel @Inject constructor(
     val state = settingsDataStore.data
         .map { prefs ->
             SettingsState(
-                notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
-                checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
+                notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED,
+                checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: PreferenceDefaults.CHECK_INTERVAL_HOURS,
                 crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
                 autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,

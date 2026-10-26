@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
@@ -78,7 +79,7 @@ class BetaSyncWorker @AssistedInject constructor(
 
         // Check if notifications are enabled in user settings
         val notificationsEnabled = settingsDataStore.data
-            .map { prefs -> prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true }
+            .map { prefs -> prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED }
             .first()
 
         if (notificationsEnabled) {

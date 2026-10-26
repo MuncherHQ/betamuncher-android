@@ -9,23 +9,24 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.betamuncher.app.data.local.PreferenceDefaults
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
-class SyncScheduler @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class SyncScheduler @Inject constructor(@ApplicationContext private val context: Context) {
 
-    fun schedulePeriodicSync(intervalHours: Long = 12) {
+    fun schedulePeriodicSync(intervalHours: Long = PreferenceDefaults.CHECK_INTERVAL_HOURS) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
             .build()
 
         val request = PeriodicWorkRequestBuilder<BetaSyncWorker>(
-            intervalHours, TimeUnit.HOURS,
-            15, TimeUnit.MINUTES,
+            intervalHours,
+            TimeUnit.HOURS,
+            15,
+            TimeUnit.MINUTES,
         )
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
