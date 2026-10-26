@@ -90,7 +90,7 @@ class BetaRepository @Inject constructor(
         // Pre-fetch all existing statuses into a map (eliminates N+1 queries)
         val existingMap = betaDao.getAll().associateBy { it.packageName }
 
-        // Filter to packages that need rechecking (stale or missing cache)
+        // Filter to packages that need rechecking (stale or missing cache, and not hidden)
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
             needsStatusCheck(existingMap[app.packageName], now)
@@ -271,8 +271,16 @@ class BetaRepository @Inject constructor(
          */
         private const val SCAN_CHUNK_SIZE = 25
 
-        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean =
-            existing == null || existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+        /**
+         * A hidden app is not scanned at all: the user has said its status does not matter, and
+         * each check is a paced Play request. Its row keeps the checkedAt of its last check, so
+         * it is stale, and rechecked by the next scan, as soon as it is unhidden.
+         */
+        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean = when {
+            existing == null -> true
+            existing.isHidden -> false
+            else -> existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+        }
 
         private fun slotNotificationAfterStatus(status: BetaStatus, existing: BetaStatusEntity?): Long? =
             if (status == BetaStatus.OPEN) existing?.slotOpenedNotifiedAt else null

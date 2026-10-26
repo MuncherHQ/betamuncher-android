@@ -440,6 +440,33 @@ class BetaRepositoryTest {
         assertNull(current.slotOpenedNotifiedAt)
     }
 
+    @Test
+    fun `hidden apps are not scanned until they are unhidden`() = runTest {
+        val stored = storeRows(
+            entity("com.example.hidden", "UNKNOWN", checkedAt = 0L).copy(isHidden = true),
+            entity("com.example.visible", "OPEN", checkedAt = 0L),
+        )
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.hidden", "Hidden"),
+            InstalledApp("com.example.visible", "Visible"),
+        )
+        stubScans(mapOf("com.example.visible" to BetaInfo(BetaStatus.OPEN)))
+
+        repository.syncAll()
+
+        // Neither staleness nor UNKNOWN, which is otherwise always rechecked, brings it back.
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(listOf("com.example.visible"), any(), any(), any()) }
+
+        stored["com.example.hidden"] = stored.getValue("com.example.hidden").copy(isHidden = false)
+        stubScans(mapOf("com.example.hidden" to BetaInfo(BetaStatus.OPEN)))
+
+        repository.syncAll()
+
+        // Its checkedAt went stale while hidden, so the first scan after unhiding checks it.
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(listOf("com.example.hidden"), any(), any(), any()) }
+        assertEquals("OPEN", stored.getValue("com.example.hidden").status)
+    }
+
     // ------------------------------------------------- chunked persistence of long scans
 
     /**
