@@ -14,6 +14,7 @@ import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
+import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,6 +158,21 @@ class SettingsViewModel @Inject constructor(
     /** User chose to keep previously shared data. Dismissing the dialog lands here too. */
     fun dismissDeleteSharedDataPrompt() {
         _showDeleteSharedDataPrompt.value = false
+    }
+
+    /**
+     * Progress of a requested deletion of previously shared data, shown under the crowdsource
+     * toggle. Uploads are refused until a started deletion lands, so one that stalls has to be
+     * visible — otherwise sharing just silently stops working.
+     *
+     * Its own flow rather than a field of [state], so the toggles never wait on WorkManager.
+     */
+    val deviceDataDeletionStatus: StateFlow<DeviceDataDeletionStatus> = deviceDataDeletionScheduler.observeStatus()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DeviceDataDeletionStatus.NONE)
+
+    /** User asked to try a stalled deletion again. */
+    fun retryDeviceDataDeletion() {
+        deviceDataDeletionScheduler.requestDeletion()
     }
 
     fun setCheckInterval(hours: Long) {

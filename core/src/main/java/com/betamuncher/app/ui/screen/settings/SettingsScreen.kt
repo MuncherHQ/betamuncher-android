@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
@@ -61,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.ui.component.DetailScaffold
+import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.core.R
 import kotlinx.coroutines.launch
 
@@ -73,6 +75,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val deviceDataDeletionStatus by viewModel.deviceDataDeletionStatus.collectAsStateWithLifecycle()
     val donationTiers by viewModel.donationTiers.collectAsStateWithLifecycle()
     // Not collected: fixed for the lifetime of the build, so there is nothing to observe.
     val externalLinks = viewModel.externalLinks
@@ -131,6 +134,10 @@ fun SettingsScreen(
                 summary = stringResource(R.string.settings_crowdsource_summary),
                 checked = state.crowdsourceEnabled,
                 onCheckedChange = { viewModel.setCrowdsourceEnabled(it) },
+            )
+            DeviceDataDeletionRow(
+                status = deviceDataDeletionStatus,
+                onRetry = { viewModel.retryDeviceDataDeletion() },
             )
 
             // Hidden apps
@@ -233,6 +240,36 @@ private fun DeleteSharedDataDialog(onConfirm: () -> Unit, onDismiss: () -> Unit)
             }
         },
     )
+}
+
+/**
+ * Where a requested deletion of previously shared data stands, under the crowdsource toggle.
+ *
+ * Uploads are refused until a started deletion lands, so a deletion that stalled would otherwise
+ * look like crowdsourcing that silently stopped working. Shows nothing when nothing is pending.
+ */
+@Composable
+private fun DeviceDataDeletionRow(status: DeviceDataDeletionStatus, onRetry: () -> Unit) {
+    when (status) {
+        DeviceDataDeletionStatus.NONE -> Unit
+
+        DeviceDataDeletionStatus.PENDING -> SettingsRow(
+            icon = Icons.Outlined.DeleteSweep,
+            title = stringResource(R.string.crowdsource_delete_pending_title),
+            supportingContent = { Text(stringResource(R.string.crowdsource_delete_pending_summary)) },
+        )
+
+        DeviceDataDeletionStatus.FAILED -> SettingsRow(
+            icon = Icons.Outlined.ErrorOutline,
+            title = stringResource(R.string.crowdsource_delete_failed_title),
+            supportingContent = { Text(stringResource(R.string.crowdsource_delete_failed_summary)) },
+            trailingContent = {
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.action_retry))
+                }
+            },
+        )
+    }
 }
 
 /**

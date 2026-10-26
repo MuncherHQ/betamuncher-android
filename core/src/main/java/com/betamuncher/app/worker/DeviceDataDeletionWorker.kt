@@ -10,6 +10,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.betamuncher.app.data.local.PreferencesKeys
@@ -18,7 +19,11 @@ import com.betamuncher.app.data.remote.DeviceDataDeletionResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -105,6 +110,18 @@ class DeviceDataDeletionScheduler internal constructor(
         }
     }
 
+    /**
+     * What has become of the deletion the user asked for, for Settings to show.
+     *
+     * Neither source is enough alone: the work exists before the worker has set the pending marker
+     * (it waits for a network first), and the marker outlives the work once the worker gives up.
+     */
+    fun observeStatus(): Flow<DeviceDataDeletionStatus> = combine(
+        settingsDataStore.data.map { it[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] == true },
+        workManager().getWorkInfosForUniqueWorkFlow(DeviceDataDeletionWorker.WORK_NAME),
+    ) { markerSet, work -> DeviceDataDeletionStatus.of(markerSet, work.map { it.state }) }
+        .distinctUntilChanged()
+
     fun requestDeletion() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -127,5 +144,31 @@ class DeviceDataDeletionScheduler internal constructor(
             ExistingWorkPolicy.KEEP,
             request,
         )
+    }
+}
+
+/** Where a requested deletion of crowdsourced data stands, as Settings shows it. */
+enum class DeviceDataDeletionStatus {
+    /** Nothing outstanding: never requested, or the last request completed. */
+    NONE,
+
+    /** Queued, waiting for a network, backing off, or running. */
+    PENDING,
+
+    /**
+     * Nothing is working on it any more: the worker gave up, or the pending marker is set with no
+     * work left to clear it. Only a retry gets it moving again — or, while the marker is set, the
+     * next app start.
+     */
+    FAILED,
+    ;
+
+    companion object {
+        internal fun of(markerSet: Boolean, workStates: List<WorkInfo.State>): DeviceDataDeletionStatus = when {
+            workStates.any { !it.isFinished } -> PENDING
+            markerSet -> FAILED
+            workStates.any { it == WorkInfo.State.FAILED || it == WorkInfo.State.CANCELLED } -> FAILED
+            else -> NONE
+        }
     }
 }

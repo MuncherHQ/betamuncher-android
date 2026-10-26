@@ -183,6 +183,10 @@
     <string name="crowdsource_delete_dialog_confirm">Delete shared data</string>
     <string name="crowdsource_delete_dialog_keep">Keep shared data</string>
     <string name="crowdsource_delete_scheduled">Deletion requested. It will finish the next time you are online.</string>
+    <string name="crowdsource_delete_pending_title">Deleting previously shared data\u2026</string>
+    <string name="crowdsource_delete_pending_summary">It will finish the next time you are online. Sharing stays paused until then.</string>
+    <string name="crowdsource_delete_failed_title">Could not delete previously shared data</string>
+    <string name="crowdsource_delete_failed_summary">It may still be on our servers, and sharing stays paused until the deletion finishes.</string>
     <!-- Support / donations (ADR-0012: no paid tier; these are voluntary) -->
     <string name="settings_support_section">Support BetaMuncher</string>
     <string name="settings_sponsor_title">GitHub Sponsors</string>
