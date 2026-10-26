@@ -10,6 +10,11 @@ val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
 object PreferencesKeys {
     val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+
+    // Bookkeeping rather than a setting: true once the sign-in reminder for a lost session has
+    // been posted, cleared by the next background sync that Google Play accepts.
+    val SIGN_IN_REMINDER_POSTED = booleanPreferencesKey("sign_in_reminder_posted")
+
     val CHECK_INTERVAL_HOURS = longPreferencesKey("check_interval_hours")
     val CROWDSOURCE_ENABLED = booleanPreferencesKey("crowdsource_enabled")
     val DEVICE_DATA_DELETION_PENDING = booleanPreferencesKey("device_data_deletion_pending")

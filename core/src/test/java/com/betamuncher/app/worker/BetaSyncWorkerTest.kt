@@ -15,6 +15,7 @@ import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
+import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.repository.BetaRepository
@@ -32,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -108,6 +110,7 @@ class BetaSyncWorkerTest {
         every { notificationHelper.showNewBetasNotification(any()) } returns true
         every { notificationHelper.showSlotOpenedNotification(any()) } returns true
         every { notificationHelper.showWishlistOpenNotification(any()) } returns true
+        every { notificationHelper.showSignInReminder() } returns true
         DemoMode.reset()
     }
 
@@ -572,6 +575,102 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
     }
 
+    // ------------------------------------------------------------- lost session
+
+    @Test
+    fun `a lost session ends the run without a retry or any further work`() = runTest {
+        settings(consentCompleted = true, crowdsourceEnabled = true, notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.slot")))
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        // BetaChecker has already cleared the cookies, so no retry can succeed before the user
+        // signs in again. The attempt budget must not be spent finding that out three times.
+        assertEquals(ListenableWorker.Result.failure(), worker(runAttemptCount = 0).doWork())
+
+        coVerify(exactly = 0) { backendSyncService.sync(any()) }
+        coVerify(exactly = 0) { autoEnrollService.enroll(any()) }
+        coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `a session lost during the wishlist scan is handled the same way`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncWishlist(any()) } throws AuthenticationRequiredException()
+
+        assertEquals(ListenableWorker.Result.failure(), worker().doWork())
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `the sign-in reminder is posted once per lost session`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        worker().doWork()
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+        assertEquals(true, signInReminderPosted())
+    }
+
+    @Test
+    fun `a sync Play accepts re-arms the reminder for the next lost session`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        worker().doWork()
+
+        // Only a fresh sign-in gets a later scan past Play.
+        coEvery { betaRepository.syncAll(any()) } returns SyncResult(0, 0)
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+        worker().doWork()
+
+        assertNull(signInReminderPosted())
+        // A reminder left on screen by a user who signed in from the launcher is withdrawn, once.
+        coVerify(exactly = 1) { notificationHelper.cancelSignInReminder() }
+
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        worker().doWork()
+
+        coVerify(exactly = 2) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `no sign-in reminder when the user turned notifications off`() = runTest {
+        settings(notificationsEnabled = false)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        assertEquals(ListenableWorker.Result.failure(), worker().doWork())
+
+        coVerify(exactly = 0) { notificationHelper.showSignInReminder() }
+        // Nothing was shown, so nothing was consumed: turning notifications back on while still
+        // signed out delivers the reminder on the next run.
+        assertNull(signInReminderPosted())
+
+        settings(notificationsEnabled = true)
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `a sign-in reminder Android refuses to post stays pending`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        every { notificationHelper.showSignInReminder() } returns false
+
+        worker().doWork()
+        assertNull(signInReminderPosted())
+
+        every { notificationHelper.showSignInReminder() } returns true
+        worker().doWork()
+        worker().doWork()
+
+        coVerify(exactly = 2) { notificationHelper.showSignInReminder() }
+        assertEquals(true, signInReminderPosted())
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun worker(runAttemptCount: Int = 0): BetaSyncWorker {
@@ -609,6 +708,8 @@ class BetaSyncWorkerTest {
     private suspend fun clearSettings() {
         settingsDataStore.edit { it.clear() }
     }
+
+    private suspend fun signInReminderPosted(): Boolean? = settingsDataStore.data.first()[PreferencesKeys.SIGN_IN_REMINDER_POSTED]
 
     private suspend fun seedUploadableBeta() {
         db.betaDao().upsertAll(listOf(beta("com.open", "OPEN")))

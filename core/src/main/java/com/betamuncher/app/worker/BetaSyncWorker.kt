@@ -3,6 +3,7 @@ package com.betamuncher.app.worker
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -10,6 +11,7 @@ import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
+import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.BetaEnrollmentService
@@ -54,6 +56,10 @@ class BetaSyncWorker @AssistedInject constructor(
             .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
             .first()
         betaRepository.syncWishlist()
+
+        // Neither scan was turned away for want of a session, so any sign-in reminder from an
+        // earlier lost session is stale.
+        rearmSignInReminder()
 
         // Send beta findings to the backend only if crowdsourcing is enabled AND the user has
         // completed the privacy consent flow. Gating on consent prevents any data from being
@@ -144,9 +150,46 @@ class BetaSyncWorker @AssistedInject constructor(
         Result.success()
     } catch (e: CancellationException) {
         throw e
+    } catch (_: AuthenticationRequiredException) {
+        // BetaChecker has already cleared the stored cookies, so no retry can succeed until the
+        // user signs in again; retry() would only burn the attempt budget against the same wall.
+        // failure() rather than success(): WorkManager schedules periodic work's next period
+        // after either, while a one-off immediate sync ends FAILED instead of claiming a check
+        // that never ran.
+        analyticsManager.addBreadcrumb("Background sync stopped: Google sign-in required", "worker")
+        remindToSignIn()
+        Result.failure()
     } catch (e: Exception) {
         analyticsManager.addBreadcrumb("Background sync failed: ${e.message}", "worker")
         if (runAttemptCount < 3) Result.retry() else Result.failure()
+    }
+
+    /**
+     * Tells the user, once per lost session, that background checking has stopped. Without this
+     * the session's 30-day expiry silently ends alerts and auto-enroll until the app is next opened.
+     *
+     * The flag is written only after Android accepted the post, so a reminder held back by the
+     * in-app toggle, the runtime permission or a muted channel is retried by the next failing run
+     * rather than consumed unseen: the rule the beta alert stamps already follow.
+     */
+    private suspend fun remindToSignIn() {
+        val prefs = settingsDataStore.data.first()
+        val notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED
+        val alreadyPosted = prefs[PreferencesKeys.SIGN_IN_REMINDER_POSTED] ?: false
+        if (notificationsEnabled && !alreadyPosted && notificationHelper.showSignInReminder()) {
+            settingsDataStore.edit { it[PreferencesKeys.SIGN_IN_REMINDER_POSTED] = true }
+        }
+    }
+
+    /**
+     * Re-arms the reminder for the next lost session, and withdraws one still on screen in case the
+     * user signed in by opening the app rather than by tapping it.
+     */
+    private suspend fun rearmSignInReminder() {
+        if (settingsDataStore.data.first()[PreferencesKeys.SIGN_IN_REMINDER_POSTED] == true) {
+            settingsDataStore.edit { it.remove(PreferencesKeys.SIGN_IN_REMINDER_POSTED) }
+            notificationHelper.cancelSignInReminder()
+        }
     }
 
     /**
