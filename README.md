@@ -103,8 +103,12 @@ Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 # Verify the F-Droid flavor links no tracker or proprietary billing
 ./gradlew :app:verifyFdroidFlavorIsClean
 
-# Unit tests (JVM + Robolectric, all under core/src/test/)
+# Unit tests (JVM + Robolectric): core logic in core/src/test/, Play-only code in app/src/testPlay/
 ./gradlew :core:testDebugUnitTest
+./gradlew :app:testPlayDebugUnitTest
+
+# Static analysis (detekt + ktlint) — blocking in CI
+./gradlew staticAnalysis
 
 # Lint
 ./gradlew lint
