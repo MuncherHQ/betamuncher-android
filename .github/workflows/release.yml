@@ -97,8 +97,8 @@ jobs:
             Attached: **fdroid flavor** release APK — no Sentry, no PostHog, no Play Billing.
 
             Every feature is in this build. BetaMuncher has no paid tier (see ADR-0012); the
-            `play` flavor differs only by adding opt-in crash reporting/analytics and the
-            in-app tip jar.
+            `play` flavor adds opt-in crash reporting/analytics and the in-app tip jar, and
+            leaves out the external funding links this build carries (see ADR-0014).
 
             **Signing:** this CI asset is built without a release keystore, so it is **not
             signed for install**. Prefer F-Droid (builds and signs from source) or a locally
