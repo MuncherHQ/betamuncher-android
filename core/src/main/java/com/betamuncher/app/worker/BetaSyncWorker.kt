@@ -219,10 +219,9 @@ class BetaSyncWorker @AssistedInject constructor(
             delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS - elapsed)
         }
         val result = autoEnrollService.enroll(packageName).onFailure { error ->
-            analyticsManager.addBreadcrumb(
-                "Auto-enroll failed for $packageName: ${error.message}",
-                "worker",
-            )
+            // No package name: breadcrumbs ride along with crash reports, which the opt-in promises
+            // are anonymous, and which beta a user tried to join identifies an installed app.
+            analyticsManager.addBreadcrumb("Auto-enroll failed: ${error.message}", "worker")
         }
         lastAutoEnrollAt = System.currentTimeMillis()
         return result.isSuccess
