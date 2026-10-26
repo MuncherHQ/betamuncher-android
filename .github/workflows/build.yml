@@ -154,14 +154,16 @@ jobs:
           path: '**/build/reports/lint-results-*.*'
           if-no-files-found: warn
 
-  # detekt + ktlint. Deliberately NON-BLOCKING to start with: both tools ship a baseline
+  # detekt + ktlint. BLOCKING: static analysis is part of the required gate, alongside the unit
+  # tests, coverage floors and lint in the job above. Both tools ship a baseline
   # (config/detekt/, config/ktlint/) covering the findings the tree had when they were
-  # introduced, so this job only ever goes red on *new* violations — but it is new tooling and
-  # should not be able to block a merge until it has proven itself.
-  # Flip `continue-on-error` to false once the team is happy with the signal.
+  # introduced, so this job only goes red on *new* violations — fix the code, do not grow the
+  # baseline to get a merge through. The job started out with `continue-on-error: true` while
+  # the signal proved itself; do not reinstate it, because a red static-analysis run that still
+  # reports success is how violations accumulate unseen. (Blocking a merge also needs this job
+  # listed as a required status check in branch protection, which lives outside the repo.)
   static-analysis:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
