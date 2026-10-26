@@ -3,6 +3,8 @@
     <!-- Notifications -->
     <string name="notification_channel_beta_alerts_name">Beta Alerts</string>
     <string name="notification_channel_beta_alerts_description">Notifications when new beta programs become available</string>
+    <string name="notification_channel_sign_in_name">Sign-in reminders</string>
+    <string name="notification_channel_sign_in_description">Tells you when your Google Play sign-in ends and background beta checks stop</string>
     <string name="notification_new_beta_title">%1$s has an open beta!</string>
     <!-- The *_count_title plurals are used for two or more apps; a single app is named instead. -->
     <plurals name="notification_new_beta_count_title">
@@ -20,6 +22,8 @@
         <item quantity="one">%1$d wishlist beta now open!</item>
         <item quantity="other">%1$d wishlist betas now open!</item>
     </plurals>
+    <string name="notification_sign_in_title">Sign in to keep checking for betas</string>
+    <string name="notification_sign_in_body">Your Google Play session ended. Tap to sign in again.</string>
 
     <!-- App name -->
     <string name="app_name">BetaMuncher</string>

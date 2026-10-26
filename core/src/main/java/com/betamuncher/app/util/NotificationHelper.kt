@@ -30,6 +30,18 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(channel)
+        // The reminder gets its own channel so it and the beta alerts can be silenced separately.
+        // It is the only sign that background checking has stopped altogether, so muting a busy
+        // beta-alert channel must not take it down too.
+        manager.createNotificationChannel(
+            NotificationChannel(
+                SIGN_IN_CHANNEL_ID,
+                context.getString(R.string.notification_channel_sign_in_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.notification_channel_sign_in_description)
+            },
+        )
     }
 
     fun showNewBetasNotification(betas: List<BetaStatusEntity>): Boolean {
@@ -76,11 +88,33 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         return showNotification(NOTIFICATION_ID_WISHLIST, title, body, highPriority = true)
     }
 
+    /**
+     * Google Play stopped accepting the stored session, so background checks and auto-enroll have
+     * stopped. Tapping opens the app, which routes to Login whenever no session is stored.
+     */
+    fun showSignInReminder(): Boolean = showNotification(
+        id = NOTIFICATION_ID_SIGN_IN,
+        title = context.getString(R.string.notification_sign_in_title),
+        body = context.getString(R.string.notification_sign_in_body),
+        channelId = SIGN_IN_CHANNEL_ID,
+    )
+
+    /** Withdraws an unread reminder once a sync shows the user has signed in again. */
+    fun cancelSignInReminder() {
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_SIGN_IN)
+    }
+
     // The notify() call below is guarded by an explicit POST_NOTIFICATIONS runtime check,
     // but lint's data-flow analysis doesn't credit the guard on pre-API-33 paths (where the
     // permission is implicitly granted), so it is suppressed here.
     @SuppressLint("MissingPermission")
-    private fun showNotification(id: Int, title: String, body: String, highPriority: Boolean = false): Boolean {
+    private fun showNotification(
+        id: Int,
+        title: String,
+        body: String,
+        highPriority: Boolean = false,
+        channelId: String = CHANNEL_ID,
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -89,7 +123,7 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         }
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled() ||
-            manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+            manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE
         ) {
             return false
         }
@@ -105,7 +139,7 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
@@ -125,11 +159,13 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
     }
 
     companion object {
-        // Android stores the user's per-channel choices (muted, sound, importance) under this ID,
-        // so it stays fixed even though the channel's displayed name and description are resources.
+        // Android stores the user's per-channel choices (muted, sound, importance) under these IDs,
+        // so they stay fixed even though each channel's displayed name and description are resources.
         private const val CHANNEL_ID = "beta_alerts"
+        private const val SIGN_IN_CHANNEL_ID = "sign_in_reminders"
         private const val NOTIFICATION_ID_NEW_BETAS = 1001
         private const val NOTIFICATION_ID_SLOT_OPENED = 1002
         private const val NOTIFICATION_ID_WISHLIST = 1003
+        private const val NOTIFICATION_ID_SIGN_IN = 1004
     }
 }

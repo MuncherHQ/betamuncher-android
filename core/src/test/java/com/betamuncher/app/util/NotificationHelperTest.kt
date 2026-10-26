@@ -44,6 +44,7 @@ class NotificationHelperTest {
         assertFalse(helper.showNewBetasNotification(listOf(beta)))
         assertFalse(helper.showSlotOpenedNotification(listOf(beta)))
         assertFalse(helper.showWishlistOpenNotification(listOf(wishlist)))
+        assertFalse(helper.showSignInReminder())
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
@@ -62,6 +63,7 @@ class NotificationHelperTest {
         assertFalse(helper.showNewBetasNotification(listOf(beta)))
         assertFalse(helper.showSlotOpenedNotification(listOf(beta)))
         assertFalse(helper.showWishlistOpenNotification(listOf(wishlist)))
+        assertFalse(helper.showSignInReminder())
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
@@ -110,6 +112,46 @@ class NotificationHelperTest {
         assertPosted("Wishlist beta available: com.example.wish", "com.example.wish")
         helper.showWishlistOpenNotification(listOf(wishlist, wishlist.copy(packageName = "com.example.other", appName = "Other")))
         assertPosted("2 wishlist betas now open!", "Wish, Other")
+    }
+
+    @Test
+    fun `the sign-in reminder posts on its own channel`() {
+        val channel = manager.getNotificationChannel("sign_in_reminders")
+        assertEquals("Sign-in reminders", channel.name.toString())
+
+        assertTrue(helper.showSignInReminder())
+
+        assertEquals("sign_in_reminders", manager.activeNotifications.single().notification.channelId)
+        assertPosted("Sign in to keep checking for betas", "Your Google Play session ended. Tap to sign in again.")
+    }
+
+    @Test
+    fun `muting beta alerts does not silence the sign-in reminder`() {
+        // The reminder is the only sign that background checking stopped altogether.
+        manager.createNotificationChannel(NotificationChannel("beta_alerts", "Beta Alerts", NotificationManager.IMPORTANCE_NONE))
+
+        assertFalse(helper.showNewBetasNotification(listOf(beta)))
+        assertTrue(helper.showSignInReminder())
+    }
+
+    @Test
+    fun `muting sign-in reminders leaves beta alerts posting`() {
+        manager.createNotificationChannel(
+            NotificationChannel("sign_in_reminders", "Sign-in reminders", NotificationManager.IMPORTANCE_NONE),
+        )
+
+        assertFalse(helper.showSignInReminder())
+        assertTrue(helper.showNewBetasNotification(listOf(beta)))
+    }
+
+    @Test
+    fun `cancelling the sign-in reminder withdraws only that notification`() {
+        helper.showNewBetasNotification(listOf(beta))
+        helper.showSignInReminder()
+
+        helper.cancelSignInReminder()
+
+        assertEquals("beta_alerts", manager.activeNotifications.single().notification.channelId)
     }
 
     @Test
