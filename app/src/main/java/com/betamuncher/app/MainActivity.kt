@@ -34,10 +34,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BetaMuncherTheme {
-                PrivacyConsentGate(
-                    context = this,
-                    analyticsManager = analyticsManager,
-                ) {
+                PrivacyConsentGate {
                     // The session check decrypts from disk; resolve it off the main thread and
                     // hold a neutral background until it lands, so the nav graph is created once
                     // with the correct start destination (no login/home flash).
