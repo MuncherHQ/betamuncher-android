@@ -177,7 +177,7 @@ results. Busy indicators are cleared even when an action is cancelled.
 4. **Slot detection**: Compares current vs previous status for `newOpenCount` and FULL/NONE → OPEN `slotOpenedCount`
 5. **Version tracking**: `versionCode` changes → insert into `beta_versions`
 6. **Crowdsource upload**: `BackendSyncService` posts HMAC-signed chunks of ≤500 apps to `POST /api/sync`; uses `BetaDao.getVisibleWithBetas()` — `status IN ('OPEN','ENROLLED','FULL') AND isHidden = 0`, so `NONE`/`UNKNOWN`/hidden apps never leave the device. **Never use `getAllVisible()` here** — it returns the full installed-app inventory. Gated in `BetaSyncWorker` on `PRIVACY_CONSENT_COMPLETED && CROWDSOURCE_ENABLED` (**both default to `false`**) plus `!DemoMode.isActive`
-7. **Notifications**: `BetaSyncWorker` — new opens, slot openings, and wishlist alerts (all builds)
+7. **Notifications**: `BetaSyncWorker`, after auto-enroll — betas joined automatically, new opens, slot openings, wishlist alerts; a sign-in reminder when Play rejects the session (all builds)
 
 **Sync signing contract** (`BackendSyncService` + `SyncSigningKeyStore`):
 
@@ -240,6 +240,13 @@ retries once on `RateLimited` — never hardcode a second copy of that window (A
 wishlist sync and auto-enroll. This is the **single** auto-enroll path — ADR-0012 deleted the
 parallel `AutoEnrollWorker`. `WishlistViewModel.addToWishlist` calls `syncScheduler.runImmediateSync()`
 so a newly added app is checked without waiting for the next period.
+`AuthenticationRequiredException` is caught on its own: the cookies are already cleared, so the
+worker returns `Result.failure()` with no retry (periodic work still runs next period) and posts a
+"sign in" reminder once per lost session — `SIGN_IN_REMINDER_POSTED` in DataStore is set only after
+Android accepts the post, and the next run whose scans Play accepts clears it and withdraws the
+reminder. `SettingsViewModel.logout` cancels the periodic sync before clearing the session, so a
+deliberate sign-out never reads as a lost one; `HomeViewModel` schedules it again when Home opens
+after the next login.
 
 **Wishlist re-open invariant**: `BetaRepository.doSyncWishlist` clears `notifiedAt` when an item
 leaves `OPEN`. `BetaSyncWorker` finds openings with `currentStatus = OPEN AND notifiedAt IS NULL`,
@@ -256,13 +263,27 @@ has its own setting and candidate queries, independent of notification stamps. F
 remain eligible for later syncs, and enabling auto-enrollment after an alert still finds them.
 `AutoEnrollService` retries `RateLimited` once using the service-derived backoff before recording
 any success; cancellation during backoff stops that retry.
+Auto-enrollment runs **before** any alert is built, and every alert query runs after it; packages
+joined in the run are also excluded by name, so a beta is never announced as open by the run that
+joined it. Joins get their own "Joined … automatically" notification (ID 1005, `beta_alerts`
+channel) with no stamp: a success is never attempted again, and the enrollment history keeps the
+record. A failed attempt still gets the normal alerts.
 Verified enrollment removes the candidate; manually leaving an installed beta does not mark it
-as a new slot opening. Home's observed and one-shot queries both exclude hidden apps, and an empty
+as a new slot opening. A verified enroll or leave (`BetaRepository.recordEnrollmentStatus`) also
+counts as the user having seen the beta: it stamps an installed row's empty `notifiedAt`, and a
+wishlist entry's when the action leaves it `OPEN`, so the app never announces a beta the user just
+acted on. A wishlist entry left in any other status still has its stamp cleared (re-open invariant).
+Home's observed and one-shot queries both exclude hidden apps, and an empty
 observed list must clear the previous contents.
 Hidden installed apps are also excluded from alert and auto-enrollment queues. Notification stamps
 are written only when Android accepts a post and the row is still visible and `OPEN`; denied
 permission, a blocked channel, or an intervening enrollment must not consume a pending alert.
 Android versions before API 33 do not require the `POST_NOTIFICATIONS` runtime permission.
+The in-app notifications toggle silences every alert and the reminder, never enrollment. Channel
+IDs (`beta_alerts`, `sign_in_reminders`) and notification IDs (1001–1005) are fixed because
+Android keys the user's per-channel settings on them; all text, channel names and descriptions are
+string/plural resources, and the small icon is the monochrome `ic_notification` vector. The
+reminder has its own channel so muting a busy beta-alert channel cannot hide that checking stopped.
 
 **Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login.
 
@@ -315,7 +336,8 @@ currently checked in — the earlier versions predate schema export being enable
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/theme/` — Material 3 Expressive theme
 - `util/AnalyticsManager.kt` — **SDK-free interface**; `NoOpAnalyticsManager.kt` is the free binding
-- `util/NotificationHelper.kt`, `util/PackageNameValidator.kt`, `util/IconLoadDispatcher.kt`
+- `util/NotificationHelper.kt` — both channels, every alert plus the sign-in reminder; returns whether Android accepted the post
+- `util/PackageNameValidator.kt`, `util/IconLoadDispatcher.kt`
 - `util/PlayStoreUrls.kt` — the play.google.com URLs the **UI** navigates to, plus
   `Context.openBetaEnrollment` / `Context.openPlayStoreListing` (the latter falls back to the web
   listing when `market://` resolves to nothing). Deliberately **not** shared with `BetaChecker` /
@@ -379,8 +401,10 @@ Core tests under `core/src/test/` (JVM + Robolectric):
 - `AppDatabaseMigrationTest` — Room migrations
 - `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths
 - `EnrollmentHistoryStoreTest` — persistence, ordering, 50-record cap, corrupt-blob recovery
-- `BetaSyncWorkerTest` — notifications, auto-enroll spacing, wishlist announcements
-- `NotificationHelperTest` — Android notification permission, channel settings, and delivery
+- `BetaSyncWorkerTest` — notifications, auto-enroll spacing, wishlist announcements; auto-enroll
+  before alerts and the "joined" notification; lost session: no retry, one reminder, re-armed
+- `NotificationHelperTest` — Android notification permission, channel settings, and delivery;
+  resource wording, the monochrome icon, the separately mutable sign-in channel
 - `HomeViewModelTest` — visible cache updates, authentication loss, and action cancellation
 - `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
 
