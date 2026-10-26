@@ -18,9 +18,14 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 
 ## Conventions
 
-- ADRs are **immutable once accepted**. To reverse a decision, write a new ADR and mark the old one
-  `Superseded by ADR-NNNN`. To correct a single clause without reopening the rest, write a new ADR
-  that **Amends** the prior one; the prior ADR stays `Accepted` with a forward pointer.
+- An accepted ADR's **decision is immutable**. To reverse it, write a new ADR and mark the old one
+  `Superseded by ADR-NNNN`. To change a clause of the decision without reopening the rest, write a
+  new ADR that **Amends** the prior one; the prior ADR stays `Accepted` with a forward pointer.
+- **Facts that drift under an unchanged decision** — a renamed class or file, a constant's value, a
+  mechanism refined in service of the same decision — are corrected in place, so the record does
+  not send readers to code that no longer exists. Add a dated `> **Amended YYYY-MM-DD:**` banner
+  under the Status line saying what changed; git history keeps the original wording. Superseded
+  ADRs are history and are never amended in place.
 - Number sequentially. Never reuse a number.
 - If a code comment explains *why*, and the reason outlives the function it sits in, it belongs
   here — link the ADR from the comment rather than duplicating prose.
@@ -51,7 +56,7 @@ linked document as authoritative:
 
 | Decision | Authoritative source |
 | --- | --- |
-| Backend-only certificate pinning (never pin Google hosts) | [SECURITY.md](../../SECURITY.md#backend-certificate-pinning) |
+| Backend-only, CA-root-key certificate pinning (never pin Google hosts, a leaf, or an intermediate) | [SECURITY.md](../../SECURITY.md#backend-certificate-pinning) |
 | Crowdsource data minimization and `QUERY_ALL_PACKAGES` justification | [SECURITY.md](../../SECURITY.md#query_all_packages) |
 | Debug-only demo mode confined by source set | [SECURITY.md](../../SECURITY.md#developer-demo-mode) |
 | Flavor-bound analytics with no SDK on the F-Droid classpath | [CLAUDE.md](../../CLAUDE.md#analytics) |
