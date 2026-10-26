@@ -59,6 +59,10 @@
     <string name="home_leave_confirm_message">Leave the beta program for %1$s? You may not be able to rejoin if the program is full.</string>
     <string name="home_toggle_view">Toggle view</string>
     <string name="home_sort">Sort</string>
+    <string name="home_sort_status">Status</string>
+    <string name="home_sort_name_asc">Name (A\u2013Z)</string>
+    <string name="home_sort_name_desc">Name (Z\u2013A)</string>
+    <string name="home_sort_recently_checked">Recently checked</string>
     <string name="home_wishlist">Wishlist</string>
     <string name="home_refresh">Refresh</string>
     <string name="home_settings">Settings</string>

@@ -1,8 +1,12 @@
 package com.betamuncher.app.data.model
 
-enum class SortOption(val displayName: String) {
-    STATUS("Status"),
-    NAME_ASC("Name (A–Z)"),
-    NAME_DESC("Name (Z–A)"),
-    RECENTLY_CHECKED("Recently checked"),
+/**
+ * Home's list order. Labels live in string resources on the UI side, not here, so the model stays
+ * free of display text. Persisted by [name]: renaming a constant resets the user's saved choice.
+ */
+enum class SortOption {
+    STATUS,
+    NAME_ASC,
+    NAME_DESC,
+    RECENTLY_CHECKED,
 }

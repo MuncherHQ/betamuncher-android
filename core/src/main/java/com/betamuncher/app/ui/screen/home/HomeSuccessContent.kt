@@ -43,6 +43,7 @@ import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
 import com.betamuncher.app.ui.component.CardList
+import com.betamuncher.app.ui.component.labelRes
 import com.betamuncher.app.util.openBetaEnrollment
 import com.betamuncher.core.R
 
@@ -125,7 +126,7 @@ internal fun SuccessContent(
                 FilterChip(
                     selected = selected,
                     onClick = { viewModel.toggleStatusFilter(status) },
-                    label = { Text(status.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                    label = { Text(stringResource(status.labelRes())) },
                     shape = RoundedCornerShape(50),
                 )
             }
