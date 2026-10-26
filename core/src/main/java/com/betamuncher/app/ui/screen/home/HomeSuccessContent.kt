@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -57,9 +58,14 @@ internal fun SuccessContent(
     enrollingPackages: Set<String>,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val filteredApps = state.filteredApps
-    val openBetas = filteredApps.filter { it.status == BetaStatus.OPEN }
+    // Batch enrollment is an in-app action only. Without in-app enrollment each row already links
+    // to its own Play page, and a batch could only open one Play page per open beta, all at once.
+    val enrollAllPackages = if (inAppEnrollmentEnabled) {
+        filteredApps.filter { it.status == BetaStatus.OPEN }.map { it.packageName }
+    } else {
+        emptyList()
+    }
 
     // Confirmation dialog state
     var confirmAction by remember { mutableStateOf<ConfirmAction?>(null) }
@@ -144,23 +150,9 @@ internal fun SuccessContent(
             ViewMode.LIST -> {
                 // App list
                 CardList {
-                    if (openBetas.isNotEmpty()) {
-                        item(key = "enroll_all") {
-                            Button(
-                                onClick = {
-                                    if (inAppEnrollmentEnabled) {
-                                        viewModel.enrollAll(openBetas.map { it.packageName })
-                                    } else {
-                                        for (app in openBetas) {
-                                            context.openBetaEnrollment(app.packageName)
-                                        }
-                                    }
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(stringResource(R.string.home_enroll_all_count, openBetas.size))
-                            }
+                    if (enrollAllPackages.isNotEmpty()) {
+                        item(key = ENROLL_ALL_KEY) {
+                            EnrollAllButton(count = enrollAllPackages.size, onClick = { viewModel.enrollAll(enrollAllPackages) })
                         }
                     }
                     items(filteredApps, key = { it.packageName }) { app ->
@@ -192,6 +184,12 @@ internal fun SuccessContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Spans the full row, so grid users get the same batch action as list users.
+                    if (enrollAllPackages.isNotEmpty()) {
+                        item(key = ENROLL_ALL_KEY, span = { GridItemSpan(maxLineSpan) }) {
+                            EnrollAllButton(count = enrollAllPackages.size, onClick = { viewModel.enrollAll(enrollAllPackages) })
+                        }
+                    }
                     items(filteredApps, key = { it.packageName }) { app ->
                         val actions = appActions(
                             app = app,
@@ -213,6 +211,21 @@ internal fun SuccessContent(
                 }
             }
         }
+    }
+}
+
+/** Never a package name, which always contains a dot, so it cannot collide with a row's key. */
+private const val ENROLL_ALL_KEY = "enroll_all"
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun EnrollAllButton(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(R.string.home_enroll_all_count, count))
     }
 }
 
