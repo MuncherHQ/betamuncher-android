@@ -188,7 +188,12 @@
     <!-- Enrollment history -->
     <string name="enrollment_history_title">Enrollment history</string>
     <string name="enrollment_history_empty_title">No enrollments recorded yet</string>
-    <string name="enrollment_history_empty_message">Betas you join from inside BetaMuncher are listed here.</string>
+    <string name="enrollment_history_empty_message">Betas you join or leave from inside BetaMuncher, including automatic enrollments, are listed here.</string>
+    <string name="enrollment_history_status_enrolled">Enrolled</string>
+    <string name="enrollment_history_status_auto_enrolled">Enrolled automatically</string>
+    <string name="enrollment_history_status_left">Left</string>
+    <!-- %1$s: what happened, e.g. "Enrolled"; %2$s: when it happened -->
+    <string name="enrollment_history_entry">%1$s \u2022 %2$s</string>
 
     <!-- Privacy consent (first run) -->
     <string name="privacy_consent_title">Privacy choices</string>

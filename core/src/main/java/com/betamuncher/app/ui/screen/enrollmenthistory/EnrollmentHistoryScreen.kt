@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.enrollmenthistory
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.app.data.model.EnrollmentRecord
+import com.betamuncher.app.data.model.EnrollmentSource
+import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.ui.component.DetailScaffold
 import com.betamuncher.app.ui.component.EmptyState
 import com.betamuncher.core.R
@@ -44,10 +48,18 @@ fun EnrollmentHistoryScreen(onBack: () -> Unit, viewModel: EnrollmentHistoryView
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                items(records, key = { "${it.packageName}:${it.enrolledAt.toEpochMilli()}" }) { record ->
+                // The same identity EnrollmentHistoryStore de-duplicates on, so keys stay unique now
+                // that an enroll and a leave can both be logged for one package.
+                items(records, key = { "${it.packageName}:${it.enrolledAt.toEpochMilli()}:${it.status}" }) { record ->
                     ListItem(
                         supportingContent = {
-                            Text("${record.status.name.lowercase()} • ${formatter.format(record.enrolledAt)}")
+                            Text(
+                                stringResource(
+                                    R.string.enrollment_history_entry,
+                                    stringResource(record.labelRes()),
+                                    formatter.format(record.enrolledAt),
+                                ),
+                            )
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -57,4 +69,15 @@ fun EnrollmentHistoryScreen(onBack: () -> Unit, viewModel: EnrollmentHistoryView
             }
         }
     }
+}
+
+/** Auto-enroll joins betas the user never tapped, so its entries say so. Only users leave betas. */
+@StringRes
+private fun EnrollmentRecord.labelRes(): Int = when (status) {
+    EnrollmentStatus.ENROLLED -> when (source) {
+        EnrollmentSource.MANUAL -> R.string.enrollment_history_status_enrolled
+        EnrollmentSource.AUTOMATIC -> R.string.enrollment_history_status_auto_enrolled
+    }
+
+    EnrollmentStatus.LEFT -> R.string.enrollment_history_status_left
 }
