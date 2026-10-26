@@ -2,9 +2,13 @@ package com.betamuncher.app.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Upsert
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import kotlinx.coroutines.flow.Flow
+
+/** Well under the 999 bound variables SQLite allows per statement on API 26–30. */
+private const val MAX_PACKAGES_PER_DELETE = 500
 
 @Dao
 interface BetaDao {
@@ -49,8 +53,34 @@ interface BetaDao {
     @Query("UPDATE beta_status SET notifiedAt = :time WHERE packageName IN (:packages) AND status = 'OPEN' AND isHidden = 0")
     suspend fun markNotified(packages: List<String>, time: Long)
 
-    @Query("DELETE FROM beta_status WHERE packageName NOT IN (:currentPackages)")
-    suspend fun removeUninstalled(currentPackages: List<String>)
+    @Query("SELECT packageName FROM beta_status")
+    suspend fun getAllPackageNames(): List<String>
+
+    /** Binds one variable per package: callers must keep [packages] under SQLite's variable limit. */
+    @Query("DELETE FROM beta_status WHERE packageName IN (:packages)")
+    suspend fun deleteByPackages(packages: List<String>)
+
+    /**
+     * Delete every row whose package is not in [currentPackages]; this is how an uninstalled app,
+     * and by cascade its version history, leaves the database.
+     *
+     * The difference is taken in Kotlin rather than as `NOT IN (:currentPackages)`. SQLite binds
+     * one variable per list element and API 26–30 ship it with a 999-variable limit, so a device
+     * with more than 999 apps crashed every scan. Deletes go out in chunks well under the limit,
+     * inside one transaction so no reader sees half of them.
+     *
+     * An empty [currentPackages] deletes nothing: it means PackageManager returned nothing, not
+     * that every app was uninstalled.
+     */
+    @Transaction
+    suspend fun removeUninstalled(currentPackages: List<String>) {
+        if (currentPackages.isEmpty()) return
+        val installed = currentPackages.toHashSet()
+        getAllPackageNames()
+            .filterNot { it in installed }
+            .chunked(MAX_PACKAGES_PER_DELETE)
+            .forEach { deleteByPackages(it) }
+    }
 
     // Slot-opening detection: status just changed to OPEN from FULL or NONE
     @Query(
