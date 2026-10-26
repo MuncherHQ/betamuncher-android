@@ -2,6 +2,10 @@
 
 **Status:** Accepted
 
+> **Amended 2026-10-26:** Write outcomes are now reported. `CookieStore.saveCookies` returns
+> whether the session persisted, and login completes only on a confirmed write. The decision is
+> unchanged.
+
 ## Context
 
 Three independent secrets live on the device: the Google Play session cookies, the anonymous
@@ -34,6 +38,11 @@ its own keystore alias and prefs file.
 - Writes use `commit()`, not `apply()`. Callers already suspend on `Dispatchers.IO`, and the next
   step (auth check, navigation) depends on durability — a fire-and-forget write would let
   navigation outrun persistence.
+- **The write outcome is returned, not dropped.** `CookieStore.saveCookies` and
+  `SessionRepository.saveSession` report whether the session reached disk — `false` when the handle
+  cannot be rebuilt, or when `commit()` itself returns `false` without throwing. Failing closed is
+  only safe if the caller can tell: login completes only on `true`, and otherwise stops on a
+  save-failure screen that offers a retry.
 - The legacy plaintext device id is migrated lazily on first read, not in `init`, so constructing a
   store never blocks the injecting thread on a disk decrypt. The legacy file is cleared only after
   the encrypted write is confirmed.
@@ -44,6 +53,9 @@ its own keystore alias and prefs file.
   signing key) instead of a crash loop.
 - Recovery is silent and destructive by design; there is no user-visible signal that a secret was
   discarded, and no telemetry counts it.
+- A session write that fails even after recovery is *not* silent. Before its outcome was reported,
+  login declared success, Home found no session and sent the user back to sign in — a loop with
+  nothing on screen to say why.
 - Every accessor must return a sensible fallback. A caller that treats `null` cookies as "logged
   in" would reintroduce the crash this design removes.
 - Three keystore aliases must stay distinct. Reusing an alias across stores silently restores the
@@ -54,4 +66,7 @@ its own keystore alias and prefs file.
 - [core/.../data/remote/CookieStore.kt](../../core/src/main/java/com/betamuncher/app/data/remote/CookieStore.kt) — `RecoverableEncryptedPrefs`
 - [core/.../data/remote/DeviceIdStore.kt](../../core/src/main/java/com/betamuncher/app/data/remote/DeviceIdStore.kt)
 - [core/.../data/remote/SyncSigningKeyStore.kt](../../core/src/main/java/com/betamuncher/app/data/remote/SyncSigningKeyStore.kt)
-- `core/src/test/.../EncryptedStoreRecoveryTest.kt` — injects a failing `EncryptedPrefsFactory`
+- [core/.../ui/screen/login/LoginViewModel.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginViewModel.kt) — completes login only on a confirmed write
+- `core/src/test/.../EncryptedStoreRecoveryTest.kt` — injects a failing `EncryptedPrefsFactory`,
+  including a commit rejected without an exception
+- `core/src/test/.../LoginViewModelTest.kt`
