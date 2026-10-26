@@ -83,29 +83,9 @@ class BetaSyncWorker @AssistedInject constructor(
             backendSyncService.sync(betaReports)
         }
 
-        // Check if notifications are enabled in user settings
-        val notificationsEnabled = settingsDataStore.data
-            .map { prefs -> prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED }
-            .first()
-
-        if (notificationsEnabled) {
-            // Pending announcements survive foreground syncs and periods with notifications
-            // disabled; the current run's discovery count is not a notification queue. Keep
-            // them pending when Android permissions or notification settings block posting.
-            val unnotified = betaDao.getUnnotifiedOpenBetas()
-            if (unnotified.isNotEmpty() && notificationHelper.showNewBetasNotification(unnotified)) {
-                betaDao.markNotified(
-                    packages = unnotified.map { it.packageName },
-                    time = System.currentTimeMillis(),
-                )
-            }
-        }
-
-        // Capture both opening lists before successful auto-enrollment updates their status.
-        // Enrollment has its own opt-in; turning off notifications must not turn it off.
-        val slotOpened = betaDao.getSlotOpenedBetas()
-        val wishlistOpen = wishlistDao.getUnnotifiedOpenWishlist()
-        if (autoEnrollEnabled) {
+        // Enrollment has its own opt-in; turning off notifications must not turn it off. It runs
+        // before any alert is assembled, so an opening it joins is never announced as open.
+        val autoEnrolled = if (autoEnrollEnabled) {
             // Notification acknowledgement cannot consume enrollment work. Failed attempts stay
             // OPEN for a later run; confirmed success persists ENROLLED and leaves these queues.
             (
@@ -113,10 +93,34 @@ class BetaSyncWorker @AssistedInject constructor(
                     wishlistDao.getAutoEnrollCandidates().map { it.packageName }
                 )
                 .distinct()
-                .forEach { autoEnrollSpaced(it) }
+                .filter { autoEnrollSpaced(it) }
+                .toSet()
+        } else {
+            emptySet()
         }
 
+        // Check if notifications are enabled in user settings
+        val notificationsEnabled = settingsDataStore.data
+            .map { prefs -> prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED }
+            .first()
+
         if (notificationsEnabled) {
+            // Every query below runs after auto-enrollment, whose verified ENROLLED status already
+            // takes a joined row out of them. What it joined is also excluded by name, so "Enroll
+            // now!" can never follow an enrollment however that status was persisted.
+            //
+            // Pending announcements survive foreground syncs and periods with notifications
+            // disabled; the current run's discovery count is not a notification queue. Keep
+            // them pending when Android permissions or notification settings block posting.
+            val unnotified = betaDao.getUnnotifiedOpenBetas().filterNot { it.packageName in autoEnrolled }
+            if (unnotified.isNotEmpty() && notificationHelper.showNewBetasNotification(unnotified)) {
+                betaDao.markNotified(
+                    packages = unnotified.map { it.packageName },
+                    time = System.currentTimeMillis(),
+                )
+            }
+
+            val slotOpened = betaDao.getSlotOpenedBetas().filterNot { it.packageName in autoEnrolled }
             if (slotOpened.isNotEmpty() && notificationHelper.showSlotOpenedNotification(slotOpened)) {
                 betaDao.markSlotOpenedNotified(
                     packages = slotOpened.map { it.packageName },
@@ -127,6 +131,7 @@ class BetaSyncWorker @AssistedInject constructor(
             // Notify for wishlist betas that became OPEN. BetaRepository.doSyncWishlist clears
             // notifiedAt when an item leaves OPEN, so a slot that closes and re-opens is
             // announced again rather than only on its first ever opening.
+            val wishlistOpen = wishlistDao.getUnnotifiedOpenWishlist().filterNot { it.packageName in autoEnrolled }
             if (wishlistOpen.isNotEmpty() && notificationHelper.showWishlistOpenNotification(wishlistOpen)) {
                 wishlistDao.markNotified(
                     packages = wishlistOpen.map { it.packageName },
@@ -197,18 +202,21 @@ class BetaSyncWorker @AssistedInject constructor(
      * window. Without this, multiple slots opening in one sync would return RateLimited for all
      * but the first and silently drop the rest. Failures are recorded as breadcrumbs rather than
      * aborting the remaining enrollments.
+     *
+     * @return whether the package was joined, so the run can leave it out of its opening alerts
      */
-    private suspend fun autoEnrollSpaced(packageName: String) {
+    private suspend fun autoEnrollSpaced(packageName: String): Boolean {
         val elapsed = System.currentTimeMillis() - lastAutoEnrollAt
         if (lastAutoEnrollAt != 0L && elapsed < BetaEnrollmentService.MIN_ACTION_SPACING_MS) {
             delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS - elapsed)
         }
-        autoEnrollService.enroll(packageName).onFailure { error ->
+        val result = autoEnrollService.enroll(packageName).onFailure { error ->
             analyticsManager.addBreadcrumb(
                 "Auto-enroll failed for $packageName: ${error.message}",
                 "worker",
             )
         }
         lastAutoEnrollAt = System.currentTimeMillis()
+        return result.isSuccess
     }
 }

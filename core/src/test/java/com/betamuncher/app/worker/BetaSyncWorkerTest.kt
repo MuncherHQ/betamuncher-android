@@ -413,7 +413,7 @@ class BetaSyncWorkerTest {
         db.betaDao().upsertAll(listOf(slotOpened("com.shared")))
         wishlistDao.upsert(WishlistEntity(packageName = "com.shared", addedAt = 1, currentStatus = "OPEN"))
         coEvery { autoEnrollService.enroll("com.shared") } coAnswers {
-            // Successful enrollment commits ENROLLED before the captured opening is announced.
+            // Successful enrollment commits ENROLLED before any alert is assembled.
             db.betaDao().upsertAll(listOf(db.betaDao().getByPackage("com.shared")!!.copy(status = "ENROLLED")))
             wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "ENROLLED"))
             Result.success(Unit)
@@ -423,14 +423,59 @@ class BetaSyncWorkerTest {
 
         assertNull(db.betaDao().getByPackage("com.shared")!!.slotOpenedNotifiedAt)
         assertNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
-        coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
 
         settings(notificationsEnabled = true, autoEnrollEnabled = false)
         wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "OPEN"))
         worker().doWork()
 
-        coVerify(exactly = 2) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
         assertNotNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
+    }
+
+    @Test
+    fun `an opening auto-enroll joins is not announced as open`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        // NONE -> OPEN is both a new open beta and a slot opening, so it sits in both queues.
+        db.betaDao().upsertAll(listOf(slotOpened("com.slot").copy(previousStatus = "NONE", notifiedAt = null)))
+        wishlistDao.upsert(WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll(any()) } coAnswers {
+            // What a verified success persists through BetaRepository.recordEnrollmentStatus.
+            val pkg = firstArg<String>()
+            db.betaDao().getByPackage(pkg)?.let { db.betaDao().upsertAll(listOf(it.copy(status = "ENROLLED"))) }
+            wishlistDao.getByPackage(pkg)?.let { wishlistDao.upsert(it.copy(currentStatus = "ENROLLED")) }
+            Result.success(Unit)
+        }
+
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.slot") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.wish") }
+        // "Enroll now!" for a beta the user was just enrolled in is wrong on its face.
+        coVerify(exactly = 0) { notificationHelper.showNewBetasNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+    }
+
+    @Test
+    fun `a joined opening is left out of alerts even if its row still reads OPEN`() = runTest {
+        // The exclusion must not depend on how AutoEnrollService persists its verified status:
+        // the default stub here reports success without touching the database.
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.joined"), slotOpened("com.failed")))
+        wishlistDao.upsert(WishlistEntity(packageName = "com.joined", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll("com.failed") } returns Result.failure(IOException("nope"))
+
+        val announced = slot<List<BetaStatusEntity>>()
+        every { notificationHelper.showSlotOpenedNotification(capture(announced)) } returns true
+
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+        assertEquals(listOf("com.failed"), announced.captured.map { it.packageName })
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+        // Left out of the alert, so left unstamped; the failed opening was announced and stamped.
+        assertNull(db.betaDao().getByPackage("com.joined")!!.slotOpenedNotifiedAt)
+        assertNotNull(db.betaDao().getByPackage("com.failed")!!.slotOpenedNotifiedAt)
     }
 
     @Test
