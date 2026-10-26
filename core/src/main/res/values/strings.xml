@@ -183,7 +183,7 @@
     <string name="settings_auto_enroll_title">Auto-enroll when slots open</string>
     <string name="settings_auto_enroll_summary">Automatically join betas when a slot opens (installed apps and wishlist)</string>
     <string name="settings_enrollment_history_title">Enrollment history</string>
-    <string name="settings_enrollment_history_summary">View recent in-app enrollments</string>
+    <string name="settings_enrollment_history_summary">View recent betas joined or left in the app, including automatic enrollments</string>
 
     <!-- Enrollment history -->
     <string name="enrollment_history_title">Enrollment history</string>

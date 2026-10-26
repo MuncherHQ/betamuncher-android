@@ -34,18 +34,23 @@ Status is determined by scraping Google Play's beta testing HTML (`/apps/testing
 
 ## Features
 
-- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps
+- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps, including
+  preinstalled apps Play has updated (Gmail, Maps, Chrome)
 - **Search & filter** — Search by name or package; filter by status
 - **Sort** — By status, name (A–Z / Z–A), or recently checked
 - **Grid/list view** — Toggle layouts from the top bar
 - **One-click enrollment** — Opens the Play beta page in your browser (default)
 - **In-app enrollment** — (Experimental, Settings) Enroll or leave a single app without the browser
-- **Enroll all** — In-app batch enroll for open betas (Settings → in-app enrollment), with browser
-  fallback when that toggle is off
-- **Wishlist** — Monitor betas for apps you have not installed
-- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default)
-- **Enrollment history** — Record of in-app enrollments
+- **Enroll all** — In-app batch enroll for every open beta, in list and grid views; shown only
+  while in-app enrollment is on (Settings)
+- **Wishlist** — Monitor betas for apps you have not installed; add one by package name or by
+  pasting its Play link
+- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default), with a notification
+  for each beta it joins
+- **Enrollment history** — Record of in-app enrollments and leaves, manual and automatic
 - **Slot-opening notifications** — Alert when a full/closed beta opens slots
+- **Sign-in reminder** — One notification when Google stops accepting your session, so background
+  checks never stop silently
 - **App hide list** — Long-press to hide apps from the main list
 - **Version changelog** — Track beta version changes per app
 - **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
