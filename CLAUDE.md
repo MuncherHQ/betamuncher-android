@@ -122,7 +122,7 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 ### Google Play Auth & Beta Checking
 
-**Login (`LoginScreen` + `PlayCookieHelper`):**
+**Login (`LoginScreen` + `LoginPageProof` + `LoginUrlPolicy` + `PlayCookieHelper`):**
 
 - The in-app **WebView is the only sign-in surface**. A Chrome Custom Tab used to run first; it was
   removed in ADR-0011 because a Custom Tab writes cookies to the *browser's* jar and
@@ -134,13 +134,29 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
   on and shows a live enroll button during sign-in
 - On page finish: `PlayCookieHelper.collectPlayCookies()` merges cookies from play.google.com, google.com, accounts.google.com
 - Completion is **two-phase**: auth cookies present → navigate once to `PLAY_VERIFY_URL`
-  (`play.google.com/store/account`) → require `!BetaHtmlParser.isSignInPage(html)` on the rendered
-  DOM. Cookie *names* and URL prefixes are both insufficient — Google sets SID-family cookies for
+  (`play.google.com/store/account?hl=en` — English, because most of `isSignInPage`'s markers are
+  English prose) → require `!BetaHtmlParser.isSignInPage(html)` on the rendered DOM. Cookie
+  *names* and URL prefixes are both insufficient — Google sets SID-family cookies for
   partial sessions and serves sign-in interstitials at HTTP 200 on the requested URL. Login and
   `BetaChecker` must apply the **same** predicate, or a saved session gets rejected on the next
   check and the user is bounced back to Login forever
-- The WebView sets `PlayHttpConstants.USER_AGENT` to match OkHttp, denies file/content access,
-  restricts navigation to Google-owned domains, and is cleared and destroyed once login succeeds
+- Login completes only on a **confirmed write**: `CookieStore.saveCookies` /
+  `SessionRepository.saveSession` return whether the session persisted. A failed write →
+  `LoginMode.SAVE_FAILED` (`LoginSaveFailed.kt`) with Retry, which needs no second sign-in, and
+  "Start sign-in over". Until the write is confirmed `LoginViewModel` holds the session **in memory
+  only** — never `SavedStateHandle`, which would put a live session on disk unencrypted; starting
+  over or process death drops it
+- The WebView denies file/content access, restricts navigation to Google-owned domains, wipes its
+  cookies, cache, history and form data the moment it hands the session over, and is destroyed
+  when it leaves composition
+- `PlayHttpConstants.USER_AGENT` is the one User-Agent the WebView and OkHttp both present: Chrome's
+  reduced mobile format (`Android 10; K`, `Chrome/<major>.0.0.0`), without the `; wv` /
+  `Version/4.0` markers of an embedded WebView. The major version is read from the device WebView
+  **only on the login path** (`deriveFromLoginWebView`), persisted to plain SharedPreferences
+  (`play_http`), and reused by checks and enrollment so they present the UA the session was created
+  under; Chrome 140 (`FALLBACK_CHROME_MAJOR`) until a login persists one. `BetaMuncherApp` calls
+  `PlayHttpConstants.init(this)`, which only stores the context — no process start loads the
+  WebView provider. Login-sensitive: verify a change with a real sign-in on a device
 
 **Checking (`BetaChecker` + `BetaHtmlParser`):**
 
@@ -301,7 +317,7 @@ Android keys the user's per-channel settings on them; all text, channel names an
 string/plural resources, and the small icon is the monochrome `ic_notification` vector. The
 reminder has its own channel so muting a busy beta-alert channel cannot hide that checking stopped.
 
-**Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login.
+**Encrypted storage**: `CookieStore` uses `EncryptedSharedPreferences`; saves with `commit()` for immediate availability after login, and `saveCookies` returns whether the write persisted. The store fails closed (ADR-0004), so `false` is a real outcome callers must act on.
 
 ### Database
 
@@ -348,12 +364,13 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/BetaChecker.kt` — Play HTTP checks in one paced, chunked batch loop; `followRedirects(false)`; `AuthenticationRequiredException` only for sign-in, `BetaCheckUnavailableException` / `BetaCheckRateLimitedException` for everything else that is not an answer; also holds `PlayRedirects`, the redirect-target predicate `BetaEnrollmentService` shares
 - `data/remote/BetaHtmlParser.kt` — HTML heuristics + `\uXXXX` decoding; sign-in vs beta page detection; `PAGE_LANGUAGE` / `ACCEPT_LANGUAGE`, the English pin every page it reads is requested with
 - `data/remote/BetaEnrollmentService.kt` — In-app enroll/leave with CSRF + rate limit
-- `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent, encrypted persistence
+- `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent (derived at login, persisted in `play_http`), encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
 - `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree), `AddToWishlistDialog`, `PrivacyConsentDialog`, `PrivacyConsentGate` + `PrivacyConsentViewModel` (tri-state `LOADING` / `REQUIRED` / `COMPLETED` over the Hilt-provided DataStore; draws nothing while `LOADING`. Folding `LOADING` into `REQUIRED` flashes the dialog at every cold start; into `COMPLETED` starts the app before the first-run privacy choice), plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
+- `ui/screen/login/` — `LoginScreen.kt` (the WebView and two-phase completion), `LoginUrlPolicy.kt` (origin allowlist, lenient URL parsing), `LoginPageProof.kt` (`LOGIN_START_URL`, `PLAY_VERIFY_URL`, `PLAY_HOST`, `PAGE_HTML_JS`, `decodeJsStringLiteral`), `LoginSaveFailed.kt` (the save-failure screen)
 - `ui/theme/` — Material 3 Expressive theme
 - `util/AnalyticsManager.kt` — **SDK-free interface**; `NoOpAnalyticsManager.kt` is the free binding
 - `util/NotificationHelper.kt` — both channels, every alert plus the sign-in reminder; returns whether Android accepted the post
@@ -394,8 +411,8 @@ three to six times and had already started to drift.
 
 `app/`:
 
-- `BetaMuncherApp.kt` — Hilt app; calls `analyticsManager.initialize()` and, on every start,
-  `DeviceDataDeletionScheduler.resumeIfPending()`
+- `BetaMuncherApp.kt` — Hilt app; calls `PlayHttpConstants.init(this)`,
+  `analyticsManager.initialize()` and, on every start, `DeviceDataDeletionScheduler.resumeIfPending()`
 - `MainActivity.kt` — Hosts `BetaMuncherNavGraph`
 - `src/fdroid/.../di/AnalyticsModule.kt` — Binds `NoOpAnalyticsManager`; `DonationModule.kt` — Binds `ExternalLinksDonationManager` with `DonationLinks.configured()`
 - `src/fdroid/.../donation/DonationLinks.kt` — The funding URLs. F-Droid source set only (ADR-0014)
@@ -416,7 +433,11 @@ Core tests under `core/src/test/` (JVM + Robolectric):
   constant coupling
 - `LoginOriginAllowlistTest` — origin allowlist, userinfo/apex/suffix host parsing
 - `LoginPageProofTest` — `evaluateJavascript` literal decoding; login URLs are neither a beta page
-  nor an endpoint Google blocks in WebViews (ADR-0013)
+  nor an endpoint Google blocks in WebViews (ADR-0013); the English verify page keeps the host checks
+- `LoginViewModelTest` — completes only on a confirmed write, retry without a second sign-in, a
+  double handover written once, start-over discarding the held session and late results
+- `PlayHttpConstantsTest` — WebView UA parsing, derive-and-persist on the login path, reuse after a
+  process restart, fallback, failed derivation keeping the persisted value
 - `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck, wishlist `notifiedAt` reset,
   chunks kept across cancellation, hidden apps skipped until unhidden
 - `BackendSyncServiceTest` — HMAC signing, incl. the shared golden vector
