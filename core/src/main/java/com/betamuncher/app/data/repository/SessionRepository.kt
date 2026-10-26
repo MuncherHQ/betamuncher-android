@@ -29,7 +29,12 @@ class SessionRepository @Inject constructor(
      */
     fun isLoggedIn(): Boolean = cookieStore.hasCookies()
 
-    suspend fun saveSession(cookies: String) = cookieStore.saveCookies(cookies)
+    /**
+     * Persists the session login captured. Returns false when the encrypted store could not keep
+     * it; the caller must then not treat the user as signed in, because every later session check
+     * would read "no session" and send them straight back to Login.
+     */
+    suspend fun saveSession(cookies: String): Boolean = cookieStore.saveCookies(cookies)
 
     /** Full logout: clear the encrypted cookie store and the WebView cookie jar. */
     suspend fun logout() {

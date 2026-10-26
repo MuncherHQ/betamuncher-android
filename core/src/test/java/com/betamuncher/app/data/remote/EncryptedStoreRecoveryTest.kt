@@ -49,7 +49,7 @@ class EncryptedStoreRecoveryTest {
         val store = CookieStore(context, vault.factory)
 
         assertFalse(store.hasCookies())
-        store.saveCookies("SID=abc; SAPISID=def")
+        assertTrue(store.saveCookies("SID=abc; SAPISID=def"))
 
         assertEquals("SID=abc; SAPISID=def", store.getCookies())
         assertTrue(store.hasCookies())
@@ -86,7 +86,8 @@ class EncryptedStoreRecoveryTest {
         store.getCookies() // opens the handle so it can be corrupted
         vault.handle(COOKIE_PREFS).failWrites = true
 
-        store.saveCookies("SID=abc")
+        // Recovery rebuilt the handle and the retried write landed, so the save reports success.
+        assertTrue(store.saveCookies("SID=abc"))
 
         assertEquals(2, vault.openCount(COOKIE_PREFS))
         assertEquals("SID=abc", store.getCookies())
@@ -102,8 +103,21 @@ class EncryptedStoreRecoveryTest {
         // Exactly one retry: the initial open plus a single recovery attempt, no recursion.
         assertEquals(2, vault.openCount(COOKIE_PREFS))
 
-        // Writes fail closed too — never silently downgraded to plaintext.
-        store.saveCookies("SID=abc")
+        // Writes fail closed too — never silently downgraded to plaintext — and say so: login
+        // relies on this result to avoid declaring success over a session that was never stored.
+        assertFalse(store.saveCookies("SID=abc"))
+        assertNull(store.getCookies())
+    }
+
+    @Test
+    fun cookieStore_reportsFailedSave_whenCommitIsRejected() = runTest {
+        val store = CookieStore(context, vault.factory)
+        store.getCookies() // opens the handle so its commits can be rejected
+        vault.handle(COOKIE_PREFS).rejectCommits = true
+
+        // commit() returning false is not an exception, so no recovery runs — the false must still
+        // reach the caller instead of being dropped on the floor.
+        assertFalse(store.saveCookies("SID=abc"))
         assertNull(store.getCookies())
     }
 

@@ -159,12 +159,15 @@ class CookieStore internal constructor(
     // commit() (not apply()) is intentional: the caller suspends on Dispatchers.IO and the next
     // step (auth check / navigation) depends on the write being durable, so we want synchronous
     // persistence off the main thread rather than a fire-and-forget background write.
-    suspend fun saveCookies(cookies: String) = withContext(Dispatchers.IO) {
+    //
+    // The result is the point of that synchronous write: false means the session is not on disk
+    // even after recovery (the store fails closed, ADR-0004). Login must not report success over
+    // it, or Home finds no session and sends the user back to sign in — with nothing to say why.
+    suspend fun saveCookies(cookies: String): Boolean = withContext(Dispatchers.IO) {
         prefs.edit {
             it.putString(KEY_COOKIES, cookies)
             it.putLong(KEY_CAPTURED_AT, clock())
         }
-        Unit
     }
 
     fun getCookies(): String? {
@@ -194,8 +197,7 @@ class CookieStore internal constructor(
      * expired. A capture time in the future (clock moved backwards) is tolerated rather than
      * discarded, so a device time change does not silently sign the user out.
      */
-    private fun isExpired(capturedAt: Long): Boolean =
-        capturedAt <= 0L || clock() - capturedAt > MAX_SESSION_AGE_MS
+    private fun isExpired(capturedAt: Long): Boolean = capturedAt <= 0L || clock() - capturedAt > MAX_SESSION_AGE_MS
 
     private data class Stored(val cookies: String, val capturedAt: Long)
 
