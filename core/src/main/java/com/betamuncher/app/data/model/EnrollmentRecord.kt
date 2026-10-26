@@ -15,4 +15,5 @@ data class EnrollmentRecord(
     val status: EnrollmentStatus,
 )
 
-enum class EnrollmentStatus { ENROLLED, LEFT, EXPIRED }
+/** A verified outcome. Nothing is recorded for an action Play did not confirm. */
+enum class EnrollmentStatus { ENROLLED, LEFT }

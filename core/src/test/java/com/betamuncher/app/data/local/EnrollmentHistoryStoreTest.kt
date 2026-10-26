@@ -63,4 +63,29 @@ class EnrollmentHistoryStoreTest {
 
         assertEquals(emptyList<Any>(), store().history.first())
     }
+
+    @Test
+    fun `an unreadable record is skipped without dropping the rest of the log`() = runTest {
+        writeBlob(
+            """
+            [
+              {"packageName": "com.old", "appName": "Old", "enrolledAt": 1, "status": "EXPIRED"},
+              {"packageName": "com.partial", "appName": "Partial", "status": "ENROLLED"},
+              "not a record",
+              {"packageName": "com.a", "appName": "App A", "enrolledAt": 2, "status": "ENROLLED"}
+            ]
+            """.trimIndent(),
+        )
+
+        val history = store().history.first()
+
+        assertEquals(listOf("com.a"), history.map { it.packageName })
+    }
+
+    private fun writeBlob(json: String) {
+        context.getSharedPreferences("enrollment_history", Context.MODE_PRIVATE)
+            .edit()
+            .putString("records", json)
+            .commit()
+    }
 }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import javax.inject.Inject
@@ -24,9 +25,7 @@ import javax.inject.Singleton
  * SharedPreferences file is the least machinery that fits.
  */
 @Singleton
-class EnrollmentHistoryStore @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class EnrollmentHistoryStore @Inject constructor(@ApplicationContext private val context: Context) {
     // SharedPreferences reads its backing file on first access, on the calling thread. Hilt
     // constructs singletons on whichever thread injects first — often main — so both the handle
     // and the initial parse are deferred until something actually collects or records.
@@ -64,25 +63,29 @@ class EnrollmentHistoryStore @Inject constructor(
 
     private fun readAll(): List<EnrollmentRecord> {
         val raw = prefs.getString(KEY_RECORDS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val obj = array.getJSONObject(index)
-                    add(
-                        EnrollmentRecord(
-                            packageName = obj.getString("packageName"),
-                            appName = obj.getString("appName"),
-                            enrolledAt = Instant.ofEpochMilli(obj.getLong("enrolledAt")),
-                            status = EnrollmentStatus.valueOf(obj.getString("status")),
-                        ),
-                    )
-                }
-            }
-        } catch (_: Exception) {
+        val array = try {
+            JSONArray(raw)
+        } catch (_: JSONException) {
             // A corrupt or partially written blob costs the user a display-only log, so it is
             // dropped rather than propagated. Nothing downstream depends on this data.
-            emptyList()
+            return emptyList()
+        }
+        // An unreadable record — a status this build no longer has, a missing field — is skipped
+        // on its own rather than taking the rest of the log down with it.
+        return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.toRecordOrNull() }
+    }
+
+    private fun JSONObject.toRecordOrNull(): EnrollmentRecord? {
+        val status = EnrollmentStatus.entries.firstOrNull { it.name == optString("status") } ?: return null
+        return try {
+            EnrollmentRecord(
+                packageName = getString("packageName"),
+                appName = getString("appName"),
+                enrolledAt = Instant.ofEpochMilli(getLong("enrolledAt")),
+                status = status,
+            )
+        } catch (_: JSONException) {
+            null
         }
     }
 
