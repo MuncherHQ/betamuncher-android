@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.URI
 
 /**
  * Login used to declare success from a URL prefix plus the mere presence of auth-cookie *names*.
@@ -129,6 +130,18 @@ class LoginPageProofTest {
     fun `login urls are reachable through the origin allowlist`() {
         assertTrue(isAllowedLoginUrl(LOGIN_START_URL))
         assertTrue(isAllowedLoginUrl(PLAY_VERIFY_URL))
+    }
+
+    @Test
+    fun `the verify page is requested in english without disturbing the host checks`() {
+        // isSignInPage's prose markers are English. A localized interstitial leaves only the
+        // structural markers, so the page that proves the session asks for English explicitly.
+        val query = URI(PLAY_VERIFY_URL).rawQuery.orEmpty()
+        assertTrue("verify URL must request English, got: $PLAY_VERIFY_URL", "hl=en" in query.split('&'))
+        // The phase-1 check and the in-page hostname guard both compare against PLAY_HOST; the
+        // query string must not change what either of them sees.
+        assertEquals(PLAY_HOST, loginUrlHost(PLAY_VERIFY_URL))
+        assertEquals(PLAY_HOST, URI(PLAY_VERIFY_URL).host)
     }
 
     @Test

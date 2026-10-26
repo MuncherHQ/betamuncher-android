@@ -24,8 +24,13 @@ internal const val LOGIN_START_URL = "https://accounts.google.com/EmbeddedSetup"
  * Neutral Play page used to *prove* the harvested session actually authenticates against
  * play.google.com before login is declared complete. Deliberately not a beta page — it carries no
  * enroll button and none of the copy the parser keys on.
+ *
+ * `hl=en` asks for the English page because [BetaHtmlParser.isSignInPage]'s prose markers are
+ * English. Without it a non-English account is served a localized interstitial that only the
+ * structural markers can catch. The query is invisible to the host checks: [PAGE_HTML_JS] reads
+ * `location.hostname`, and [loginUrlHost] stops at the path.
  */
-internal const val PLAY_VERIFY_URL = "https://play.google.com/store/account"
+internal const val PLAY_VERIFY_URL = "https://play.google.com/store/account?hl=en"
 
 /** Host that [PLAY_VERIFY_URL] must land on before a session is trusted. */
 internal const val PLAY_HOST = "play.google.com"
