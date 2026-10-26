@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Notifications -->
+    <string name="notification_channel_beta_alerts_name">Beta Alerts</string>
+    <string name="notification_channel_beta_alerts_description">Notifications when new beta programs become available</string>
+    <string name="notification_new_beta_title">%1$s has an open beta!</string>
+    <!-- The *_count_title plurals are used for two or more apps; a single app is named instead. -->
+    <plurals name="notification_new_beta_count_title">
+        <item quantity="one">%1$d new open beta found</item>
+        <item quantity="other">%1$d new open betas found</item>
+    </plurals>
+    <string name="notification_slot_opened_title">Beta slot opened: %1$s</string>
+    <string name="notification_slot_opened_body">%1$s now has available beta slots. Enroll now!</string>
+    <plurals name="notification_slot_opened_count_title">
+        <item quantity="one">%1$d beta slot opened!</item>
+        <item quantity="other">%1$d beta slots opened!</item>
+    </plurals>
+    <string name="notification_wishlist_open_title">Wishlist beta available: %1$s</string>
+    <plurals name="notification_wishlist_open_count_title">
+        <item quantity="one">%1$d wishlist beta now open!</item>
+        <item quantity="other">%1$d wishlist betas now open!</item>
+    </plurals>
+
     <!-- App name -->
     <string name="app_name">BetaMuncher</string>
 

@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
+import com.betamuncher.core.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
@@ -22,10 +23,10 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
     fun createChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Beta Alerts",
+            context.getString(R.string.notification_channel_beta_alerts_name),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply {
-            description = "Notifications when new beta programs become available"
+            description = context.getString(R.string.notification_channel_beta_alerts_description)
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(channel)
@@ -35,9 +36,9 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         if (betas.isEmpty()) return false
 
         val title = if (betas.size == 1) {
-            "${betas[0].appName} has an open beta!"
+            context.getString(R.string.notification_new_beta_title, betas[0].appName)
         } else {
-            "${betas.size} new open betas found"
+            context.resources.getQuantityString(R.plurals.notification_new_beta_count_title, betas.size, betas.size)
         }
 
         val body = betas.joinToString(", ") { it.appName }
@@ -48,13 +49,13 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         if (betas.isEmpty()) return false
 
         val title = if (betas.size == 1) {
-            "Beta slot opened: ${betas[0].appName}"
+            context.getString(R.string.notification_slot_opened_title, betas[0].appName)
         } else {
-            "${betas.size} beta slots opened!"
+            context.resources.getQuantityString(R.plurals.notification_slot_opened_count_title, betas.size, betas.size)
         }
 
         val body = if (betas.size == 1) {
-            "${betas[0].appName} now has available beta slots. Enroll now!"
+            context.getString(R.string.notification_slot_opened_body, betas[0].appName)
         } else {
             betas.joinToString(", ") { it.appName }
         }
@@ -66,9 +67,9 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         if (items.isEmpty()) return false
 
         val title = if (items.size == 1) {
-            "Wishlist beta available: ${items[0].appName ?: items[0].packageName}"
+            context.getString(R.string.notification_wishlist_open_title, items[0].appName ?: items[0].packageName)
         } else {
-            "${items.size} wishlist betas now open!"
+            context.resources.getQuantityString(R.plurals.notification_wishlist_open_count_title, items.size, items.size)
         }
 
         val body = items.joinToString(", ") { it.appName ?: it.packageName }
@@ -124,6 +125,8 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
     }
 
     companion object {
+        // Android stores the user's per-channel choices (muted, sound, importance) under this ID,
+        // so it stays fixed even though the channel's displayed name and description are resources.
         private const val CHANNEL_ID = "beta_alerts"
         private const val NOTIFICATION_ID_NEW_BETAS = 1001
         private const val NOTIFICATION_ID_SLOT_OPENED = 1002

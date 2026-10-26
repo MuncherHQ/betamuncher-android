@@ -2,6 +2,7 @@ package com.betamuncher.app.util
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
@@ -82,10 +83,47 @@ class NotificationHelperTest {
     }
 
     @Test
+    fun `the alert channel keeps its id and takes its label from resources`() {
+        val channel = manager.getNotificationChannel("beta_alerts")
+
+        assertEquals("Beta Alerts", channel.name.toString())
+        assertEquals("Notifications when new beta programs become available", channel.description)
+    }
+
+    @Test
+    fun `alert text names a single app and counts several`() {
+        val other = beta.copy(packageName = "com.example.other", appName = "Other")
+
+        helper.showNewBetasNotification(listOf(beta))
+        assertPosted("Example has an open beta!", "Example")
+        helper.showNewBetasNotification(listOf(beta, other))
+        assertPosted("2 new open betas found", "Example, Other")
+
+        helper.showSlotOpenedNotification(listOf(beta))
+        assertPosted("Beta slot opened: Example", "Example now has available beta slots. Enroll now!")
+        helper.showSlotOpenedNotification(listOf(beta, other))
+        assertPosted("2 beta slots opened!", "Example, Other")
+
+        // A wishlist entry may not have a label yet; the package name stands in for it.
+        helper.showWishlistOpenNotification(listOf(wishlist.copy(appName = null)))
+        assertPosted("Wishlist beta available: com.example.wish", "com.example.wish")
+        helper.showWishlistOpenNotification(listOf(wishlist, wishlist.copy(packageName = "com.example.other", appName = "Other")))
+        assertPosted("2 wishlist betas now open!", "Wish, Other")
+    }
+
+    @Test
     fun `empty alerts are not reported as posted`() {
         assertFalse(helper.showNewBetasNotification(emptyList()))
         assertFalse(helper.showSlotOpenedNotification(emptyList()))
         assertFalse(helper.showWishlistOpenNotification(emptyList()))
         assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    /** Asserts the single active notification's text, then clears it for the next assertion. */
+    private fun assertPosted(title: String, text: String) {
+        val notification = manager.activeNotifications.single().notification
+        assertEquals(title, notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(text, notification.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        manager.cancelAll()
     }
 }
