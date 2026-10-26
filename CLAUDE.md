@@ -252,7 +252,10 @@ and `syncWishlist()`. Hidden installed apps are not checked at all; a hidden row
 enrollment writes advance the affected cache timestamps immediately; each scan compares its
 original timestamp with the fresh transactional row and skips results superseded by an action.
 
-**Navigation**: Start at Login if no cookies. Every route is registered in all builds.
+**Navigation**: Start at Login if no cookies. Every route is registered in all builds. Route
+arguments are encoded with `android.net.Uri.encode` (`Screen.Changelog.createRoute`), the exact
+inverse of the `Uri.decode` Navigation applies — never `URLEncoder`, whose form encoding writes a
+space as `+` and showed "Google+Maps".
 
 **HomeViewModel**: `SavedStateHandle` for search/filters. One-shot snackbars go out on
 `messages: Flow<UiMessage>` — a string-resource id plus args, or `UiMessage.Plain` for text that
@@ -357,7 +360,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/model/EnrollmentRecord.kt` — `EnrollmentRecord` / `EnrollmentStatus` (`ENROLLED`, `LEFT`) / `EnrollmentSource` (`MANUAL`, `AUTOMATIC`)
 - `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`. The backend client's `CertificatePinner` pins **CA root keys only** — ISRG Root YR, ISRG Root X1, and ISRG Root X2 as a backup — verified against the live chain on 2026-10-26. Never pin a leaf or intermediate (Let's Encrypt rotates both, bricking uploads and deletions on every installed copy); if the site changes CA, ship the new root's pin first. See SECURITY.md
 - `data/local/AppDatabase.kt` — Room DB + `MIGRATION_1_2`, `MIGRATION_2_3`
-- `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles)
+- `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles, plus the bookkeeping flags `DEVICE_DATA_DELETION_PENDING` and `SIGN_IN_REMINDER_POSTED`) and `PreferenceDefaults`, the one copy of the shared defaults (notifications on, 12 h interval) that Settings, Home, `SyncScheduler` and the worker all read
 - `data/local/dao/` — `BetaDao` (`getVisibleWithBetas()` for crowdsource; `getAllVisible()` is the wider all-apps query and must not feed the uploader; `removeUninstalled` takes the difference in Kotlin and deletes in `IN` chunks of 500, because API 26–30 SQLite allows 999 bound variables per statement), `WishlistDao`, `BetaVersionDao`
 - `data/local/entity/` — `BetaStatusEntity`, `WishlistEntity`, `BetaVersionEntity`
 - `data/model/` — `BetaStatus`, `AppWithBeta`, `SortOption` (persisted by name; carries no display text — `HomeTopBar` maps each option to a string resource)
@@ -374,7 +377,8 @@ currently checked in — the earlier versions predate schema export being enable
 - `ui/theme/` — Material 3 Expressive theme
 - `util/AnalyticsManager.kt` — **SDK-free interface**; `NoOpAnalyticsManager.kt` is the free binding
 - `util/NotificationHelper.kt` — both channels, every alert plus the sign-in reminder; returns whether Android accepted the post
-- `util/PackageNameValidator.kt`, `util/IconLoadDispatcher.kt`
+- `util/PackageNameValidator.kt` — `isValid`, plus `fromUserInput` / `extractFromPlayUrl`, which reduce a pasted Play store, testing or `market://` link to its package. Input case is never changed: package names are case-sensitive (`com.UCMobile.intl`)
+- `util/IconLoadDispatcher.kt`
 - `util/PlayStoreUrls.kt` — the play.google.com URLs the **UI** navigates to, plus
   `Context.openBetaEnrollment` / `Context.openPlayStoreListing` (the latter falls back to the web
   listing when `market://` resolves to nothing). Deliberately **not** shared with `BetaChecker` /
@@ -458,7 +462,12 @@ Core tests under `core/src/test/` (JVM + Robolectric):
   derivation
 - `SettingsViewModelTest` — crowdsource deletion prompt, deletion status and retry, logout
   cancelling the periodic sync before clearing the session
-- `BetaDaoTest`, `BetaStatusParsingTest`, `PlayCookieHelperTest`, `PackageNameValidatorTest`, `EncryptedStoreRecoveryTest`
+- `ScreenTest` — changelog route arguments survive Navigation's `Uri.decode`, through a real
+  `NavHostController`
+- `BetaDaoTest` (incl. chunked `removeUninstalled`), `BetaStatusParsingTest`,
+  `PlayCookieHelperTest`, `PackageNameValidatorTest` (incl. Play link extraction),
+  `EncryptedStoreRecoveryTest`, `CookieStoreSessionTest`, `BackendSyncPrivacyTest`,
+  `BackendSyncDeviceDeletionTest`, `DeviceDataDeletionWorkerTest`, `ExternalLinksDonationManagerTest`
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
 consumption retries, duplicate callbacks, and success reporting.
