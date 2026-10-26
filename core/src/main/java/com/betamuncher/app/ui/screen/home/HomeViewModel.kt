@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,7 @@ import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
+import com.betamuncher.core.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +26,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,7 +77,7 @@ sealed interface HomeUiState {
     }
 
     data object NeedAuth : HomeUiState
-    data class Error(val message: String) : HomeUiState
+    data class Error(val message: UiMessage) : HomeUiState
 }
 
 @HiltViewModel
@@ -91,8 +94,10 @@ class HomeViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    private val _enrollmentEvents = Channel<EnrollmentEvent>(Channel.BUFFERED)
-    val enrollmentEvents = _enrollmentEvents.receiveAsFlow()
+    private val _messages = Channel<UiMessage>(Channel.BUFFERED)
+
+    /** One-shot snackbar messages. */
+    val messages: Flow<UiMessage> = _messages.receiveAsFlow()
 
     /** Packages currently being enrolled/left */
     private val _enrollingPackages = MutableStateFlow<Set<String>>(emptySet())
@@ -213,7 +218,7 @@ class HomeViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Error(
-                    message = e.message ?: "Failed to check betas",
+                    message = e.message?.let { UiMessage.Plain(it) } ?: UiMessage.Resource(R.string.home_error_check_failed),
                 )
             }
         }
@@ -331,7 +336,7 @@ class HomeViewModel @Inject constructor(
                     } else {
                         first
                     }
-                    if (!publishOutcome(packageName, result, batchEnrollOutcome(packageName, retried))) {
+                    if (!publishOutcome(packageName, result, batchEnrollOutcome(displayName(packageName), retried))) {
                         return@launchEnrollment
                     }
                 } finally {
@@ -355,14 +360,14 @@ class HomeViewModel @Inject constructor(
         when (result) {
             is EnrollmentResult.Success -> {
                 betaRepository.recordEnrollmentStatus(packageName, result.status)
-                _enrollmentEvents.send(EnrollmentEvent.Success(outcome.success))
+                _messages.send(outcome.success)
                 // Anonymous by design, like every event here; see hideApp.
                 analyticsManager.capture(outcome.analyticsEvent)
             }
 
-            is EnrollmentResult.Error -> _enrollmentEvents.send(EnrollmentEvent.Error(outcome.error(result.message)))
+            is EnrollmentResult.Error -> _messages.send(outcome.error(result.message))
 
-            is EnrollmentResult.RateLimited -> _enrollmentEvents.send(EnrollmentEvent.Error(outcome.rateLimited))
+            is EnrollmentResult.RateLimited -> _messages.send(outcome.rateLimited)
 
             is EnrollmentResult.NoCookies -> {
                 authenticationRequired()
@@ -387,6 +392,12 @@ class HomeViewModel @Inject constructor(
         viewMode = initialViewMode,
     )
 
+    /** The label the user knows an app by, falling back to the package for one Home does not list. */
+    private fun displayName(packageName: String): String {
+        val apps = (_uiState.value as? HomeUiState.Success)?.apps.orEmpty()
+        return apps.firstOrNull { it.packageName == packageName }?.appName ?: packageName
+    }
+
     private fun launchEnrollment(block: suspend CoroutineScope.() -> Unit) {
         viewModelScope.launch {
             if (_uiState.value is HomeUiState.NeedAuth) return@launch
@@ -405,7 +416,7 @@ class HomeViewModel @Inject constructor(
         refreshJob?.takeUnless { it === currentJob }?.cancel()
         enrollmentJobs.toList().filterNot { it === currentJob }.forEach { it.cancel() }
         _uiState.value = HomeUiState.NeedAuth
-        _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
+        _messages.send(UiMessage.Resource(R.string.home_message_auth_required))
     }
 
     private companion object {
@@ -418,28 +429,34 @@ class HomeViewModel @Inject constructor(
  * What differs between Home's enroll and leave paths when they publish an outcome. Persisting the
  * verified status and routing an expired session to login are shared, so they cannot drift.
  */
-private class OutcomeSpec(val analyticsEvent: String, val success: String, val error: (String) -> String, val rateLimited: String)
+private class OutcomeSpec(val analyticsEvent: String, val success: UiMessage, val error: (String) -> UiMessage, val rateLimited: UiMessage)
 
 private val singleEnrollOutcome = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
-    success = "Enrolled in beta",
-    error = { it },
-    rateLimited = "Please wait a few seconds between actions",
+    success = UiMessage.Resource(R.string.home_message_enrolled),
+    error = { UiMessage.Plain(it) },
+    rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
 
 private val leaveOutcome = OutcomeSpec(
     analyticsEvent = "beta_left",
-    success = "Left beta program",
-    error = { it },
-    rateLimited = "Please wait a few seconds between actions",
+    success = UiMessage.Resource(R.string.home_message_left),
+    error = { UiMessage.Plain(it) },
+    rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
 
-/** A batch names each package, and a failed retry reports only that it failed. */
-private fun batchEnrollOutcome(packageName: String, retried: Boolean) = OutcomeSpec(
+/** A batch names each app, and a failed retry reports only that it failed. */
+private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
-    success = "Enrolled in $packageName",
-    error = { if (retried) "$packageName: retry failed" else "$packageName: $it" },
-    rateLimited = "$packageName: retry failed",
+    success = UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)),
+    error = { message ->
+        if (retried) {
+            UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName))
+        } else {
+            UiMessage.Resource(R.string.home_message_batch_error, listOf(appName, message))
+        }
+    },
+    rateLimited = UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName)),
 )
 
 private fun BetaStatusEntity.toAppWithBeta() = AppWithBeta(
@@ -450,7 +467,12 @@ private fun BetaStatusEntity.toAppWithBeta() = AppWithBeta(
     currentVersion = currentVersion,
 )
 
-sealed interface EnrollmentEvent {
-    data class Success(val message: String) : EnrollmentEvent
-    data class Error(val message: String) : EnrollmentEvent
+/**
+ * Text for the user, carried as a string resource so the ViewModel holds no English and the
+ * screen resolves it in the current locale. [Plain] is for text that arrives already worded, such
+ * as an enrollment error relayed from the service.
+ */
+sealed interface UiMessage {
+    data class Resource(@StringRes val id: Int, val args: List<Any> = emptyList()) : UiMessage
+    data class Plain(val text: String) : UiMessage
 }

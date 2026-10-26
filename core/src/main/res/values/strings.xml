@@ -74,6 +74,19 @@
 
     <!-- Home Screen - Error -->
     <string name="home_error_title">Something went wrong</string>
+    <string name="home_error_check_failed">Failed to check betas</string>
+
+    <!-- Home Screen - Snackbar messages -->
+    <string name="home_message_enrolled">Enrolled in beta</string>
+    <string name="home_message_left">Left beta program</string>
+    <string name="home_message_rate_limited">Please wait a few seconds between actions</string>
+    <string name="home_message_auth_required">Authentication required</string>
+    <!-- %1$s: the app's display name -->
+    <string name="home_message_batch_enrolled">Enrolled in %1$s</string>
+    <!-- %1$s: the app's display name; %2$s: the error reported for it -->
+    <string name="home_message_batch_error">%1$s: %2$s</string>
+    <!-- %1$s: the app's display name -->
+    <string name="home_message_batch_retry_failed">%1$s: retry failed</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>

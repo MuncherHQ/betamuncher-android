@@ -2,6 +2,7 @@ package com.betamuncher.app.ui.screen.home
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,13 +65,11 @@ fun HomeScreen(
     // Enrollment loading states
     val enrollingPackages by viewModel.enrollingPackages.collectAsStateWithLifecycle()
 
-    // Handle enrollment events via Snackbar
-    LaunchedEffect(Unit) {
-        viewModel.enrollmentEvents.collect { event ->
-            when (event) {
-                is EnrollmentEvent.Success -> snackbarHostState.showSnackbar(event.message)
-                is EnrollmentEvent.Error -> snackbarHostState.showSnackbar(event.message)
-            }
+    // Messages arrive as resource ids and are worded here, in the current locale.
+    val resources = LocalResources.current
+    LaunchedEffect(resources) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(resources))
         }
     }
 
@@ -120,10 +120,17 @@ fun HomeScreen(
                 )
             }
             is HomeUiState.Error -> ErrorContent(
-                message = state.message,
+                message = state.message.resolve(resources),
                 onRetry = { viewModel.refresh() },
                 modifier = Modifier.padding(padding),
             )
         }
     }
+}
+
+// A message carries at most two arguments, so the spread's array copy costs nothing.
+@Suppress("SpreadOperator")
+private fun UiMessage.resolve(resources: Resources): String = when (this) {
+    is UiMessage.Resource -> resources.getString(id, *args.toTypedArray())
+    is UiMessage.Plain -> text
 }

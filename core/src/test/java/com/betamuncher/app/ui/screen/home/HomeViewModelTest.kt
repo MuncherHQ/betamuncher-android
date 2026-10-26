@@ -13,6 +13,7 @@ import com.betamuncher.app.data.repository.SyncResult
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
+import com.betamuncher.core.R
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -26,7 +27,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -167,6 +172,77 @@ class HomeViewModelTest {
         verify(exactly = 2) { analytics.capture("beta_enrolled", null) }
         verify(exactly = 1) { analytics.capture("beta_left", null) }
         verify(exactly = 0) { analytics.capture(any(), match<Map<String, Any>> { "package" in it }) }
+    }
+
+    @Test
+    fun `manual actions report outcomes as string resources`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returnsMany listOf(
+            EnrollmentResult.Success(BetaStatus.ENROLLED),
+            EnrollmentResult.RateLimited,
+        )
+        coEvery { enrollment.leave("com.visible") } returnsMany listOf(
+            EnrollmentResult.Success(BetaStatus.OPEN),
+            EnrollmentResult.Error("Play said no"),
+        )
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                UiMessage.Resource(R.string.home_message_enrolled),
+                UiMessage.Resource(R.string.home_message_left),
+                UiMessage.Resource(R.string.home_message_rate_limited),
+                // Service errors arrive already worded and are relayed as they are.
+                UiMessage.Plain("Play said no"),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `enroll all names each app by its display name`() = runTest {
+        visibleApps.value = listOf(app("com.first", "First App"), app("com.second", "Second App"), app("com.third", "Third App"))
+        coEvery { enrollment.enroll("com.first") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.enroll("com.second") } returns EnrollmentResult.Error("Play said no")
+        coEvery { enrollment.enroll("com.third") } returns EnrollmentResult.RateLimited
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollAll(listOf("com.first", "com.second", "com.third"))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("First App")),
+                UiMessage.Resource(R.string.home_message_batch_error, listOf("Second App", "Play said no")),
+                UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf("Third App")),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `an expired session is reported as a string resource`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiMessage.Resource(R.string.home_message_auth_required)), messages)
     }
 
     @Test
@@ -397,9 +473,16 @@ class HomeViewModelTest {
         analytics,
     ).also { viewModel = it }
 
-    private fun app(packageName: String) = BetaStatusEntity(
+    /** Collects every snackbar message for the rest of the test, as it is sent. */
+    private fun TestScope.collectMessages(vm: HomeViewModel): List<UiMessage> {
+        val messages = mutableListOf<UiMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.toList(messages) }
+        return messages
+    }
+
+    private fun app(packageName: String, appName: String = packageName) = BetaStatusEntity(
         packageName = packageName,
-        appName = packageName,
+        appName = appName,
         status = "OPEN",
         checkedAt = 1,
     )
