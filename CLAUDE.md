@@ -26,10 +26,16 @@ flavor split — several constants in those areas are coupled across files.
 ./gradlew :core:testDebugUnitTest
 ./gradlew :core:testDebugUnitTest --tests "com.betamuncher.app.data.remote.*"
 ./gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest"
+./gradlew :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest   # flavor-only sources
 
-# Lint
+# Lint and static analysis (detekt + ktlint against positional baselines)
 ./gradlew lint
+./gradlew staticAnalysis
 ```
+
+`staticAnalysis` is **blocking** in `build.yml`, and `release.yml` runs it together with both
+flavors' `:app` unit tests before assembling the release APK. Fix new findings in the code; do not
+grow the baselines or reinstate `continue-on-error`.
 
 Requires **JDK 21** (Temurin) to run Gradle — this is what CI uses. The modules themselves compile
 to **Java 17** bytecode (`sourceCompatibility`/`targetCompatibility`/`jvmTarget` = 17), so do not
