@@ -7,6 +7,7 @@ import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
+import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,9 @@ class BetaMuncherApp :
     @Inject
     lateinit var analyticsManager: AnalyticsManager
 
+    @Inject
+    lateinit var deviceDataDeletionScheduler: DeviceDataDeletionScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override val workManagerConfiguration: Configuration
@@ -45,6 +49,18 @@ class BetaMuncherApp :
         // event-level filter. The pro implementation defers SDK startup to setConsent() below.
         analyticsManager.initialize()
         loadPreferencesAndObserve()
+        resumePendingDeviceDataDeletion()
+    }
+
+    /**
+     * A crowdsource deletion the worker gave up on keeps uploads blocked, and nothing else would
+     * ever run it again — so every start re-queues it. Off the main thread: the check reads
+     * DataStore, and enqueueing may be what initialises WorkManager.
+     */
+    private fun resumePendingDeviceDataDeletion() {
+        appScope.launch(Dispatchers.IO) {
+            deviceDataDeletionScheduler.resumeIfPending()
+        }
     }
 
     private fun loadPreferencesAndObserve() {

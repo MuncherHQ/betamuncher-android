@@ -1,6 +1,8 @@
 package com.betamuncher.app.worker
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -10,11 +12,13 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.DeviceDataDeletionResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -65,13 +69,35 @@ class DeviceDataDeletionWorker @AssistedInject constructor(
  * their tests) do not have to reach for a real [WorkManager].
  */
 class DeviceDataDeletionScheduler internal constructor(
+    private val settingsDataStore: DataStore<Preferences>,
     // Resolved on each use rather than at injection: WorkManager initialises on demand from the
     // Application's configuration, which is not ready while the Application is still being injected.
     private val workManager: () -> WorkManager,
 ) {
 
     @Inject
-    constructor(@ApplicationContext context: Context) : this({ WorkManager.getInstance(context) })
+    constructor(
+        @ApplicationContext context: Context,
+        settingsDataStore: DataStore<Preferences>,
+    ) : this(settingsDataStore, { WorkManager.getInstance(context) })
+
+    /**
+     * Re-queues a deletion that was started but never confirmed. Called on every app start.
+     *
+     * [BackendSyncService.deleteDeviceData] sets the pending marker before it contacts the server,
+     * clears it only once the erase is confirmed and the identity retired, and uploads are refused
+     * while it is set. When the worker gives up — attempts spent, or a rejection it cannot retry —
+     * nothing else would ever run it again: sharing would stay blocked for good, even after the user
+     * turned it back on, and the deletion they asked for would never finish.
+     *
+     * Safe to call unconditionally: KEEP leaves a deletion that is still queued alone, and a
+     * finished one is replaced by a fresh attempt.
+     */
+    suspend fun resumeIfPending() {
+        if (settingsDataStore.data.first()[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] == true) {
+            requestDeletion()
+        }
+    }
 
     fun requestDeletion() {
         val constraints = Constraints.Builder()
