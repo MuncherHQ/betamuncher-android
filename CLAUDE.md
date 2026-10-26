@@ -144,10 +144,24 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
 
 **Checking (`BetaChecker` + `BetaHtmlParser`):**
 
-- GET `https://play.google.com/apps/testing/{package}` with stored cookies
-- Redirect (302) or sign-in HTML → `cookieStore.clear()` + `AuthenticationRequiredException`
+- Scans what `AppRepository.getInstalledUserApps()` returns: non-system apps **plus** system apps
+  with `FLAG_UPDATED_SYSTEM_APP` (Play-updated preinstalls — Gmail, Maps, Chrome), never itself.
+  The untouched system image stays out: a paced request each for next to no betas
+- GET `https://play.google.com/apps/testing/{package}?hl=en` with stored cookies and
+  `Accept-Language` (`BetaHtmlParser.PAGE_LANGUAGE` / `ACCEPT_LANGUAGE`), the URL built with
+  `HttpUrl` so the package is one encoded path segment. Every parser phrase is English; a localized
+  page parses `UNKNOWN`, which is never cached, so a non-English account would rescan forever
+- Only a **parsed 2xx page or a 404 (`NONE`)** may write a status:
+  - Redirect to Google sign-in (`PlayRedirects.isSignIn`), a sign-in final URL, or sign-in HTML
+    behind an `UNKNOWN` parse → `cookieStore.clear()` + `AuthenticationRequiredException`
+  - 429 or a redirect to `/sorry/` → `BetaCheckRateLimitedException`; the batch **stops** and
+    keeps what it has, since every further request only deepens the block
+  - Any other non-2xx, or a redirect anywhere else or without a `Location` →
+    `BetaCheckUnavailableException`; never parsed, so it cannot overwrite a known status
 - Sign-in detection is strict: authenticated beta pages that link to `accounts.google.com` must **not** trigger auth failure
 - Parse order matters: ineligibility phrases ("app not available", "not eligible") before open-beta phrases ("become a tester")
+- Pacing has one definition, `BetaChecker.paceRequests()`: 200–500 ms jitter between consecutive
+  requests, chunk boundaries included
 - `UNKNOWN` results are rechecked on every sync (not cached for 6h)
 
 **Home re-auth:** `HomeViewModel.refresh()` catches `AuthenticationRequiredException` → `HomeUiState.NeedAuth` → `NavGraph` navigates to Login.
@@ -157,9 +171,9 @@ results. Busy indicators are cleared even when an action is cancelled.
 
 ### Data Flow
 
-1. **Beta detection**: `BetaChecker.checkBatchDetailed()` scrapes Google Play HTML for each installed app
+1. **Beta detection**: `BetaChecker.checkBatchDetailed()` scrapes Google Play HTML for each installed app that needs a check, handing results to `onChunk` every `SCAN_CHUNK_SIZE` (25) packages
 2. **HTML parsing**: `BetaHtmlParser` detects OPEN/ENROLLED/FULL/NONE/UNKNOWN; decodes `\uXXXX` escapes; extracts version/changelog
-3. **Sync transaction**: `BetaRepository.syncAll()` in Room `withTransaction` — fresh DB read inside transaction to prevent stale notification flag overwrites
+3. **Sync transactions**: `BetaRepository.syncAll()` persists **each chunk** in its own Room `withTransaction` (`persistInstalledResults`) — fresh DB read inside the transaction to prevent stale notification flag overwrites, rows whose `checkedAt` moved since the pre-scan snapshot skipped, `checkedAt` stamped with the chunk's own time, counts summed across chunks. Finished chunks survive cancellation and WorkManager's 10-minute stop, and the next run resumes where a stopped one ended. `syncWishlist()` still writes once
 4. **Slot detection**: Compares current vs previous status for `newOpenCount` and FULL/NONE → OPEN `slotOpenedCount`
 5. **Version tracking**: `versionCode` changes → insert into `beta_versions`
 6. **Crowdsource upload**: `BackendSyncService` posts HMAC-signed chunks of ≤500 apps to `POST /api/sync`; uses `BetaDao.getVisibleWithBetas()` — `status IN ('OPEN','ENROLLED','FULL') AND isHidden = 0`, so `NONE`/`UNKNOWN`/hidden apps never leave the device. **Never use `getAllVisible()` here** — it returns the full installed-app inventory. Gated in `BetaSyncWorker` on `PRIVACY_CONSENT_COMPLETED && CROWDSOURCE_ENABLED` (**both default to `false`**) plus `!DemoMode.isActive`
@@ -198,8 +212,11 @@ results. Busy indicators are cleared even when an action is cancelled.
   the normal rate-limit window. Cancellation releases the reservation and prevents later POSTs.
 - `RATE_LIMIT_MS = 5s` → `EnrollmentResult.RateLimited`. `MIN_ACTION_SPACING_MS` and
   `RATE_LIMIT_RETRY_BACKOFF_MS` are **derived from it** — callers must never hold a second copy
-- CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`
-- Redirect to sign-in → clear cookies → `EnrollmentResult.NoCookies`
+- CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`. The page URL and headers are
+  pinned to English like `BetaChecker`'s, and the POST and verification GET inherit them
+- Only Google sign-in (a `PlayRedirects.isSignIn` redirect or final URL, or a sign-in page) →
+  clear cookies → `EnrollmentResult.NoCookies`. Any other redirect on the page or verification GET
+  is an `Error` and leaves the session alone
 - After POST, only a safe redirect to the same beta page is accepted; a canonical GET must prove
   the resulting enrollment state. `Success(status)` carries that verified status to the repository
   so manual and automatic actions update the local cache immediately.
@@ -207,7 +224,8 @@ results. Busy indicators are cleared even when an action is cancelled.
 **Beta check caching** (`BetaRepository.CACHE_MAX_AGE = 6h`): a package is rechecked when its
 status is `UNKNOWN` **or** its last check is older than 6 hours. `UNKNOWN` is deliberately not
 cached — the condition is `status == UNKNOWN || age > CACHE_MAX_AGE`, applied in both `syncAll()`
-and `syncWishlist()`.
+and `syncWishlist()`. Hidden installed apps are not checked at all; a hidden row keeps its last
+`checkedAt`, so it is stale, and rechecked, as soon as it is unhidden.
 `BetaRepository` is a singleton so scans from workers and Home share their mutex. Verified
 enrollment writes advance the affected cache timestamps immediately; each scan compares its
 original timestamp with the fresh transactional row and skips results superseded by an action.
@@ -283,15 +301,15 @@ currently checked in — the earlier versions predate schema export being enable
 - `di/AppModule.kt` — Hilt DI: Room + DAOs, two `OkHttpClient`s (`@Named("play")` / `@Named("backend")`), `CookieStore`, `DeviceIdStore`, `SyncSigningKeyStore`
 - `data/local/AppDatabase.kt` — Room DB + `MIGRATION_1_2`, `MIGRATION_2_3`
 - `data/local/PreferencesManager.kt` — DataStore keys (notifications, interval, sort, view mode, in-app enrollment, privacy toggles)
-- `data/local/dao/` — `BetaDao` (`getVisibleWithBetas()` for crowdsource; `getAllVisible()` is the wider all-apps query and must not feed the uploader), `WishlistDao`, `BetaVersionDao`
+- `data/local/dao/` — `BetaDao` (`getVisibleWithBetas()` for crowdsource; `getAllVisible()` is the wider all-apps query and must not feed the uploader; `removeUninstalled` takes the difference in Kotlin and deletes in `IN` chunks of 500, because API 26–30 SQLite allows 999 bound variables per statement), `WishlistDao`, `BetaVersionDao`
 - `data/local/entity/` — `BetaStatusEntity`, `WishlistEntity`, `BetaVersionEntity`
 - `data/model/` — `BetaStatus`, `AppWithBeta`, `SortOption`
-- `data/remote/BetaChecker.kt` — Play HTTP checks; `followRedirects(false)`; throws `AuthenticationRequiredException` on redirect/sign-in
-- `data/remote/BetaHtmlParser.kt` — HTML heuristics + `\uXXXX` decoding; sign-in vs beta page detection
+- `data/remote/BetaChecker.kt` — Play HTTP checks in one paced, chunked batch loop; `followRedirects(false)`; `AuthenticationRequiredException` only for sign-in, `BetaCheckUnavailableException` / `BetaCheckRateLimitedException` for everything else that is not an answer; also holds `PlayRedirects`, the redirect-target predicate `BetaEnrollmentService` shares
+- `data/remote/BetaHtmlParser.kt` — HTML heuristics + `\uXXXX` decoding; sign-in vs beta page detection; `PAGE_LANGUAGE` / `ACCEPT_LANGUAGE`, the English pin every page it reads is requested with
 - `data/remote/BetaEnrollmentService.kt` — In-app enroll/leave with CSRF + rate limit
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent, encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
-- `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO), `SessionRepository` (login state over `CookieStore`)
+- `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
 - `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip`, `AddToWishlistDialog`, `PrivacyConsentDialog`, plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
@@ -345,12 +363,18 @@ three to six times and had already started to drift.
 Core tests under `core/src/test/` (JVM + Robolectric):
 
 - `BetaHtmlParserTest` — status strings, sign-in vs beta page, Unicode escapes, ineligibility
-- `BetaCheckerTest` — auth failures, redirect handling, false-positive sign-in guard
-- `BetaEnrollmentServiceTest` — CSRF, rate limit, redirect clears cookies, rate-limit constant coupling
+- `BetaCheckerTest` — auth failures, redirect handling, false-positive sign-in guard; 429/403/5xx
+  and non-sign-in redirects as unavailable, the rate-limit abort, chunk delivery, pacing across
+  chunks, the English request
+- `PlayRedirectsTest` — sign-in vs `/sorry/` vs other redirect targets
+- `AppRepositoryTest` — user, updated-system, pristine-system and own package, one rule each
+- `BetaEnrollmentServiceTest` — CSRF, rate limit, only sign-in redirects clear cookies, rate-limit
+  constant coupling
 - `LoginOriginAllowlistTest` — origin allowlist, userinfo/apex/suffix host parsing
 - `LoginPageProofTest` — `evaluateJavascript` literal decoding; login URLs are neither a beta page
   nor an endpoint Google blocks in WebViews (ADR-0013)
-- `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck, wishlist `notifiedAt` reset
+- `BetaRepositoryTest` — sync counts, cache skip, `UNKNOWN` recheck, wishlist `notifiedAt` reset,
+  chunks kept across cancellation, hidden apps skipped until unhidden
 - `BackendSyncServiceTest` — HMAC signing, incl. the shared golden vector
 - `AppDatabaseMigrationTest` — Room migrations
 - `AutoEnrollServiceTest` — history recording, app-name resolution, failure paths
