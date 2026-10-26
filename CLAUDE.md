@@ -73,20 +73,23 @@ POSTHOG_API_KEY=your_key_here
 Every feature ships in every build. This is [ADR-0012](docs/adr/0012-retire-the-paywall.md),
 superseding ADR-0001; the private `:premium` module is gone.
 
-The `channel` flavor dimension distinguishes **only which third-party SDKs the build links**:
+The `channel` flavor dimension distinguishes **which third-party SDKs the build links** and, under
+[ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md), what store policy lets it show — never
+features:
 
 | | `fdroid` | `play` |
 | --- | --- | --- |
 | Features | All | All |
 | Sentry / PostHog | Not on classpath | Opt-in, off by default |
 | Play Billing (tip jar) | Not on classpath | Yes |
+| External funding links | Yes | No (Play Payments policy) |
 
 **Rules:**
 
 - Never gate a feature on build flavor, payment, or subscription. If you find yourself adding a
   boolean to hide a feature from one flavor, that is the mistake ADR-0012 exists to prevent.
-- The flavor axis is for SDK linkage only. Anything that links Sentry, PostHog, or Play Billing
-  belongs in `app/src/play/`, never in `core/`.
+- The flavor axis is for SDK linkage and store-policy content only. Anything that links Sentry,
+  PostHog, or Play Billing belongs in `app/src/play/`, never in `core/`.
 - `:app:verifyFdroidFlavorIsClean` walks the resolved `fdroidRelease` runtime graph and fails on
   `io.sentry`, `com.posthog`, or `com.android.billingclient` — including transitive arrivals. It
   runs in CI before the APKs are trusted.

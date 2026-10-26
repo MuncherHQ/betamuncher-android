@@ -10,8 +10,8 @@ gated**: wishlist monitoring, auto-enrollment, batch enroll, and enrollment hist
 build. See [ADR-0012](docs/adr/0012-retire-the-paywall.md) for why the earlier open-core split was
 retired.
 
-Two build flavors exist, and they differ **only in which third-party SDKs they link** — never in
-features:
+Two build flavors exist. They differ in which third-party SDKs they link and, for Play policy, in
+whether external funding links ship — **never in features**:
 
 | | `fdroid` (`assembleFdroid*`) | `play` (`assemblePlay*`) |
 | --- | --- | --- |
