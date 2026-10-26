@@ -5,13 +5,19 @@ import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/**
+ * Shows the first-run privacy dialog until the user has answered it, and [content] after.
+ *
+ * Draws nothing while the stored answer is still being read — the same neutral hold MainActivity
+ * uses for its session check — so neither the dialog nor the app can flash before it is known.
+ */
 @Composable
 fun PrivacyConsentGate(viewModel: PrivacyConsentViewModel = hiltViewModel(), content: @Composable () -> Unit) {
-    val consentCompleted by viewModel.consentCompleted.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-    if (!consentCompleted) {
-        PrivacyConsentDialog(onAccept = viewModel::accept)
-    } else {
-        content()
+    when (state) {
+        PrivacyConsentState.LOADING -> Unit
+        PrivacyConsentState.REQUIRED -> PrivacyConsentDialog(onAccept = viewModel::accept)
+        PrivacyConsentState.COMPLETED -> content()
     }
 }

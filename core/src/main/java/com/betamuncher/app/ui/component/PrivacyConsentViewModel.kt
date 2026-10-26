@@ -16,13 +16,27 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
+ * Where the first-run privacy choice stands.
+ *
+ * [LOADING] is a state of its own, not another word for [REQUIRED]: it covers the frames before the
+ * settings store has been read. Folding it into "not yet consented" put the consent dialog on
+ * screen for a frame or two at every cold start, even for users who answered it long ago.
+ */
+enum class PrivacyConsentState {
+    LOADING,
+    REQUIRED,
+    COMPLETED,
+}
+
+/**
  * State holder for [PrivacyConsentGate].
  *
  * Reads the Hilt-provided settings store rather than the `Context.settingsDataStore` delegate, for
  * the reason AppModule gives: the delegate caches one instance per process, which outlives the
  * Context it was built from and makes anything using it directly untestable. Being a ViewModel
  * also keeps the accept write out of the composition's scope, so it cannot be cancelled by the
- * very recomposition it triggers.
+ * very recomposition it triggers, and keeps the answer across configuration changes, so a rotation
+ * does not drop the whole app back into [PrivacyConsentState.LOADING].
  */
 @HiltViewModel
 class PrivacyConsentViewModel @Inject constructor(
@@ -30,9 +44,11 @@ class PrivacyConsentViewModel @Inject constructor(
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
-    val consentCompleted: StateFlow<Boolean> = settingsDataStore.data
-        .map { prefs -> prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val state: StateFlow<PrivacyConsentState> = settingsDataStore.data
+        .map { prefs ->
+            if (prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] == true) PrivacyConsentState.COMPLETED else PrivacyConsentState.REQUIRED
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrivacyConsentState.LOADING)
 
     fun accept(crashReporting: Boolean, analytics: Boolean, crowdsource: Boolean) {
         viewModelScope.launch {
