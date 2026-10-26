@@ -64,7 +64,14 @@ class DeviceDataDeletionWorker @AssistedInject constructor(
  * Enqueues [DeviceDataDeletionWorker]. Injected rather than called statically so callers (and
  * their tests) do not have to reach for a real [WorkManager].
  */
-class DeviceDataDeletionScheduler @Inject constructor(@param:ApplicationContext private val context: Context) {
+class DeviceDataDeletionScheduler internal constructor(
+    // Resolved on each use rather than at injection: WorkManager initialises on demand from the
+    // Application's configuration, which is not ready while the Application is still being injected.
+    private val workManager: () -> WorkManager,
+) {
+
+    @Inject
+    constructor(@ApplicationContext context: Context) : this({ WorkManager.getInstance(context) })
 
     fun requestDeletion() {
         val constraints = Constraints.Builder()
@@ -83,7 +90,7 @@ class DeviceDataDeletionScheduler @Inject constructor(@param:ApplicationContext 
         // KEEP: if a deletion is already queued or backing off, asking again must not restart its
         // backoff clock. The queued request reads the device identity when it runs, so a single
         // pending job always covers whatever has been shared up to that point.
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        workManager().enqueueUniqueWork(
             DeviceDataDeletionWorker.WORK_NAME,
             ExistingWorkPolicy.KEEP,
             request,
