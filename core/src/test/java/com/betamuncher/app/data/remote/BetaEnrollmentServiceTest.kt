@@ -226,7 +226,7 @@ class BetaEnrollmentServiceTest {
                 every { execute() } answers {
                     val body = if (request.method == "POST") {
                         ""
-                    } else if (request.url.toString() == BETA_URL) {
+                    } else if (request.url.pathSegments.last() == "com.example.app") {
                         when (originalGetCount.incrementAndGet()) {
                             1 -> "CSRFToken: 'tok'"
 
@@ -340,6 +340,31 @@ class BetaEnrollmentServiceTest {
         assertEquals(1, parsed.length())
         assertEquals("com.example.app", parsed.getJSONArray(0).getString(0))
         assertEquals("1", parsed.getJSONArray(0).getString(1))
+    }
+
+    /**
+     * Verification parses the page with BetaHtmlParser, which only reads English. The POST and the
+     * verification GET are derived from the page request, so all three must carry the pin.
+     */
+    @Test
+    fun `every enrollment request asks Play for the English testing page`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        val sentRequests = mutableListOf<Request>()
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(capture(sentRequests)) } returns call
+        every { call.execute() } returnsMany listOf(
+            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, "", BETA_URL),
+            fakeResponse(200, "You are a tester", BETA_URL),
+        )
+
+        assertEquals(EnrollmentResult.Success(BetaStatus.ENROLLED), service.enroll("com.example.app"))
+
+        assertEquals(listOf("GET", "POST", "GET"), sentRequests.map { it.method })
+        sentRequests.forEach { request ->
+            assertEquals("$BETA_URL?hl=en", request.url.toString())
+            assertEquals("en-US,en;q=0.9", request.header("Accept-Language"))
+        }
     }
 
     @Test

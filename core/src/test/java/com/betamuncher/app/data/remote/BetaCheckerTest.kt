@@ -4,6 +4,7 @@ import com.betamuncher.app.util.DemoMode
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -106,6 +107,32 @@ class BetaCheckerTest {
         val info = checker.checkBetaDetailed("com.example.app")
 
         assertEquals(com.betamuncher.app.data.model.BetaStatus.OPEN, info.status)
+    }
+
+    /**
+     * BetaHtmlParser only reads English. Without both of these, a non-English account gets its
+     * pages in its own language, every app parses as UNKNOWN, and UNKNOWN is never cached.
+     */
+    @Test
+    fun `checkBetaDetailed asks Play for the English testing page`() = runTest {
+        every { cookieStore.getCookies() } returns "valid=cookie"
+
+        val sent = slot<Request>()
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(capture(sent)) } returns call
+        every { call.execute() } returns fakeResponse(
+            200,
+            "<div>Become a tester</div>",
+            "https://play.google.com/apps/testing/com.example.app?hl=en",
+        )
+
+        checker.checkBetaDetailed("com.example.app")
+
+        val url = sent.captured.url
+        assertEquals("https://play.google.com/apps/testing/com.example.app?hl=en", url.toString())
+        assertEquals(listOf("apps", "testing", "com.example.app"), url.pathSegments)
+        assertEquals("en", url.queryParameter("hl"))
+        assertEquals("en-US,en;q=0.9", sent.captured.header("Accept-Language"))
     }
 
     @Test
@@ -241,12 +268,7 @@ class BetaCheckerTest {
         }
     }
 
-    private fun fakeResponse(
-        code: Int,
-        body: String,
-        finalUrl: String,
-        isRedirect: Boolean = false,
-    ): Response {
+    private fun fakeResponse(code: Int, body: String, finalUrl: String, isRedirect: Boolean = false): Response {
         val request = Request.Builder().url(finalUrl).build()
         return Response.Builder()
             .request(request)

@@ -178,8 +178,20 @@ class BetaHtmlParser @Inject constructor() {
         needles.any { contains(it) }
 
     companion object {
+        /**
+         * Every phrase this parser matches is English, so every request whose page it reads must
+         * ask Play for English. Play otherwise renders in the account's language, and a German or
+         * Japanese page parses as UNKNOWN — which is never cached, so a non-English account would
+         * re-request its whole app list on every sync and never see a status. `hl` is Play's own
+         * language override; `Accept-Language` is sent alongside so no locale is left to fall
+         * back on.
+         */
+        const val PAGE_LANGUAGE = "en"
+        const val ACCEPT_LANGUAGE = "en-US,en;q=0.9"
+
         private val VERSION_REGEX = Regex("""[Vv]ersion\s+(\d+\.\d+(?:\.\d+){0,2})""")
         private val VERSION_CODE_REGEX = Regex("""versionCode["\s:]+(\d+)""")
+
         /**
          * The capture used to be `([^<]*)`, which stopped dead at the first inline tag — and Play
          * separates release-note bullets with `<br>`, so "Fixed <b>crash</b> on start" surfaced as
