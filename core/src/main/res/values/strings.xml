@@ -71,6 +71,8 @@
     <string name="home_loading_checking">Checking beta programs\u2026</string>
     <string name="home_loading_apps_count">%1$d of %2$d apps</string>
     <string name="home_loading_preparing">Preparing\u2026</string>
+    <!-- Shown above the list while a rescan runs; %1$d of %2$d apps checked so far -->
+    <string name="home_refresh_progress">Checking %1$d of %2$d apps\u2026</string>
 
     <!-- Home Screen - Empty -->
     <string name="home_empty_title">No beta programs found</string>

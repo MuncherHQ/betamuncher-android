@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -103,7 +104,142 @@ class HomeViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("com.visible"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
-        coVerify(atLeast = 1) { repository.getAllBetaStatuses() }
+    }
+
+    @Test
+    fun `refreshing with a list on screen keeps it and reports progress beside it`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.updateSearchQuery("vis")
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            firstArg<(Int, Int) -> Unit>()(1, 4)
+            scanFinished.await()
+            SyncResult(0, 0)
+        }
+        val states = mutableListOf<HomeUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.toList(states) }
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(RefreshProgress(checked = 1, total = 4), vm.refreshProgress.value)
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(states.all { it is HomeUiState.Success })
+        assertEquals("vis", (vm.uiState.value as HomeUiState.Success).searchQuery)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `rows the scan persists appear while it is still running`() = runTest {
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            val onProgress = firstArg<(Int, Int) -> Unit>()
+            visibleApps.value = listOf(app("com.first"))
+            onProgress(25, 50)
+            scanFinished.await()
+            visibleApps.value = listOf(app("com.first"), app("com.second"))
+            onProgress(50, 50)
+            SyncResult(0, 0)
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.first"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertEquals(RefreshProgress(checked = 25, total = 50), vm.refreshProgress.value)
+
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.first", "com.second"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a first load with nothing cached shows the full screen loader with progress`() = runTest {
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            firstArg<(Int, Int) -> Unit>()(3, 10)
+            scanFinished.await()
+            SyncResult(0, 0)
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(HomeUiState.Loading, vm.uiState.value)
+        assertEquals(RefreshProgress(checked = 3, total = 10), vm.refreshProgress.value)
+
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue((vm.uiState.value as HomeUiState.Success).apps.isEmpty())
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a first load that finds everything cached reaches the list without a room emission`() = runTest {
+        // Holding the preference read keeps the Room collector from starting, as when its first
+        // emission arrives after a scan that had nothing to write.
+        val preferencesLoaded = CompletableDeferred<Unit>()
+        coEvery { preferences.getHomePreferences() } coAnswers {
+            preferencesLoaded.await()
+            UserPreferencesRepository.HomePreferences(null, null, 12)
+        }
+        visibleApps.value = listOf(app("com.cached"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.cached"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        coVerify(exactly = 1) { repository.getAllBetaStatuses() }
+    }
+
+    @Test
+    fun `a failed rescan keeps the list and reports the failure as a message`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+        coEvery { repository.syncAll(any()) } throws IllegalStateException("Play is down")
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.visible"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertEquals(listOf(UiMessage.Plain("Play is down")), messages)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a failed first load with nothing to show is a full screen error`() = runTest {
+        coEvery { repository.syncAll(any()) } throws IllegalStateException()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(HomeUiState.Error(UiMessage.Resource(R.string.home_error_check_failed)), vm.uiState.value)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `verified actions update their rows without rescanning`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.visible"))
+        advanceUntilIdle()
+
+        // Only the scan from init: each verified status reaches the list through Room.
+        coVerify(exactly = 1) { repository.syncAll(any()) }
+        assertTrue(vm.uiState.value is HomeUiState.Success)
     }
 
     @Test
@@ -305,8 +441,9 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `cancelling leave during its success delay clears the busy flag`() = runTest {
+    fun `cancelling leave while it persists its result clears the busy flag`() = runTest {
         coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        coEvery { repository.recordEnrollmentStatus("com.visible", BetaStatus.OPEN) } coAnswers { awaitCancellation() }
         val vm = createViewModel()
         advanceUntilIdle()
 
@@ -367,6 +504,7 @@ class HomeViewModelTest {
 
         assertTrue(syncCancelled.isCompleted)
         assertEquals(HomeUiState.NeedAuth, vm.uiState.value)
+        assertNull(vm.refreshProgress.value)
         coVerify(exactly = 0) { repository.getAllBetaStatuses() }
     }
 

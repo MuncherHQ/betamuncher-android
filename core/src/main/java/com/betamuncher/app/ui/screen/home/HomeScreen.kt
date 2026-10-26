@@ -6,6 +6,8 @@ import android.content.res.Resources
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -37,6 +39,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val refreshProgress by viewModel.refreshProgress.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -91,14 +94,16 @@ fun HomeScreen(
     ) { padding ->
         when (val state = uiState) {
             is HomeUiState.Loading -> LoadingContent(
-                progress = state.progress,
-                checked = state.checked,
-                total = state.total,
+                progress = refreshProgress,
                 modifier = Modifier.padding(padding),
             )
-            is HomeUiState.Success -> {
+
+            is HomeUiState.Success -> Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+                // A rescan reports progress here and leaves the list in place, so the user keeps
+                // their scroll position while Room updates rows as the scan persists them.
+                refreshProgress?.let { RefreshProgressBar(progress = it) }
                 if (state.apps.isEmpty()) {
-                    EmptyContent(modifier = Modifier.padding(padding))
+                    EmptyContent(modifier = Modifier.weight(1f))
                 } else {
                     SuccessContent(
                         state = state,
@@ -106,19 +111,16 @@ fun HomeScreen(
                         onNavigateToChangelog = onNavigateToChangelog,
                         inAppEnrollmentEnabled = inAppEnrollmentEnabled,
                         enrollingPackages = enrollingPackages,
-                        modifier = Modifier.padding(padding),
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
+
             is HomeUiState.NeedAuth -> {
                 LaunchedEffect(Unit) { onNeedReauth() }
-                LoadingContent(
-                    progress = 0f,
-                    checked = 0,
-                    total = 0,
-                    modifier = Modifier.padding(padding),
-                )
+                LoadingContent(progress = null, modifier = Modifier.padding(padding))
             }
+
             is HomeUiState.Error -> ErrorContent(
                 message = state.message.resolve(resources),
                 onRetry = { viewModel.refresh() },

@@ -34,14 +34,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class ViewMode { LIST, GRID }
 
+/** Progress of a running scan. [total] is 0 until the scan knows how many apps it will check. */
+data class RefreshProgress(val checked: Int, val total: Int) {
+    val fraction: Float get() = if (total > 0) checked.toFloat() / total else 0f
+}
+
 sealed interface HomeUiState {
-    data class Loading(val progress: Float = 0f, val checked: Int = 0, val total: Int = 0) : HomeUiState
+    /** Nothing to show yet. A scan's progress is in [HomeViewModel.refreshProgress], not here. */
+    data object Loading : HomeUiState
 
     data class Success(
         val apps: List<AppWithBeta>,
@@ -91,8 +98,15 @@ class HomeViewModel @Inject constructor(
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
+    private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    /**
+     * Non-null while a scan runs. Kept apart from [uiState] so progress ticks never replace the
+     * list with a loader, and never rebuild [HomeUiState.Success] (and its filtered list) per app.
+     */
+    private val _refreshProgress = MutableStateFlow<RefreshProgress?>(null)
+    val refreshProgress: StateFlow<RefreshProgress?> = _refreshProgress.asStateFlow()
 
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
 
@@ -182,22 +196,24 @@ class HomeViewModel @Inject constructor(
                 return@launch
             }
 
-            _uiState.value = HomeUiState.Loading()
+            // Only a screen with nothing to show gets the full-screen loader. A list already on
+            // screen stays, with its scroll position, search and filters, while the scan reports
+            // progress beside it and Room updates the rows as the scan persists them.
+            if (_uiState.value !is HomeUiState.Success) _uiState.value = HomeUiState.Loading
+            _refreshProgress.value = RefreshProgress(checked = 0, total = 0)
             try {
                 val refreshContext = coroutineContext
                 betaRepository.syncAll { checked, total ->
-                    // A Play callback may arrive after enrollment invalidated this session.
-                    _uiState.update {
+                    // A Play callback may arrive after enrollment invalidated this session. The
+                    // check runs inside update so a racing cancellation retries into the throw.
+                    _refreshProgress.update {
                         refreshContext.ensureActive()
-                        HomeUiState.Loading(
-                            progress = if (total > 0) checked.toFloat() / total else 0f,
-                            checked = checked,
-                            total = total,
-                        )
+                        RefreshProgress(checked, total)
                     }
                 }
-                // When all results were cached, Room Flow won't emit (no DB write happened).
-                // Explicitly transition to Success by reading current DB state.
+                // Still nothing on screen: Room's first emission was empty or has not arrived, and
+                // a scan that found everything cached writes nothing to make it emit again.
+                // Read the current rows directly rather than leave the loader up.
                 if (_uiState.value is HomeUiState.Loading) {
                     _uiState.value = restoredSuccess(betaRepository.getAllBetaStatuses().map { it.toAppWithBeta() })
                 }
@@ -217,9 +233,18 @@ class HomeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.value = HomeUiState.Error(
-                    message = e.message?.let { UiMessage.Plain(it) } ?: UiMessage.Resource(R.string.home_error_check_failed),
-                )
+                val message = e.message?.let { UiMessage.Plain(it) } ?: UiMessage.Resource(R.string.home_error_check_failed)
+                // A failed rescan does not make the rows on screen wrong, so it must not take
+                // them away either; only a screen with nothing to show becomes the error.
+                if (_uiState.value is HomeUiState.Success) {
+                    _messages.send(message)
+                } else {
+                    _uiState.value = HomeUiState.Error(message)
+                }
+            } finally {
+                // A cancelled scan leaves the indicator to whoever cancelled it: a newer refresh
+                // has already claimed it, and an expired session clears it itself.
+                if (isActive) _refreshProgress.value = null
             }
         }
     }
@@ -289,10 +314,6 @@ class HomeViewModel @Inject constructor(
                 val result = enrollmentService.enroll(packageName)
                 coroutineContext.ensureActive()
                 publishOutcome(packageName, result, singleEnrollOutcome)
-                if (result is EnrollmentResult.Success) {
-                    delay(2000)
-                    refresh()
-                }
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -307,10 +328,6 @@ class HomeViewModel @Inject constructor(
                 val result = enrollmentService.leave(packageName)
                 coroutineContext.ensureActive()
                 publishOutcome(packageName, result, leaveOutcome)
-                if (result is EnrollmentResult.Success) {
-                    delay(2000)
-                    refresh()
-                }
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -345,16 +362,15 @@ class HomeViewModel @Inject constructor(
                 // Derived from the service's own rate limit — never hardcode a second copy.
                 delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
             }
-            delay(2000)
-            refresh()
         }
     }
 
     /**
-     * Publishes one enroll/leave outcome: a verified status is persisted at once so the Room flow
-     * updates the row. Returns false when the session has expired — Home is then on its way to
-     * login, and a batch must stop rather than spend its remaining packages on requests that
-     * cannot succeed.
+     * Publishes one enroll/leave outcome. A verified status is persisted at once and the Room flow
+     * updates the row from it, so a success needs no rescan: one used to follow every action, and
+     * swapped the list for a loader each time. Returns false when the session has expired — Home
+     * is then on its way to login, and a batch must stop rather than spend its remaining packages
+     * on requests that cannot succeed.
      */
     private suspend fun publishOutcome(packageName: String, result: EnrollmentResult, outcome: OutcomeSpec): Boolean {
         when (result) {
@@ -415,6 +431,7 @@ class HomeViewModel @Inject constructor(
         val currentJob = currentCoroutineContext().job
         refreshJob?.takeUnless { it === currentJob }?.cancel()
         enrollmentJobs.toList().filterNot { it === currentJob }.forEach { it.cancel() }
+        _refreshProgress.value = null
         _uiState.value = HomeUiState.NeedAuth
         _messages.send(UiMessage.Resource(R.string.home_message_auth_required))
     }
