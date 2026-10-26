@@ -14,6 +14,8 @@ import io.mockk.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -94,7 +96,7 @@ class BetaRepositoryTest {
             )
             wishlistDao.upsert(match { it.currentStatus == "ENROLLED" && it.lastCheckedAt != null })
         }
-        coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any()) }
+        coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
     }
 
     @Test
@@ -122,10 +124,10 @@ class BetaRepositoryTest {
             firstArg<List<BetaStatusEntity>>().singleOrNull()?.let { current = it }
             Unit
         }
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             started.complete(Unit)
             release.await()
-            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+            deliver(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
         }
         val scan = async { repository.syncAll() }
         started.await()
@@ -183,9 +185,7 @@ class BetaRepositoryTest {
         )
         // Empty DB — package is new, will be checked
         coEvery { betaDao.getAll() } returns emptyList()
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
 
         val result = repository.syncAll()
 
@@ -202,9 +202,7 @@ class BetaRepositoryTest {
             listOf(entity("com.example.a", "FULL", checkedAt = 0L)),
             listOf(entity("com.example.a", "FULL", checkedAt = 0L)),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
 
         val result = repository.syncAll()
 
@@ -221,9 +219,7 @@ class BetaRepositoryTest {
             listOf(entity("com.example.a", "UNKNOWN", checkedAt = 0L)),
             listOf(entity("com.example.a", "UNKNOWN", checkedAt = 0L)),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
 
         val result = repository.syncAll()
 
@@ -236,9 +232,7 @@ class BetaRepositoryTest {
         coEvery { appRepository.getInstalledUserApps() } returns listOf(
             InstalledApp("com.example.a", "App A"),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
         for (closedStatus in listOf("FULL", "NONE")) {
             var current = entity("com.example.a", closedStatus, checkedAt = 0L)
             coEvery { betaDao.getAll() } coAnswers { listOf(current) }
@@ -271,7 +265,7 @@ class BetaRepositoryTest {
             current = firstArg<List<BetaStatusEntity>>().single()
         }
         coEvery { appRepository.getInstalledUserApps() } returns listOf(InstalledApp("com.example.a", "App A"))
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
 
         repository.recordEnrollmentStatus("com.example.a", BetaStatus.OPEN)
         assertEquals("ENROLLED", current.previousStatus)
@@ -292,13 +286,11 @@ class BetaRepositoryTest {
             listOf(entity("com.example.a", "UNKNOWN", checkedAt = System.currentTimeMillis())),
             listOf(entity("com.example.a", "UNKNOWN", checkedAt = System.currentTimeMillis())),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.NONE),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.NONE)))
 
         repository.syncAll()
 
-        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any()) }
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
     }
 
     @Test
@@ -315,7 +307,7 @@ class BetaRepositoryTest {
         val result = repository.syncAll()
 
         assertEquals(0, result.newOpenCount)
-        coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any()) }
+        coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
     }
 
     @Test
@@ -337,9 +329,7 @@ class BetaRepositoryTest {
             listOf(entity("com.example.a", "OPEN", checkedAt = 0L, versionCode = 10L)),
             listOf(entity("com.example.a", "OPEN", checkedAt = 0L, versionCode = 10L)),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN, version = "2.0", versionCode = 20L),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN, version = "2.0", versionCode = 20L)))
 
         repository.syncAll()
 
@@ -356,9 +346,7 @@ class BetaRepositoryTest {
             listOf(entity("com.example.a", "OPEN", checkedAt = 0L, versionCode = vc)),
             listOf(entity("com.example.a", "OPEN", checkedAt = 0L, versionCode = vc)),
         )
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returns mapOf(
-            "com.example.a" to BetaInfo(BetaStatus.OPEN, version = "1.0", versionCode = vc),
-        )
+        stubScans(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN, version = "1.0", versionCode = vc)))
 
         repository.syncAll()
 
@@ -373,10 +361,10 @@ class BetaRepositoryTest {
             InstalledApp("com.installed", "Installed"),
         )
         coEvery { betaDao.getAll() } returns emptyList()
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             started.complete(Unit)
             release.await()
-            mapOf("com.installed" to BetaInfo(BetaStatus.OPEN))
+            deliver(mapOf("com.installed" to BetaInfo(BetaStatus.OPEN)))
         }
         val foreground = async { repository.syncAll() }
         started.await()
@@ -407,10 +395,10 @@ class BetaRepositoryTest {
         )
         coEvery { betaDao.getAll() } coAnswers { cached }
         coEvery { betaDao.upsertAll(any()) } answers { cached = firstArg() }
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } coAnswers {
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             started.complete(Unit)
             release.await()
-            mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN))
+            deliver(mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)))
         }
         val foreground = async { repository.syncAll() }
         started.await()
@@ -418,12 +406,12 @@ class BetaRepositoryTest {
         val background = async { repository.syncAll() }
         runCurrent()
         assertFalse(background.isCompleted)
-        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any()) }
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
 
         release.complete(Unit)
         assertEquals(SyncResult(1, 0), foreground.await())
         assertEquals(SyncResult(0, 0), background.await())
-        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any()) }
+        coVerify(exactly = 1) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
     }
 
     @Test
@@ -434,7 +422,7 @@ class BetaRepositoryTest {
         )
         coEvery { betaDao.getAll() } coAnswers { listOf(current) }
         coEvery { betaDao.upsertAll(any()) } answers { current = firstArg<List<BetaStatusEntity>>().single() }
-        coEvery { betaChecker.checkBatchDetailed(any(), any()) } returnsMany listOf(
+        stubScans(
             mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)),
             mapOf("com.example.a" to BetaInfo(BetaStatus.FULL)),
             mapOf("com.example.a" to BetaInfo(BetaStatus.OPEN)),
@@ -452,6 +440,76 @@ class BetaRepositoryTest {
         assertNull(current.slotOpenedNotifiedAt)
     }
 
+    // ------------------------------------------------- chunked persistence of long scans
+
+    /**
+     * A few hundred paced requests outlast WorkManager's 10-minute limit. With a single write at
+     * the end, the stopped worker saved nothing and every later run started over and died too.
+     */
+    @Test
+    fun `a scan stopped after its first chunk keeps that chunk`() = runTest {
+        val stored = storeRows()
+        coEvery { appRepository.getInstalledUserApps() } returns (1..3).map { InstalledApp("com.example.app$it", "App $it") }
+        val secondChunkRunning = CompletableDeferred<Unit>()
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
+            deliver(mapOf("com.example.app1" to BetaInfo(BetaStatus.OPEN)))
+            secondChunkRunning.complete(Unit)
+            awaitCancellation()
+        }
+
+        val scan = async { repository.syncAll() }
+        secondChunkRunning.await()
+        scan.cancelAndJoin()
+
+        assertEquals(setOf("com.example.app1"), stored.keys)
+        assertEquals("OPEN", stored.getValue("com.example.app1").status)
+        // Chunked well below the size of a scan that could outlast the worker.
+        coVerify { betaChecker.checkBatchDetailed(any(), match { it in 1..50 }, any(), any()) }
+    }
+
+    @Test
+    fun `opening counts add up across chunks`() = runTest {
+        val stored = storeRows(
+            entity("com.example.full", "FULL", checkedAt = 0L),
+            entity("com.example.none", "NONE", checkedAt = 0L),
+        )
+        coEvery { appRepository.getInstalledUserApps() } returns listOf("com.example.full", "com.example.new", "com.example.none")
+            .map { InstalledApp(it, it) }
+        stubScans(
+            mapOf("com.example.full" to BetaInfo(BetaStatus.OPEN)),
+            mapOf("com.example.new" to BetaInfo(BetaStatus.OPEN), "com.example.none" to BetaInfo(BetaStatus.OPEN)),
+            chunked = true,
+        )
+
+        assertEquals(SyncResult(newOpenCount = 3, slotOpenedCount = 2), repository.syncAll())
+        assertEquals(setOf("OPEN"), stored.values.map { it.status }.toSet())
+    }
+
+    @Test
+    fun `a later chunk cannot overwrite an enrollment verified between chunks`() = runTest {
+        val stored = storeRows(
+            entity("com.example.first", "NONE", checkedAt = 0L),
+            entity("com.example.second", "OPEN", checkedAt = 0L),
+        )
+        coEvery { betaDao.getByPackage(any()) } coAnswers { stored[firstArg()] }
+        coEvery { wishlistDao.getByPackage(any()) } returns null
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(
+            InstalledApp("com.example.first", "First"),
+            InstalledApp("com.example.second", "Second"),
+        )
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
+            deliver(mapOf("com.example.first" to BetaInfo(BetaStatus.OPEN)))
+            repository.recordEnrollmentStatus("com.example.second", BetaStatus.ENROLLED)
+            // Requested before the enrollment landed, so it still reports the beta as open.
+            deliver(mapOf("com.example.second" to BetaInfo(BetaStatus.OPEN)))
+        }
+
+        assertEquals(SyncResult(newOpenCount = 1, slotOpenedCount = 1), repository.syncAll())
+
+        assertEquals("OPEN", stored.getValue("com.example.first").status)
+        assertEquals("ENROLLED", stored.getValue("com.example.second").status)
+    }
+
     private fun entity(packageName: String, status: String, checkedAt: Long = System.currentTimeMillis(), versionCode: Long? = null) =
         BetaStatusEntity(
             packageName = packageName,
@@ -460,6 +518,36 @@ class BetaRepositoryTest {
             checkedAt = checkedAt,
             versionCode = versionCode,
         )
+
+    /** Backs getAll/upsertAll with a map, so each chunk's transaction reads what earlier ones wrote. */
+    private fun storeRows(vararg rows: BetaStatusEntity): MutableMap<String, BetaStatusEntity> {
+        val stored = rows.associateByTo(mutableMapOf()) { it.packageName }
+        coEvery { betaDao.getAll() } coAnswers { stored.values.toList() }
+        coEvery { betaDao.upsertAll(any()) } answers {
+            firstArg<List<BetaStatusEntity>>().forEach { stored[it.packageName] = it }
+        }
+        return stored
+    }
+
+    /**
+     * Stubs the installed-app check. By default each syncAll call delivers the next of [scans] as
+     * its only chunk, the last one repeating; with [chunked], one call delivers every scan in turn.
+     */
+    private fun stubScans(vararg scans: Map<String, BetaInfo>, chunked: Boolean = false) {
+        val remaining = ArrayDeque(scans.asList())
+        coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
+            if (chunked) {
+                scans.forEach { deliver(it) }
+            } else {
+                deliver(if (remaining.size > 1) remaining.removeFirst() else remaining.first())
+            }
+        }
+    }
+
+    /** Hands [chunk] to the onChunk callback the stubbed checkBatchDetailed was called with. */
+    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>) {
+        arg<suspend (Map<String, BetaInfo>) -> Unit>(3).invoke(chunk)
+    }
 
     // ------------------------------------------------------- wishlist re-open (ADR-0012)
 

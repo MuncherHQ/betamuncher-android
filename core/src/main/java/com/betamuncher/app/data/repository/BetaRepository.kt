@@ -101,18 +101,30 @@ class BetaRepository @Inject constructor(
             return SyncResult(0, 0)
         }
 
-        val results = betaChecker.checkBatchDetailed(
-            packages = toCheck.map { it.packageName },
-            onProgress = onProgress,
-        )
-
+        // Persist chunk by chunk rather than once at the end. At 1–2 s per paced request a few
+        // hundred apps outlast WorkManager's 10-minute limit; with a single final write the worker
+        // was stopped with nothing saved, and every later run started over and died the same way.
+        // Now a stopped scan keeps every finished chunk, and their fresh checkedAt lets the next
+        // run pick up where this one ended.
         val appNames = installed.associate { it.packageName to it.appName }
-        return persistInstalledResults(results, appNames, existingMap, checkedAt = now)
+        var newOpenCount = 0
+        var slotOpenedCount = 0
+        betaChecker.checkBatchDetailed(
+            packages = toCheck.map { it.packageName },
+            chunkSize = SCAN_CHUNK_SIZE,
+            onProgress = onProgress,
+        ) { chunk ->
+            val found = persistInstalledResults(chunk, appNames, existingMap, checkedAt = System.currentTimeMillis())
+            newOpenCount += found.newOpenCount
+            slotOpenedCount += found.slotOpenedCount
+        }
+        return SyncResult(newOpenCount, slotOpenedCount)
     }
 
     /**
      * Merge Play [results] into `beta_status` in one transaction over freshly read rows
-     * (ADR-0007), and count the openings they reveal.
+     * (ADR-0007), and count the openings they reveal. A scan calls this once per chunk, stamping
+     * [checkedAt] with the time that chunk finished rather than the time the scan began.
      *
      * [snapshot] is the pre-scan read the packages were chosen from. A row whose `checkedAt` has
      * moved since was written by a verified enrollment while the request was in flight, and the
@@ -251,6 +263,13 @@ class BetaRepository @Inject constructor(
 
     companion object {
         private const val CACHE_MAX_AGE = 6 * 60 * 60 * 1000L // 6 hours
+
+        /**
+         * Packages per write during a full scan: roughly half a minute of paced requests, so a
+         * stopped scan loses at most that much work while a large device still writes only a
+         * couple of dozen short transactions.
+         */
+        private const val SCAN_CHUNK_SIZE = 25
 
         private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean =
             existing == null || existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE

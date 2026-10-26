@@ -6,6 +6,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
@@ -135,7 +136,7 @@ class BetaCheckerTest {
         val requested = stubPerPackage(mapOf("com.example.limited" to 429))
         val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
 
-        val results = batchChecker.checkBatchDetailed(listOf("com.example.first", "com.example.limited", "com.example.never"))
+        val results = batchChecker.checkAll(listOf("com.example.first", "com.example.limited", "com.example.never"))
 
         assertEquals(setOf("com.example.first"), results.keys)
         assertEquals(listOf("com.example.first", "com.example.limited"), requested)
@@ -157,10 +158,76 @@ class BetaCheckerTest {
         val requested = stubPerPackage(mapOf("com.example.broken" to 503))
         val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
 
-        val results = batchChecker.checkBatchDetailed(listOf("com.example.first", "com.example.broken", "com.example.last"))
+        val results = batchChecker.checkAll(listOf("com.example.first", "com.example.broken", "com.example.last"))
 
         assertEquals(setOf("com.example.first", "com.example.last"), results.keys)
         assertEquals(3, requested.size)
+    }
+
+    // --- Chunked delivery: a long scan persists as it goes instead of all at the end ---
+
+    @Test
+    fun `results arrive in chunks while progress counts over the whole batch`() = runTest {
+        stubPerPackage(emptyMap())
+        val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
+        val chunks = mutableListOf<Set<String>>()
+        val progress = mutableListOf<Pair<Int, Int>>()
+
+        batchChecker.checkBatchDetailed(
+            packages = (1..5).map { "com.example.app$it" },
+            chunkSize = 2,
+            onProgress = { checked, total -> progress += checked to total },
+        ) { chunk -> chunks += chunk.keys }
+
+        assertEquals(
+            listOf(setOf("com.example.app1", "com.example.app2"), setOf("com.example.app3", "com.example.app4"), setOf("com.example.app5")),
+            chunks,
+        )
+        assertEquals((1..5).map { it to 5 }, progress)
+    }
+
+    @Test
+    fun `a chunk with nothing to persist is not delivered`() = runTest {
+        stubPerPackage(mapOf("com.example.broken" to 503))
+        val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
+        val chunks = mutableListOf<Set<String>>()
+
+        batchChecker.checkBatchDetailed(listOf("com.example.first", "com.example.broken", "com.example.last"), chunkSize = 1) { chunk ->
+            chunks += chunk.keys
+        }
+
+        assertEquals(listOf(setOf("com.example.first"), setOf("com.example.last")), chunks)
+    }
+
+    @Test
+    fun `a rate limit still delivers the chunk in progress`() = runTest {
+        stubPerPackage(mapOf("com.example.app3" to 429))
+        val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
+        val chunks = mutableListOf<Set<String>>()
+
+        batchChecker.checkBatchDetailed((1..4).map { "com.example.app$it" }, chunkSize = 3) { chunk -> chunks += chunk.keys }
+
+        assertEquals(listOf(setOf("com.example.app1", "com.example.app2")), chunks)
+    }
+
+    /** ADR-0006 pacing must not reset at a chunk boundary, or every chunk opens with a burst. */
+    @OptIn(ExperimentalCoroutinesApi::class) // TestCoroutineScheduler.currentTime
+    @Test
+    fun `requests stay 200 to 500 ms apart across chunk boundaries`() = runTest {
+        every { cookieStore.getCookies() } returns "valid=cookie"
+        val requestTimes = mutableListOf<Long>()
+        every { okHttpClient.newCall(any()) } answers {
+            val url = firstArg<Request>().url
+            requestTimes += testScheduler.currentTime
+            mockk<Call> { every { execute() } returns fakeResponse(200, OPEN_PAGE, url.toString()) }
+        }
+        val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
+
+        batchChecker.checkBatchDetailed((1..6).map { "com.example.app$it" }, chunkSize = 2) { }
+
+        val gaps = requestTimes.zipWithNext { earlier, later -> later - earlier }
+        assertEquals(5, gaps.size)
+        gaps.forEach { assertTrue("gap of $it ms", it in 200L until 500L) }
     }
 
     @Test
@@ -281,7 +348,7 @@ class BetaCheckerTest {
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } throws java.io.IOException("timeout")
 
-        val results = checker.checkBatchDetailed(listOf("com.example.app"))
+        val results = checker.checkAll(listOf("com.example.app"))
 
         // Failed package is absent from the map so the caller preserves its cached status.
         assertEquals(emptyMap<String, BetaInfo>(), results)
@@ -377,6 +444,13 @@ class BetaCheckerTest {
             mockk<Call> { every { execute() } returns fakeResponse(codes[pkg] ?: 200, OPEN_PAGE, url.toString()) }
         }
         return requested
+    }
+
+    /** Runs a batch in one chunk and returns everything it delivered. */
+    private suspend fun BetaChecker.checkAll(packages: List<String>): Map<String, BetaInfo> {
+        val results = mutableMapOf<String, BetaInfo>()
+        checkBatchDetailed(packages) { results += it }
+        return results
     }
 
     private inline fun <reified T : Throwable> assertThrows(block: () -> Unit): T {

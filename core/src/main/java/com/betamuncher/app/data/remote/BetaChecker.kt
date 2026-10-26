@@ -121,36 +121,58 @@ class BetaChecker internal constructor(
     }
 
     /**
-     * Check multiple packages with rate limiting (200-500ms between requests).
+     * Check multiple packages with rate limiting (200-500ms between requests), collected into one
+     * map. Same loop as [checkBatchDetailed], so it stops at a rate limit too.
      */
-    suspend fun checkBatch(packages: List<String>, onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): Map<String, BetaStatus> =
-        checkBatchDetailed(packages, onProgress).mapValues { (_, info) -> info.status }
+    suspend fun checkBatch(packages: List<String>, onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): Map<String, BetaStatus> {
+        val results = mutableMapOf<String, BetaStatus>()
+        checkBatchDetailed(packages, onProgress = onProgress) { chunk -> chunk.mapValuesTo(results) { (_, info) -> info.status } }
+        return results
+    }
 
     /**
-     * Check multiple packages with detailed info (version, changelog).
-     * Rate limited (200-500ms between requests).
+     * Check [packages] in order with detailed info (version, changelog), handing results to
+     * [onChunk] after every [chunkSize] packages and once more after the last. Rate limited
+     * (200-500ms between requests, across chunk boundaries too); [onProgress] counts over the
+     * whole batch, not per chunk.
      *
-     * Stops at the first [BetaCheckRateLimitedException] and returns what it already has: once
-     * Play is throttling, every further request only deepens the block. Packages never reached
-     * are simply absent, like any other unavailable package, so their cached status survives.
+     * Chunks let a caller persist a long scan as it goes, so a scan stopped part-way — by
+     * WorkManager's 10-minute limit or a cancelled refresh — keeps every chunk already handed
+     * over. Unavailable packages are simply absent from their chunk, so their cached status
+     * survives; a chunk left with no results is not delivered.
+     *
+     * Stops at the first [BetaCheckRateLimitedException], still delivering what the current chunk
+     * holds: once Play is throttling, every further request only deepens the block.
+     * [AuthenticationRequiredException] propagates, and chunks delivered before it stand.
      */
     suspend fun checkBatchDetailed(
         packages: List<String>,
+        chunkSize: Int = Int.MAX_VALUE,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
-    ): Map<String, BetaInfo> = withContext(ioDispatcher) {
-        val results = mutableMapOf<String, BetaInfo>()
-        for ((index, pkg) in packages.withIndex()) {
-            if (index > 0) paceRequests()
-            try {
-                results[pkg] = checkBetaDetailed(pkg)
-            } catch (_: BetaCheckRateLimitedException) {
-                break
-            } catch (_: BetaCheckUnavailableException) {
-                // Skip transient failures — leave the cached status untouched.
+        onChunk: suspend (results: Map<String, BetaInfo>) -> Unit,
+    ) {
+        require(chunkSize > 0) { "chunkSize must be positive, was $chunkSize" }
+        withContext(ioDispatcher) {
+            val pending = mutableMapOf<String, BetaInfo>()
+            for ((index, pkg) in packages.withIndex()) {
+                if (index > 0) paceRequests()
+                try {
+                    pending[pkg] = checkBetaDetailed(pkg)
+                } catch (_: BetaCheckRateLimitedException) {
+                    break
+                } catch (_: BetaCheckUnavailableException) {
+                    // Skip transient failures — leave the cached status untouched.
+                }
+                onProgress(index + 1, packages.size)
+                if ((index + 1) % chunkSize == 0 && pending.isNotEmpty()) {
+                    onChunk(pending.toMap())
+                    pending.clear()
+                }
             }
-            onProgress(index + 1, packages.size)
+            if (pending.isNotEmpty()) {
+                onChunk(pending.toMap())
+            }
         }
-        results
     }
 
     /**
