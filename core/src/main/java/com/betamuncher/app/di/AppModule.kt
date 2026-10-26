@@ -31,12 +31,29 @@ object AppModule {
 
     private const val BACKEND_HOST = "betamuncher.com"
 
-    // Pins generated from the live betamuncher.com TLS chain on 2026-07-12.
+    /**
+     * Pins the CA root keys behind betamuncher.com, and deliberately nothing below them.
+     *
+     * The site's certificate comes from Let's Encrypt: the leaf is reissued at least every 90 days,
+     * and the intermediate that signs it changes whenever Let's Encrypt reshuffles its hierarchy.
+     * A pin on either bricks crowdsourcing — and the deletion worker that carries out a user's
+     * request to erase shared data — on every installed copy at the next rotation, until each user
+     * updates the app. Root keys outlive those rotations: OkHttp accepts the connection when any
+     * certificate in the cleaned chain, from the leaf up to the device's trust anchor, matches.
+     *
+     * Verified against the live chain on 2026-10-26: betamuncher.com → Let's Encrypt YR1 → ISRG
+     * Root YR, with Root YR also served cross-signed by ISRG Root X1. Never add a leaf or
+     * intermediate pin here; if the site moves to another CA, add that CA's root before it does.
+     */
     private val backendCertificatePinner = CertificatePinner.Builder()
-        .add(BACKEND_HOST, "sha256/2qNiQzaSyCMzdjb0Zg2euaOorFO9RvNfKF2IkTqHzLE=")
-        .add(BACKEND_HOST, "sha256/nWN7PSep5XDQdge5zK24CnCRXHr3KvzhKEGxsdqCX9E=")
+        // ISRG Root YR — roots the chain served today. A cross-signed copy carries the same key,
+        // so this matches whether or not the device trusts Root YR directly.
         .add(BACKEND_HOST, "sha256/fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=")
+        // ISRG Root X1 — cross-signs Root YR, so it is the trust anchor on devices that do not ship
+        // Root YR yet; it also roots Let's Encrypt's older RSA intermediates.
         .add(BACKEND_HOST, "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=")
+        // ISRG Root X2 — backup, in case the chain moves to Let's Encrypt's ECDSA hierarchy.
+        .add(BACKEND_HOST, "sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=")
         .build()
 
     @Provides
