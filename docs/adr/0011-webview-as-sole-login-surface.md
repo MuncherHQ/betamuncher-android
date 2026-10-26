@@ -2,6 +2,10 @@
 
 **Status:** Accepted — supersedes [ADR-0003](0003-custom-tabs-primary-webview-fallback-login.md)
 
+> **Amended 2026-10-26:** The WebView wipes its cookies the moment it hands the session over, and
+> `LoginViewModel` holds the session in memory until the encrypted write is confirmed. The
+> version catalog no longer declares `androidx.browser`. The decision is unchanged.
+
 ## Context
 
 [ADR-0003](0003-custom-tabs-primary-webview-fallback-login.md) chose Chrome Custom Tabs as the
@@ -44,10 +48,15 @@ Delete the Custom Tab path. The in-app WebView is the sole sign-in surface.
 - `LoginMode` drops `CUSTOM_TAB`; `LoginState` drops `awaitingCustomTabReturn`.
 - `startLogin()` no longer probes for a Custom Tabs provider and no longer needs a `Context`.
 - `checkCustomTabLogin()` and `useWebViewFallback()` are removed.
-- The `androidx.browser` dependency and the four `login_custom_tab_*` string resources are removed.
+- The `androidx.browser` dependency and the four `login_custom_tab_*` string resources are removed,
+  and the version catalog no longer declares the library, so reintroducing Custom Tabs takes a
+  deliberate catalog change a reviewer can hold against this record.
 - The WebView keeps every mitigation it already had: `PlayHttpConstants.USER_AGENT` matching
-  OkHttp, file and content access denied, navigation restricted to Google-owned domains, and
-  cookies plus local state cleared before the view is destroyed once auth cookies are copied.
+  OkHttp, file and content access denied, navigation restricted to Google-owned domains, and its
+  cookies plus local state cleared the moment it hands the session over, before the view is
+  destroyed. Until the encrypted write is confirmed, `LoginViewModel` holds that session in memory
+  only — never in `SavedStateHandle`, which would put it on disk unencrypted — so a failed write can
+  be retried without a second Google sign-in, and starting over or process death drops it.
 
 ## Consequences
 
@@ -74,5 +83,7 @@ not a documentation gap.
 ## Enforced by
 
 - [core/.../ui/screen/login/LoginViewModel.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginViewModel.kt)
-- [core/.../ui/screen/login/LoginScreen.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginScreen.kt)
-- [core/build.gradle.kts](../../core/build.gradle.kts) — no `androidx.browser`
+- [core/.../ui/screen/login/LoginScreen.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginScreen.kt) — the WebView, its wipe and teardown
+- [core/.../ui/screen/login/LoginUrlPolicy.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginUrlPolicy.kt) — the Google-owned origin allowlist
+- [core/build.gradle.kts](../../core/build.gradle.kts), [gradle/libs.versions.toml](../../gradle/libs.versions.toml) — no `androidx.browser`
+- `core/src/test/.../LoginViewModelTest.kt`, `LoginOriginAllowlistTest.kt`
