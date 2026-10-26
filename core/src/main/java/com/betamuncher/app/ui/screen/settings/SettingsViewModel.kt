@@ -76,9 +76,17 @@ class SettingsViewModel @Inject constructor(
      */
     val showDeleteSharedDataPrompt: StateFlow<Boolean> = _showDeleteSharedDataPrompt.asStateFlow()
 
-    /** Clears the login session (cookie store + WebView cookies). Navigation is handled by the caller. */
+    /**
+     * Clears the login session (cookie store + WebView cookies) and stops background checks.
+     * Navigation is handled by the caller.
+     *
+     * The periodic sync is cancelled first: without a session it has nothing to check, and left
+     * running it would read a deliberate sign-out as an expired session and post the "sign in
+     * again" reminder. Home schedules it again after the next login.
+     */
     fun logout(onComplete: () -> Unit) {
         viewModelScope.launch {
+            syncScheduler.cancelPeriodicSync()
             sessionRepository.logout()
             onComplete()
         }

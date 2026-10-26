@@ -12,6 +12,7 @@ import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.app.worker.SyncScheduler
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -210,6 +211,19 @@ class SettingsViewModelTest {
         every { donationManager.externalLinks } returns links
 
         assertEquals(links, viewModel().externalLinks)
+    }
+
+    @Test
+    fun `logout stops background checks before clearing the session`() = runTest {
+        var completed = false
+
+        viewModel().logout { completed = true }
+
+        coVerifyOrder {
+            syncScheduler.cancelPeriodicSync()
+            sessionRepository.logout()
+        }
+        assertTrue(completed)
     }
 
     private suspend fun givenPreviouslyCrowdsourcing() {
