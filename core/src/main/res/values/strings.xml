@@ -86,6 +86,9 @@
     <string name="login_blocked_origin">This page isn\u2019t on Google\u2019s sign-in domains, so BetaMuncher stopped it before it could ask for your password.</string>
     <string name="login_blocked_origin_action">Back to Google sign-in</string>
     <string name="login_load_failed">Failed to load page</string>
+    <string name="login_save_failed_title">Couldn’t save your sign-in</string>
+    <string name="login_save_failed_message">Google signed you in, but BetaMuncher couldn’t store the session in this device’s encrypted storage. Without it you’d be asked to sign in again straight away. Try again, or start sign-in over.</string>
+    <string name="login_save_failed_start_over">Start sign-in over</string>
     <string name="login_legal_prefix">By continuing, you agree to our </string>
     <string name="login_legal_terms">Terms of Use</string>
     <string name="login_legal_and"> and </string>

@@ -88,6 +88,14 @@ fun LoginScreen(onLoginSuccess: () -> Unit, viewModel: LoginViewModel = hiltView
         LoginMode.WEB_VIEW -> {
             LoginWebView(onCookiesObtained = { viewModel.onCookiesObtained(it) })
         }
+
+        LoginMode.SAVE_FAILED -> {
+            LoginSaveFailed(
+                saving = state.savingSession,
+                onRetry = { viewModel.retrySaveSession() },
+                onStartOver = { viewModel.startLogin() },
+            )
+        }
     }
 }
 
