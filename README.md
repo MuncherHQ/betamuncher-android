@@ -187,9 +187,10 @@ The F-Droid APK never links Sentry, PostHog, or Play Billing. Play builds skip S
 Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
 
 Your Google sign-in happens in an in-app browser restricted to Google-owned https origins, with the
-origin shown above the page at all times. Session cookies are copied into encrypted device storage
-and the browser's own cookies, cache, and history are wiped immediately afterwards. They are never
-uploaded. The full threat model, and why a Chrome Custom Tab cannot be used, is in
+origin shown above the page at all times. The browser's own cookies, cache, and history are wiped
+the moment the session is captured, and the session is kept only in encrypted device storage —
+never written anywhere unencrypted, and never uploaded. The full threat model, and why a Chrome
+Custom Tab cannot be used, is in
 [SECURITY.md](SECURITY.md#sign-in-surface).
 
 Optional keys (gitignored `local.properties`):

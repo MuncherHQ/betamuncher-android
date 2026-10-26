@@ -76,9 +76,14 @@ Mitigations on the WebView itself:
   200 on the requested URL. Login navigates once to a neutral Play page and requires
   `BetaHtmlParser.isSignInPage()` to be false before saving anything — the same predicate
   `BetaChecker` applies, so login cannot accept a session the app will reject moments later.
-- **Cookies are harvested once, then the surface is destroyed.** WebView cookies, cache, history, and
-  form data are cleared immediately after the session is copied into encrypted storage, and the
-  WebView is destroyed.
+- **Cookies are harvested once, then the surface is wiped and destroyed.** WebView cookies, cache,
+  history, and form data are cleared the moment the WebView hands the session over, before it is
+  written anywhere, and the WebView is destroyed when it leaves the screen.
+- **The session reaches disk encrypted or not at all.** Login completes only once the encrypted
+  store confirms the write. Until then `LoginViewModel` holds the session in memory only — never in
+  `SavedStateHandle`, which would put it on disk unencrypted — so a failed write can be retried
+  without a second sign-in, while starting over or process death simply drops it. A store that
+  cannot persist fails closed and says so, instead of looping the user back to sign-in.
 
 **Accepted residual risk:** users type Google credentials into an app-hosted WebView. This is weaker
 than a system browser and is accepted knowingly, because the alternative is not a working Custom Tab
