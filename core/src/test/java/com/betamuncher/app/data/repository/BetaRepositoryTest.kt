@@ -100,6 +100,41 @@ class BetaRepositoryTest {
     }
 
     @Test
+    fun `verified actions mark a beta as already announced so leaving it is not alerted`() = runTest {
+        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN")
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
+            packageName = "com.example.a",
+            addedAt = 1,
+            currentStatus = "ENROLLED",
+        )
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        // Joined before any alert went out, then left: neither table may queue a "now open" alert.
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.OPEN)
+
+        coVerify { betaDao.upsertAll(match { it.single().notifiedAt != null }) }
+        coVerify { wishlistDao.upsert(match { it.currentStatus == "OPEN" && it.notifiedAt != null }) }
+    }
+
+    @Test
+    fun `verified actions keep an existing announcement stamp and clear it for non-open wishlist states`() = runTest {
+        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN").copy(notifiedAt = 5L)
+        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
+            packageName = "com.example.a",
+            addedAt = 1,
+            currentStatus = "OPEN",
+            notifiedAt = 5L,
+        )
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
+
+        coVerify { betaDao.upsertAll(match { it.single().notifiedAt == 5L }) }
+        // Cleared so a later genuine re-opening of the wishlist entry is announced again.
+        coVerify { wishlistDao.upsert(match { it.currentStatus == "ENROLLED" && it.notifiedAt == null }) }
+    }
+
+    @Test
     fun `verified leave persists the returned FULL status instead of assuming OPEN`() = runTest {
         coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "ENROLLED")
         coEvery { wishlistDao.getByPackage("com.example.a") } returns null

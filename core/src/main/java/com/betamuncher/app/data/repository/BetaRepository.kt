@@ -41,6 +41,13 @@ class BetaRepository @Inject constructor(
      * Advance each cache timestamp even within the same millisecond. Scans compare their
      * original timestamp with the transaction's fresh row before merging, so an older Play
      * response cannot restore the pre-enrollment status and this write need not wait for a scan.
+     *
+     * A verified action also counts as the user having seen the beta, so its "new open beta" stamp
+     * is set if it was still empty. Without that, a beta joined before its alert went out (auto-enroll
+     * now runs first, and a user can enroll from Home before the worker's next run) had no stamp,
+     * and leaving it later made the worker announce "X has an open beta!" about the very program the
+     * user had just walked out of. A wishlist entry only keeps its stamp while OPEN: any other status
+     * clears it, so a genuine later re-opening is still announced.
      */
     suspend fun recordEnrollmentStatus(packageName: String, status: BetaStatus) {
         db.withTransaction<Unit> {
@@ -51,6 +58,7 @@ class BetaRepository @Inject constructor(
                         existing.copy(
                             status = status.name,
                             checkedAt = maxOf(now, existing.checkedAt + 1),
+                            notifiedAt = existing.notifiedAt ?: now,
                             previousStatus = existing.status,
                             slotOpenedNotifiedAt = slotNotificationAfterStatus(status, existing),
                         ),
@@ -62,7 +70,7 @@ class BetaRepository @Inject constructor(
                     existing.copy(
                         currentStatus = status.name,
                         lastCheckedAt = maxOf(now, (existing.lastCheckedAt ?: 0L) + 1),
-                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt else null,
+                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt ?: now else null,
                     ),
                 )
             }
