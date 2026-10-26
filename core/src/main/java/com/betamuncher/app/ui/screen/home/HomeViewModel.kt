@@ -4,9 +4,12 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.EnrollmentHistoryStore
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.EnrollmentSource
+import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
@@ -95,6 +98,7 @@ class HomeViewModel @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
+    private val enrollmentHistoryStore: EnrollmentHistoryStore,
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
@@ -376,6 +380,9 @@ class HomeViewModel @Inject constructor(
         when (result) {
             is EnrollmentResult.Success -> {
                 betaRepository.recordEnrollmentStatus(packageName, result.status)
+                // The history screen lists the betas joined from inside the app, and that has to
+                // include the ones the user joined (or left) by hand, not only auto-enroll's.
+                enrollmentHistoryStore.record(packageName, displayName(packageName), outcome.historyStatus, EnrollmentSource.MANUAL)
                 _messages.send(outcome.success)
                 // Anonymous by design, like every event here; see hideApp.
                 analyticsManager.capture(outcome.analyticsEvent)
@@ -446,10 +453,17 @@ class HomeViewModel @Inject constructor(
  * What differs between Home's enroll and leave paths when they publish an outcome. Persisting the
  * verified status and routing an expired session to login are shared, so they cannot drift.
  */
-private class OutcomeSpec(val analyticsEvent: String, val success: UiMessage, val error: (String) -> UiMessage, val rateLimited: UiMessage)
+private class OutcomeSpec(
+    val analyticsEvent: String,
+    val historyStatus: EnrollmentStatus,
+    val success: UiMessage,
+    val error: (String) -> UiMessage,
+    val rateLimited: UiMessage,
+)
 
 private val singleEnrollOutcome = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
+    historyStatus = EnrollmentStatus.ENROLLED,
     success = UiMessage.Resource(R.string.home_message_enrolled),
     error = { UiMessage.Plain(it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
@@ -457,6 +471,7 @@ private val singleEnrollOutcome = OutcomeSpec(
 
 private val leaveOutcome = OutcomeSpec(
     analyticsEvent = "beta_left",
+    historyStatus = EnrollmentStatus.LEFT,
     success = UiMessage.Resource(R.string.home_message_left),
     error = { UiMessage.Plain(it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
@@ -465,6 +480,7 @@ private val leaveOutcome = OutcomeSpec(
 /** A batch names each app, and a failed retry reports only that it failed. */
 private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
+    historyStatus = EnrollmentStatus.ENROLLED,
     success = UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)),
     error = { message ->
         if (retried) {

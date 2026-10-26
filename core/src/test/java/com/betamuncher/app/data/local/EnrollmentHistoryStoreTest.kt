@@ -1,6 +1,7 @@
 package com.betamuncher.app.data.local
 
 import androidx.test.core.app.ApplicationProvider
+import com.betamuncher.app.data.model.EnrollmentSource
 import com.betamuncher.app.data.model.EnrollmentStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -31,6 +32,26 @@ class EnrollmentHistoryStoreTest {
         assertEquals("com.a", reloaded.single().packageName)
         assertEquals("App A", reloaded.single().appName)
         assertEquals(EnrollmentStatus.ENROLLED, reloaded.single().status)
+    }
+
+    @Test
+    fun `manual and automatic records keep their source across a reload`() = runTest {
+        store().record("com.auto", "Auto", EnrollmentStatus.ENROLLED, EnrollmentSource.AUTOMATIC)
+        store().record("com.manual", "Manual", EnrollmentStatus.LEFT, EnrollmentSource.MANUAL)
+
+        val reloaded = store().history.first().associateBy { it.packageName }
+
+        assertEquals(EnrollmentSource.AUTOMATIC, reloaded.getValue("com.auto").source)
+        assertEquals(EnrollmentSource.MANUAL, reloaded.getValue("com.manual").source)
+        assertEquals(EnrollmentStatus.LEFT, reloaded.getValue("com.manual").status)
+    }
+
+    @Test
+    fun `records saved before sources were tracked load as automatic`() = runTest {
+        // Auto-enroll was the only writer then, so the default is accurate rather than a guess.
+        writeBlob("""[{"packageName": "com.a", "appName": "App A", "enrolledAt": 1, "status": "ENROLLED"}]""")
+
+        assertEquals(EnrollmentSource.AUTOMATIC, store().history.first().single().source)
     }
 
     @Test

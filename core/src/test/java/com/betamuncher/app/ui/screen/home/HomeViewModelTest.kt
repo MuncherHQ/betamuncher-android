@@ -2,8 +2,11 @@ package com.betamuncher.app.ui.screen.home
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.EnrollmentHistoryStore
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.EnrollmentSource
+import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.EnrollmentResult
@@ -16,6 +19,7 @@ import com.betamuncher.app.worker.SyncScheduler
 import com.betamuncher.core.R
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -56,6 +60,7 @@ class HomeViewModelTest {
     private val session = mockk<SessionRepository>()
     private val scheduler = mockk<SyncScheduler>(relaxed = true)
     private val enrollment = mockk<BetaEnrollmentService>()
+    private val history = mockk<EnrollmentHistoryStore>(relaxed = true)
     private val analytics = mockk<AnalyticsManager>(relaxed = true)
     private val visibleApps = MutableStateFlow<List<BetaStatusEntity>>(emptyList())
     private var viewModel: HomeViewModel? = null
@@ -382,6 +387,50 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `verified manual actions are recorded in enrollment history by display name`() = runTest {
+        visibleApps.value = listOf(app("com.visible", "Visible App"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.FULL)
+        coEvery { enrollment.enroll("com.unlisted") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.unlisted"))
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            history.record("com.visible", "Visible App", EnrollmentStatus.ENROLLED, EnrollmentSource.MANUAL)
+            history.record("com.visible", "Visible App", EnrollmentStatus.LEFT, EnrollmentSource.MANUAL)
+            // A package missing from the list falls back to its name rather than a blank row.
+            history.record("com.unlisted", "com.unlisted", EnrollmentStatus.ENROLLED, EnrollmentSource.MANUAL)
+        }
+    }
+
+    @Test
+    fun `unverified manual actions leave enrollment history alone`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returnsMany listOf(
+            EnrollmentResult.Error("Play said no"),
+            EnrollmentResult.RateLimited,
+        )
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { history.record(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `manual enroll routes an expired session to login`() = runTest {
         coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.NoCookies
         val vm = createViewModel()
@@ -608,6 +657,7 @@ class HomeViewModelTest {
         session,
         scheduler,
         enrollment,
+        history,
         analytics,
     ).also { viewModel = it }
 
