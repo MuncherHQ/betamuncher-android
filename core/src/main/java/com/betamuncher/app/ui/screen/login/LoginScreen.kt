@@ -418,6 +418,10 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                         webViewRef = this
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        // The one place the User-Agent is derived: this WebView has already loaded
+                        // the provider, so asking it is cheap. The result is persisted, and the
+                        // background checks reuse it so they present what the session was made under.
+                        PlayHttpConstants.deriveFromLoginWebView(context)
                         settings.userAgentString = PlayHttpConstants.USER_AGENT
 
                         // Defense-in-depth: this WebView holds live Google auth cookies, so deny
