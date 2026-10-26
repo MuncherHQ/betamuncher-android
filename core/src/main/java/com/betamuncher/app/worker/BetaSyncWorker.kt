@@ -88,15 +88,17 @@ class BetaSyncWorker @AssistedInject constructor(
         val autoEnrolled = if (autoEnrollEnabled) {
             // Notification acknowledgement cannot consume enrollment work. Failed attempts stay
             // OPEN for a later run; confirmed success persists ENROLLED and leaves these queues.
+            // Joined packages keep their display name for the notification below; an installed
+            // app's label wins over its wishlist entry's, as in the enrollment history.
             (
-                betaDao.getAutoEnrollCandidates().map { it.packageName } +
-                    wishlistDao.getAutoEnrollCandidates().map { it.packageName }
+                betaDao.getAutoEnrollCandidates().map { it.packageName to it.appName } +
+                    wishlistDao.getAutoEnrollCandidates().map { it.packageName to (it.appName ?: it.packageName) }
                 )
-                .distinct()
-                .filter { autoEnrollSpaced(it) }
-                .toSet()
+                .distinctBy { (packageName, _) -> packageName }
+                .filter { (packageName, _) -> autoEnrollSpaced(packageName) }
+                .toMap()
         } else {
-            emptySet()
+            emptyMap()
         }
 
         // Check if notifications are enabled in user settings
@@ -105,6 +107,12 @@ class BetaSyncWorker @AssistedInject constructor(
             .first()
 
         if (notificationsEnabled) {
+            // A joined beta is announced as joined. Nothing is stamped for it: a success is never
+            // attempted again, and the enrollment history keeps the record if Android drops this.
+            if (autoEnrolled.isNotEmpty()) {
+                notificationHelper.showAutoEnrolledNotification(autoEnrolled.values.toList())
+            }
+
             // Every query below runs after auto-enrollment, whose verified ENROLLED status already
             // takes a joined row out of them. What it joined is also excluded by name, so "Enroll
             // now!" can never follow an enrollment however that status was persisted.

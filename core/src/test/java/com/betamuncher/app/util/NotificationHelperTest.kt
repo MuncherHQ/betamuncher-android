@@ -44,6 +44,7 @@ class NotificationHelperTest {
         assertFalse(helper.showNewBetasNotification(listOf(beta)))
         assertFalse(helper.showSlotOpenedNotification(listOf(beta)))
         assertFalse(helper.showWishlistOpenNotification(listOf(wishlist)))
+        assertFalse(helper.showAutoEnrolledNotification(listOf("Example")))
         assertFalse(helper.showSignInReminder())
         assertTrue(manager.activeNotifications.isEmpty())
     }
@@ -63,6 +64,7 @@ class NotificationHelperTest {
         assertFalse(helper.showNewBetasNotification(listOf(beta)))
         assertFalse(helper.showSlotOpenedNotification(listOf(beta)))
         assertFalse(helper.showWishlistOpenNotification(listOf(wishlist)))
+        assertFalse(helper.showAutoEnrolledNotification(listOf("Example")))
         assertFalse(helper.showSignInReminder())
         assertTrue(manager.activeNotifications.isEmpty())
     }
@@ -72,8 +74,9 @@ class NotificationHelperTest {
         assertTrue(helper.showNewBetasNotification(listOf(beta)))
         assertTrue(helper.showSlotOpenedNotification(listOf(beta)))
         assertTrue(helper.showWishlistOpenNotification(listOf(wishlist)))
+        assertTrue(helper.showAutoEnrolledNotification(listOf("Example")))
 
-        assertEquals(3, manager.activeNotifications.size)
+        assertEquals(4, manager.activeNotifications.size)
     }
 
     @Test
@@ -112,6 +115,11 @@ class NotificationHelperTest {
         assertPosted("Wishlist beta available: com.example.wish", "com.example.wish")
         helper.showWishlistOpenNotification(listOf(wishlist, wishlist.copy(packageName = "com.example.other", appName = "Other")))
         assertPosted("2 wishlist betas now open!", "Wish, Other")
+
+        helper.showAutoEnrolledNotification(listOf("Example"))
+        assertPosted("Joined the Example beta automatically", "You\u2019re now a tester. The beta version arrives through Google Play.")
+        helper.showAutoEnrolledNotification(listOf("Example", "Other"))
+        assertPosted("Joined 2 betas automatically", "Example, Other")
     }
 
     @Test
@@ -167,6 +175,7 @@ class NotificationHelperTest {
         assertFalse(helper.showNewBetasNotification(emptyList()))
         assertFalse(helper.showSlotOpenedNotification(emptyList()))
         assertFalse(helper.showWishlistOpenNotification(emptyList()))
+        assertFalse(helper.showAutoEnrolledNotification(emptyList()))
         assertTrue(manager.activeNotifications.isEmpty())
     }
 

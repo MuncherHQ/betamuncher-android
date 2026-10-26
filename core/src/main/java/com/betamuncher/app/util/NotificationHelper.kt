@@ -88,6 +88,25 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         return showNotification(NOTIFICATION_ID_WISHLIST, title, body, highPriority = true)
     }
 
+    /** Betas the background worker joined on the user's behalf in one run, by display name. */
+    fun showAutoEnrolledNotification(appNames: List<String>): Boolean {
+        if (appNames.isEmpty()) return false
+
+        val title = if (appNames.size == 1) {
+            context.getString(R.string.notification_auto_enrolled_title, appNames[0])
+        } else {
+            context.resources.getQuantityString(R.plurals.notification_auto_enrolled_count_title, appNames.size, appNames.size)
+        }
+
+        val body = if (appNames.size == 1) {
+            context.getString(R.string.notification_auto_enrolled_body)
+        } else {
+            appNames.joinToString(", ")
+        }
+
+        return showNotification(NOTIFICATION_ID_AUTO_ENROLLED, title, body)
+    }
+
     /**
      * Google Play stopped accepting the stored session, so background checks and auto-enroll have
      * stopped. Tapping opens the app, which routes to Login whenever no session is stored.
@@ -167,5 +186,6 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         private const val NOTIFICATION_ID_SLOT_OPENED = 1002
         private const val NOTIFICATION_ID_WISHLIST = 1003
         private const val NOTIFICATION_ID_SIGN_IN = 1004
+        private const val NOTIFICATION_ID_AUTO_ENROLLED = 1005
     }
 }

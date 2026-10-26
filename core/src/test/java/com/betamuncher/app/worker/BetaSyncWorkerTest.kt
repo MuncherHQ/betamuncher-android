@@ -390,6 +390,7 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 0) { notificationHelper.showNewBetasNotification(any()) }
         coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
         coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showAutoEnrolledNotification(any()) }
         assertNull(db.betaDao().getByPackage("com.slot")!!.slotOpenedNotifiedAt)
         assertNull(wishlistDao.getByPackage("com.wish")!!.notifiedAt)
     }
@@ -479,6 +480,40 @@ class BetaSyncWorkerTest {
     }
 
     @Test
+    fun `successful auto-enrollments get their own notification naming each app`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(
+            listOf(slotOpened("com.slot").copy(appName = "Slot App"), slotOpened("com.failed")),
+        )
+        wishlistDao.upsert(WishlistEntity(packageName = "com.wish", appName = "Wish", addedAt = 1, currentStatus = "OPEN"))
+        // A wishlist entry may not have a label yet; its package name stands in.
+        wishlistDao.upsert(WishlistEntity(packageName = "com.unlabelled", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll("com.failed") } returns Result.failure(IOException("nope"))
+
+        val joined = slot<List<String>>()
+        every { notificationHelper.showAutoEnrolledNotification(capture(joined)) } returns true
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(any()) }
+        assertEquals(setOf("Slot App", "Wish", "com.unlabelled"), joined.captured.toSet())
+        assertEquals(3, joined.captured.size)
+    }
+
+    @Test
+    fun `a beta joined through both lists is named once, by its installed label`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.shared").copy(appName = "Installed Label")))
+        wishlistDao.upsert(
+            WishlistEntity(packageName = "com.shared", appName = "Wishlist Label", addedAt = 1, currentStatus = "OPEN"),
+        )
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(listOf("Installed Label")) }
+    }
+
+    @Test
     fun `every opened slot is auto-enrolled, not just the first`() = runTest {
         // BetaEnrollmentService rate-limits to one action per 5s; the worker spaces its calls so
         // the 2nd and 3rd packages are not silently dropped as RateLimited.
@@ -517,6 +552,7 @@ class BetaSyncWorkerTest {
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
         assertNotNull(db.betaDao().getByPackage("com.failed")!!.slotOpenedNotifiedAt)
         assertNotNull(wishlistDao.getByPackage("com.limited")!!.notifiedAt)
+        coVerify(exactly = 0) { notificationHelper.showAutoEnrolledNotification(any()) }
 
         coEvery { autoEnrollService.enroll("com.failed") } coAnswers {
             db.betaDao().upsertAll(listOf(db.betaDao().getByPackage("com.failed")!!.copy(status = "ENROLLED")))
@@ -534,6 +570,8 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 2) { autoEnrollService.enroll("com.limited") }
         coVerify(exactly = 1) { notificationHelper.showSlotOpenedNotification(any()) }
         coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
+        // The run that finally joined both says so, once.
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(listOf("com.failed", "com.limited")) }
         assertEquals("ENROLLED", db.betaDao().getByPackage("com.failed")!!.status)
         assertEquals("ENROLLED", wishlistDao.getByPackage("com.limited")!!.currentStatus)
     }

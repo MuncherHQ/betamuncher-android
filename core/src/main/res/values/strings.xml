@@ -22,6 +22,12 @@
         <item quantity="one">%1$d wishlist beta now open!</item>
         <item quantity="other">%1$d wishlist betas now open!</item>
     </plurals>
+    <string name="notification_auto_enrolled_title">Joined the %1$s beta automatically</string>
+    <string name="notification_auto_enrolled_body">You\u2019re now a tester. The beta version arrives through Google Play.</string>
+    <plurals name="notification_auto_enrolled_count_title">
+        <item quantity="one">Joined %1$d beta automatically</item>
+        <item quantity="other">Joined %1$d betas automatically</item>
+    </plurals>
     <string name="notification_sign_in_title">Sign in to keep checking for betas</string>
     <string name="notification_sign_in_body">Your Google Play session ended. Tap to sign in again.</string>
 
