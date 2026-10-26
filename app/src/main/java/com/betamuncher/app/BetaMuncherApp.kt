@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.data.remote.PlayHttpConstants
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
@@ -43,6 +44,9 @@ class BetaMuncherApp :
 
     override fun onCreate() {
         super.onCreate()
+        // Remembers the app context only; the Play User-Agent the last login persisted is read
+        // lazily by the first request. Never loads the WebView provider.
+        PlayHttpConstants.init(this)
         notificationHelper.createChannel()
         // Must not start any analytics SDK: consent has not been read yet, and Sentry/PostHog
         // both transmit on init (session envelope / remote-config fetch) regardless of any
