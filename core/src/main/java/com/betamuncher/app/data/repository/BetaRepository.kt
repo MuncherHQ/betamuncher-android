@@ -9,6 +9,7 @@ import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.BetaVersionEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
+import com.betamuncher.app.data.remote.BetaInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -105,7 +106,24 @@ class BetaRepository @Inject constructor(
             onProgress = onProgress,
         )
 
-        // Execute in a single transaction with fresh data to prevent stale overwrites
+        val appNames = installed.associate { it.packageName to it.appName }
+        return persistInstalledResults(results, appNames, existingMap, checkedAt = now)
+    }
+
+    /**
+     * Merge Play [results] into `beta_status` in one transaction over freshly read rows
+     * (ADR-0007), and count the openings they reveal.
+     *
+     * [snapshot] is the pre-scan read the packages were chosen from. A row whose `checkedAt` has
+     * moved since was written by a verified enrollment while the request was in flight, and the
+     * older Play answer must not overwrite it.
+     */
+    private suspend fun persistInstalledResults(
+        results: Map<String, BetaInfo>,
+        appNames: Map<String, String>,
+        snapshot: Map<String, BetaStatusEntity>,
+        checkedAt: Long,
+    ): SyncResult {
         var newOpenCount = 0
         var slotOpenedCount = 0
 
@@ -116,10 +134,10 @@ class BetaRepository @Inject constructor(
             val versionInserts = mutableListOf<BetaVersionEntity>()
 
             for ((pkg, betaInfo) in results) {
-                val app = installed.firstOrNull { it.packageName == pkg } ?: continue
+                val appName = appNames[pkg] ?: continue
                 val existing = freshMap[pkg]
                 // A verified enrollment may have updated this package during the network phase.
-                if (existing?.checkedAt != existingMap[pkg]?.checkedAt) continue
+                if (existing?.checkedAt != snapshot[pkg]?.checkedAt) continue
 
                 if (betaInfo.status == BetaStatus.OPEN && existing?.status != "OPEN") {
                     newOpenCount++
@@ -134,7 +152,7 @@ class BetaRepository @Inject constructor(
                             packageName = pkg,
                             version = betaInfo.version ?: "unknown",
                             versionCode = betaInfo.versionCode,
-                            detectedAt = now,
+                            detectedAt = checkedAt,
                             changelog = betaInfo.changelog,
                         ),
                     )
@@ -143,9 +161,9 @@ class BetaRepository @Inject constructor(
                 entities.add(
                     BetaStatusEntity(
                         packageName = pkg,
-                        appName = app.appName,
+                        appName = appName,
                         status = betaInfo.status.name,
-                        checkedAt = now,
+                        checkedAt = checkedAt,
                         notifiedAt = existing?.notifiedAt,
                         previousStatus = previousStatusAfterSync(betaInfo.status, existing),
                         slotOpenedNotifiedAt = slotNotificationAfterStatus(betaInfo.status, existing),
