@@ -94,18 +94,26 @@ compensating control. Reports of a bypass of any mitigation above are firmly in 
 
 The Android app pins only the `betamuncher.com` backend client. Do not pin Google Play hosts because Google rotates certificates frequently and pinning them would break login and beta checks.
 
-When rotating backend TLS certificates, update the OkHttp `CertificatePinner` pins in `core/src/main/java/com/betamuncher/app/di/AppModule.kt` before the old certificate chain expires. Keep at least one backup pin for the active issuing chain.
+The OkHttp `CertificatePinner` in `core/src/main/java/com/betamuncher/app/di/AppModule.kt` pins **CA root keys only**: ISRG Root YR (the root of the chain served today), ISRG Root X1 (which cross-signs Root YR and roots Let's Encrypt's older RSA intermediates), and ISRG Root X2 (a backup for Let's Encrypt's ECDSA hierarchy). All three were last verified against the live `betamuncher.com` chain on 2026-10-26 (leaf → Let's Encrypt YR1 → ISRG Root YR, cross-signed by ISRG Root X1).
 
-To compute a leaf SPKI pin on Windows with Git for Windows OpenSSL:
+**Never pin a leaf or an intermediate.** Let's Encrypt reissues the leaf at least every 90 days and changes intermediates whenever its hierarchy moves, so a pin on either bricks crowdsourcing — and the worker that carries out a user's request to delete what they shared — on every installed copy at the next rotation, until each user updates. OkHttp accepts a connection when any certificate in the chain matches a pin, so root pins survive those rotations. If the site moves to another CA, ship a release that pins the new CA's root **before** the switch, and keep the old root pinned until the switch is done.
 
-```powershell
-"Q" | openssl s_client -servername betamuncher.com -connect betamuncher.com:443 2>$null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64
+To list the chain the server sends, with each certificate's SPKI pin, run this in Git Bash (Git for Windows ships OpenSSL) or any POSIX shell. The last certificate is the root, or a cross-signed copy of it that carries the same key and therefore the same pin:
+
+```bash
+echo Q | openssl s_client -servername betamuncher.com -connect betamuncher.com:443 -showcerts 2>/dev/null \
+  | awk '/BEGIN CERTIFICATE/{n++; p=1} p{print > ("cert" n ".pem")} /END CERTIFICATE/{p=0}'
+for f in cert*.pem; do
+  openssl x509 -in "$f" -noout -subject
+  openssl x509 -in "$f" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64
+done
 ```
 
-If OpenSSL is unavailable, use Python with the `cryptography` package:
+A backup root is not in the served chain, so hash the CA's published root certificate instead (for Let's Encrypt, from <https://letsencrypt.org/certificates/>):
 
-```powershell
-python -c "import base64,hashlib,ssl,socket; from cryptography import x509; from cryptography.hazmat.primitives import serialization; ctx=ssl.create_default_context(); s=ctx.wrap_socket(socket.create_connection(('betamuncher.com',443)), server_hostname='betamuncher.com'); cert=x509.load_der_x509_certificate(s.getpeercert(True)); spki=cert.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo); print('sha256/'+base64.b64encode(hashlib.sha256(spki).digest()).decode())"
+```bash
+curl -fsS https://letsencrypt.org/certs/isrg-root-x2.pem -o isrg-root-x2.pem
+openssl x509 -in isrg-root-x2.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64
 ```
 
 ## Secret Scanning
