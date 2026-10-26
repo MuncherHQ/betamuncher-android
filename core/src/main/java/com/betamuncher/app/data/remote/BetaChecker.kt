@@ -3,6 +3,7 @@ package com.betamuncher.app.data.remote
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.PackageNameValidator
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -14,24 +15,31 @@ import javax.inject.Inject
 import javax.inject.Named
 import kotlin.random.Random
 
-class BetaChecker @Inject constructor(
-    @Named("play") private val okHttpClient: OkHttpClient,
+class BetaChecker internal constructor(
+    private val okHttpClient: OkHttpClient,
     private val cookieStore: CookieStore,
     private val parser: BetaHtmlParser,
+    private val ioDispatcher: CoroutineDispatcher,
 ) {
+    @Inject
+    constructor(
+        @Named("play") okHttpClient: OkHttpClient,
+        cookieStore: CookieStore,
+        parser: BetaHtmlParser,
+    ) : this(okHttpClient, cookieStore, parser, Dispatchers.IO)
 
     /**
      * Check beta status for a single package.
      * Throws [AuthenticationRequiredException] when cookies are missing or expired.
      */
-    suspend fun checkBeta(packageName: String): BetaStatus = withContext(Dispatchers.IO) {
+    suspend fun checkBeta(packageName: String): BetaStatus = withContext(ioDispatcher) {
         checkBetaDetailed(packageName).status
     }
 
     /**
      * Check beta status for a single package with detailed info (version, changelog).
      */
-    suspend fun checkBetaDetailed(packageName: String): BetaInfo = withContext(Dispatchers.IO) {
+    suspend fun checkBetaDetailed(packageName: String): BetaInfo = withContext(ioDispatcher) {
         if (!PackageNameValidator.isValid(packageName)) return@withContext BetaInfo(BetaStatus.UNKNOWN)
 
         // Debug-only demo mode. Checked before the cookie lookup so the demo UI works without a
@@ -91,21 +99,7 @@ class BetaChecker @Inject constructor(
      * Check multiple packages with rate limiting (200-500ms between requests).
      */
     suspend fun checkBatch(packages: List<String>, onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): Map<String, BetaStatus> =
-        withContext(Dispatchers.IO) {
-            val results = mutableMapOf<String, BetaStatus>()
-            packages.forEachIndexed { index, pkg ->
-                try {
-                    results[pkg] = checkBeta(pkg)
-                } catch (_: BetaCheckUnavailableException) {
-                    // Skip transient failures — leave the cached status untouched.
-                }
-                onProgress(index + 1, packages.size)
-                if (index < packages.lastIndex) {
-                    delay(Random.nextLong(200, 500))
-                }
-            }
-            results
-        }
+        checkBatchDetailed(packages, onProgress).mapValues { (_, info) -> info.status }
 
     /**
      * Check multiple packages with detailed info (version, changelog).
@@ -114,21 +108,26 @@ class BetaChecker @Inject constructor(
     suspend fun checkBatchDetailed(
         packages: List<String>,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
-    ): Map<String, BetaInfo> = withContext(Dispatchers.IO) {
+    ): Map<String, BetaInfo> = withContext(ioDispatcher) {
         val results = mutableMapOf<String, BetaInfo>()
         packages.forEachIndexed { index, pkg ->
+            if (index > 0) paceRequests()
             try {
                 results[pkg] = checkBetaDetailed(pkg)
             } catch (_: BetaCheckUnavailableException) {
                 // Skip transient failures — leave the cached status untouched.
             }
             onProgress(index + 1, packages.size)
-            if (index < packages.lastIndex) {
-                delay(Random.nextLong(200, 500))
-            }
         }
         results
     }
+
+    /**
+     * The single definition of scan pacing (ADR-0006): a random 200–500 ms between consecutive
+     * Play requests. Jitter rather than a fixed gap, so many installs do not settle into a
+     * synchronized request pattern.
+     */
+    private suspend fun paceRequests() = delay(Random.nextLong(MIN_REQUEST_GAP_MS, MAX_REQUEST_GAP_MS))
 
     /**
      * The testing page this checker scrapes — the only place it is built. Assembled with
@@ -145,6 +144,9 @@ class BetaChecker @Inject constructor(
         .build()
 
     companion object {
+        private const val MIN_REQUEST_GAP_MS = 200L
+        private const val MAX_REQUEST_GAP_MS = 500L
+
         private val REDIRECT_CODES = 301..303
 
         /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
