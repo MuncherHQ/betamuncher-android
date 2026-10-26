@@ -41,7 +41,10 @@ fun AddToWishlistDialog(
                 Spacer(modifier = Modifier.height(16.dp))
                 TextField(
                     value = packageName,
-                    onValueChange = { packageName = it.lowercase().trim() },
+                    // Never lowercase: package names are case-sensitive, and folding them made apps
+                    // like com.UCMobile.intl impossible to add. A pasted Play link collapses to the
+                    // package it names, so the field always shows exactly what Add will save.
+                    onValueChange = { packageName = PackageNameValidator.fromUserInput(it) },
                     label = { Text(stringResource(R.string.wishlist_dialog_label)) },
                     placeholder = { Text(stringResource(R.string.wishlist_dialog_placeholder)) },
                     singleLine = true,

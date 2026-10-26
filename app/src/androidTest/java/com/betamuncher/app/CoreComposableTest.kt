@@ -73,8 +73,9 @@ class CoreComposableTest {
         composeRule.onNode(hasSetTextAction()).performTextInput("Com.Example.App")
         composeRule.onNodeWithText(targetContext.getString(R.string.action_add)).assertIsEnabled().performClick()
 
+        // Package names are case-sensitive: the dialog must save exactly what was typed.
         composeRule.runOnIdle {
-            assertEquals("com.example.app", addedPackageName)
+            assertEquals("Com.Example.App", addedPackageName)
         }
     }
 }

@@ -122,10 +122,10 @@
 
     <!-- AddToWishlistDialog -->
     <string name="wishlist_dialog_title">Add to Wishlist</string>
-    <string name="wishlist_dialog_description">Enter the package name of an app to monitor for beta availability.</string>
+    <string name="wishlist_dialog_description">Enter the package name of an app to monitor for beta availability, or paste its Google Play link.</string>
     <string name="wishlist_dialog_label">Package name</string>
     <string name="wishlist_dialog_placeholder">com.example.app</string>
-    <string name="wishlist_dialog_error">Enter a valid package name (e.g. com.example.app)</string>
+    <string name="wishlist_dialog_error">Enter a valid package name (e.g. com.example.app) or a Google Play link to the app</string>
 
     <string name="settings_auto_enroll_title">Auto-enroll when slots open</string>
     <string name="settings_auto_enroll_summary">Automatically join betas when a slot opens (installed apps and wishlist)</string>
