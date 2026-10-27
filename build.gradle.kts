@@ -27,12 +27,13 @@ val ownedModules = setOf(":app", ":core")
 // today's reality. Raise them whenever real coverage moves up; never lower them to make a red
 // build green.
 val coverageFloors = mapOf(
-    // :core holds all the logic and all 185 unit tests. Measured at 21.72% line coverage when
-    // Kover was introduced; 20 leaves just enough slack that an unrelated refactor does not
+    // :core holds every feature and almost every unit test. Measured at 21.72% line coverage
+    // when Kover was introduced; 20 leaves just enough slack that an unrelated refactor does not
     // trip the build, while any real drop does.
     ":core" to 20,
     // :app is a thin shell (Application, MainActivity, flavor Hilt modules, RealAnalyticsManager,
-    // PlayDonationManager) with no unit tests yet. The task graph exists so the first :app test counts for something.
+    // PlayDonationManager). Its unit tests so far are play-only (src/testPlay), while the variant
+    // measured here is fdroidDebug, so there is nothing yet for a floor above 0 to protect.
     ":app" to 0,
 )
 

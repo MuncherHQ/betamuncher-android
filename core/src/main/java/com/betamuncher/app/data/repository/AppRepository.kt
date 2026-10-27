@@ -29,10 +29,7 @@ class AppRepository @Inject constructor(
         val packages = pm.getInstalledApplications(0)
 
         packages
-            .filter { appInfo ->
-                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
-                    appInfo.packageName != context.packageName
-            }
+            .filter { appInfo -> isScannable(appInfo) && appInfo.packageName != context.packageName }
             .map { appInfo ->
                 InstalledApp(
                     packageName = appInfo.packageName,
@@ -40,5 +37,20 @@ class AppRepository @Inject constructor(
                 )
             }
             .sortedBy { it.appName.lowercase() }
+    }
+
+    /**
+     * Whether this app is worth a Play request: user-installed, or a preinstalled app that has
+     * since been updated.
+     *
+     * A preinstalled app keeps [ApplicationInfo.FLAG_SYSTEM] after Play updates it, so testing that
+     * flag alone silently dropped Gmail, Maps, YouTube, Chrome and the Google app — some of the
+     * most popular betas there are. [ApplicationInfo.FLAG_UPDATED_SYSTEM_APP] is what separates
+     * those from the untouched system image (framework packages, OEM services), which would cost a
+     * paced request each for next to no betas.
+     */
+    private fun isScannable(appInfo: ApplicationInfo): Boolean {
+        val flags = appInfo.flags
+        return (flags and ApplicationInfo.FLAG_SYSTEM) == 0 || (flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
     }
 }

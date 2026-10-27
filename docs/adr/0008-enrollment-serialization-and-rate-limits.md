@@ -7,6 +7,11 @@
 > paid tier; every build ships in-app batch enroll and auto-enroll. The mutex and rate-limit design
 > in this record remains current.
 
+> **Amended 2026-10-26:** Only a redirect to Google sign-in (or a sign-in page) yields
+> `NoCookies`; any other redirect is an `Error` that keeps the session. Requests are pinned to
+> English, and "Enroll all" is offered only while in-app enrollment is on. The decision is
+> unchanged.
+
 ## Context
 
 Enrollment is the app's only *write* against Google Play, and it has three concurrent callers: a
@@ -42,10 +47,16 @@ Guard only the **rate-limit reservation** with the mutex; run the network round-
   every batch enrollment into a cascade of rate-limit failures. Callers must never reintroduce a
   local copy.
 - Enrollment is a two-step CSRF flow: `GET /apps/testing/{package}` → extract token → POST with
-  `X-CSRFToken`. Both steps use the same `followRedirects(false)` client, so session expiry surfaces
-  as a redirect and yields `EnrollmentResult.NoCookies` after clearing the cookie store, rather than
-  silently following into a sign-in page and reporting failure.
-- Both responses are read through `peekBody(MAX_RESPONSE_BYTES)` (2 MiB), as in
+  `X-CSRFToken`, followed by a verification GET that must show the requested state. All of them use
+  the same `followRedirects(false)` client and derive from one English-pinned page request (`hl=en`
+  plus `Accept-Language`), because verification parses the page. Session expiry surfaces as a
+  redirect rather than being followed into a sign-in page, but **only Google sign-in ends the
+  session**: a redirect to it (`PlayRedirects.isSignIn`, shared with `BetaChecker`), a final URL on
+  it, or a sign-in page clears the cookie store and yields `EnrollmentResult.NoCookies`. Any other
+  redirect on the page or verification GET — the `/sorry/` page Google throttles with, an unknown
+  target, no `Location` — is an `Error` that leaves a still-valid session alone, and the POST
+  accepts a redirect only back to the same beta page.
+- Every response is read through `peekBody(MAX_RESPONSE_BYTES)` (2 MiB), as in
   [ADR-0006](0006-beta-check-resilience-and-rate-limiting.md).
 - Package names are validated before the URL is built.
 - Outcomes are a sealed result type (`Success`, `RateLimited`, `NoCookies`, `Error`) rather than
@@ -62,11 +73,15 @@ Guard only the **rate-limit reservation** with the mutex; run the network round-
   spaced past the window. This is intended.
 - "Enroll all" used to open browser pages in the free flavor because in-app batch was a pro
   feature ([ADR-0001](0001-open-core-module-split.md)). [ADR-0012](0012-retire-the-paywall.md)
-  removed that gate; every build now uses this in-app path.
+  removed that gate; every build now uses this in-app path. The button is offered only while
+  in-app enrollment is on, in list and grid views alike: with the setting off it opened one Play
+  page per open beta back to back, so it is hidden instead.
 
 ## Enforced by
 
 - [core/.../data/remote/BetaEnrollmentService.kt](../../core/src/main/java/com/betamuncher/app/data/remote/BetaEnrollmentService.kt) — `RATE_LIMIT_MS` and derived constants, mutex scope
+- [core/.../data/remote/BetaChecker.kt](../../core/src/main/java/com/betamuncher/app/data/remote/BetaChecker.kt) — `PlayRedirects`, the sign-in predicate both share
 - [core/.../ui/screen/home/HomeViewModel.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/home/HomeViewModel.kt) — `MIN_ACTION_SPACING_MS`
+- [core/.../ui/screen/home/HomeSuccessContent.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/home/HomeSuccessContent.kt) — "Enroll all" only with in-app enrollment on
 - [core/.../worker/BetaSyncWorker.kt](../../core/src/main/java/com/betamuncher/app/worker/BetaSyncWorker.kt) — `lastAutoEnrollAt`
-- `core/src/test/.../BetaEnrollmentServiceTest.kt`
+- `core/src/test/.../BetaEnrollmentServiceTest.kt`, `PlayRedirectsTest.kt`

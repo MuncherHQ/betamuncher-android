@@ -6,6 +6,7 @@ import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.EnrollmentSource
 import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.util.AnalyticsManager
@@ -14,6 +15,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -40,7 +42,7 @@ class AutoEnrollServiceTest {
     fun setUp() {
         coEvery { betaDao.getByPackage(any()) } returns null
         coEvery { wishlistDao.getByPackage(any()) } returns null
-        coEvery { historyStore.record(any(), any(), any()) } just Runs
+        coEvery { historyStore.record(any(), any(), any(), any()) } just Runs
         service = AutoEnrollService(
             enrollmentService,
             betaDao,
@@ -60,7 +62,17 @@ class AutoEnrollServiceTest {
 
         assertTrue(result.isSuccess)
         coVerify { betaRepository.recordEnrollmentStatus("com.a", BetaStatus.ENROLLED) }
-        coVerify { historyStore.record("com.a", "App A", EnrollmentStatus.ENROLLED) }
+        coVerify { historyStore.record("com.a", "App A", EnrollmentStatus.ENROLLED, EnrollmentSource.AUTOMATIC) }
+    }
+
+    @Test
+    fun `the completion event does not name the enrolled app`() = runTest {
+        coEvery { enrollmentService.enroll("com.a") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+
+        service.enroll("com.a")
+
+        verify(exactly = 1) { analyticsManager.capture("auto_enroll_completed", null) }
+        verify(exactly = 0) { analyticsManager.capture(any(), match<Map<String, Any>> { "package" in it }) }
     }
 
     @Test
@@ -92,7 +104,7 @@ class AutoEnrollServiceTest {
 
         assertTrue(result.isFailure)
         coVerify(exactly = 0) { betaRepository.recordEnrollmentStatus(any(), any()) }
-        coVerify(exactly = 0) { historyStore.record(any(), any(), any()) }
+        coVerify(exactly = 0) { historyStore.record(any(), any(), any(), any()) }
     }
 
     @Test
@@ -105,7 +117,7 @@ class AutoEnrollServiceTest {
         assertEquals("Rate limited", result.exceptionOrNull()?.message)
         coVerify(exactly = 2) { enrollmentService.enroll("com.a") }
         coVerify(exactly = 0) { betaRepository.recordEnrollmentStatus(any(), any()) }
-        coVerify(exactly = 0) { historyStore.record(any(), any(), any()) }
+        coVerify(exactly = 0) { historyStore.record(any(), any(), any(), any()) }
     }
 
     @Test
@@ -138,7 +150,7 @@ class AutoEnrollServiceTest {
         assertEquals("Authentication required", result.exceptionOrNull()?.message)
         coVerify(exactly = 2) { enrollmentService.enroll("com.a") }
         coVerify(exactly = 0) { betaRepository.recordEnrollmentStatus(any(), any()) }
-        coVerify(exactly = 0) { historyStore.record(any(), any(), any()) }
+        coVerify(exactly = 0) { historyStore.record(any(), any(), any(), any()) }
     }
 
     @Test
@@ -152,7 +164,7 @@ class AutoEnrollServiceTest {
         assertTrue(action.isCancelled)
         coVerify(exactly = 1) { enrollmentService.enroll("com.a") }
         coVerify(exactly = 0) { betaRepository.recordEnrollmentStatus(any(), any()) }
-        coVerify(exactly = 0) { historyStore.record(any(), any(), any()) }
+        coVerify(exactly = 0) { historyStore.record(any(), any(), any(), any()) }
     }
 
     private fun betaStatus(pkg: String, name: String) = BetaStatusEntity(

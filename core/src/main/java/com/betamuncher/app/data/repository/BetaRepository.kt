@@ -9,6 +9,7 @@ import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.BetaVersionEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
+import com.betamuncher.app.data.remote.BetaInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +41,13 @@ class BetaRepository @Inject constructor(
      * Advance each cache timestamp even within the same millisecond. Scans compare their
      * original timestamp with the transaction's fresh row before merging, so an older Play
      * response cannot restore the pre-enrollment status and this write need not wait for a scan.
+     *
+     * A verified action also counts as the user having seen the beta, so its "new open beta" stamp
+     * is set if it was still empty. Without that, a beta joined before its alert went out (auto-enroll
+     * now runs first, and a user can enroll from Home before the worker's next run) had no stamp,
+     * and leaving it later made the worker announce "X has an open beta!" about the very program the
+     * user had just walked out of. A wishlist entry only keeps its stamp while OPEN: any other status
+     * clears it, so a genuine later re-opening is still announced.
      */
     suspend fun recordEnrollmentStatus(packageName: String, status: BetaStatus) {
         db.withTransaction<Unit> {
@@ -50,6 +58,7 @@ class BetaRepository @Inject constructor(
                         existing.copy(
                             status = status.name,
                             checkedAt = maxOf(now, existing.checkedAt + 1),
+                            notifiedAt = existing.notifiedAt ?: now,
                             previousStatus = existing.status,
                             slotOpenedNotifiedAt = slotNotificationAfterStatus(status, existing),
                         ),
@@ -61,7 +70,7 @@ class BetaRepository @Inject constructor(
                     existing.copy(
                         currentStatus = status.name,
                         lastCheckedAt = maxOf(now, (existing.lastCheckedAt ?: 0L) + 1),
-                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt else null,
+                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt ?: now else null,
                     ),
                 )
             }
@@ -89,7 +98,7 @@ class BetaRepository @Inject constructor(
         // Pre-fetch all existing statuses into a map (eliminates N+1 queries)
         val existingMap = betaDao.getAll().associateBy { it.packageName }
 
-        // Filter to packages that need rechecking (stale or missing cache)
+        // Filter to packages that need rechecking (stale or missing cache, and not hidden)
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
             needsStatusCheck(existingMap[app.packageName], now)
@@ -100,12 +109,41 @@ class BetaRepository @Inject constructor(
             return SyncResult(0, 0)
         }
 
-        val results = betaChecker.checkBatchDetailed(
+        // Persist chunk by chunk rather than once at the end. At 1–2 s per paced request a few
+        // hundred apps outlast WorkManager's 10-minute limit; with a single final write the worker
+        // was stopped with nothing saved, and every later run started over and died the same way.
+        // Now a stopped scan keeps every finished chunk, and their fresh checkedAt lets the next
+        // run pick up where this one ended.
+        val appNames = installed.associate { it.packageName to it.appName }
+        var newOpenCount = 0
+        var slotOpenedCount = 0
+        betaChecker.checkBatchDetailed(
             packages = toCheck.map { it.packageName },
+            chunkSize = SCAN_CHUNK_SIZE,
             onProgress = onProgress,
-        )
+        ) { chunk ->
+            val found = persistInstalledResults(chunk, appNames, existingMap, checkedAt = System.currentTimeMillis())
+            newOpenCount += found.newOpenCount
+            slotOpenedCount += found.slotOpenedCount
+        }
+        return SyncResult(newOpenCount, slotOpenedCount)
+    }
 
-        // Execute in a single transaction with fresh data to prevent stale overwrites
+    /**
+     * Merge Play [results] into `beta_status` in one transaction over freshly read rows
+     * (ADR-0007), and count the openings they reveal. A scan calls this once per chunk, stamping
+     * [checkedAt] with the time that chunk finished rather than the time the scan began.
+     *
+     * [snapshot] is the pre-scan read the packages were chosen from. A row whose `checkedAt` has
+     * moved since was written by a verified enrollment while the request was in flight, and the
+     * older Play answer must not overwrite it.
+     */
+    private suspend fun persistInstalledResults(
+        results: Map<String, BetaInfo>,
+        appNames: Map<String, String>,
+        snapshot: Map<String, BetaStatusEntity>,
+        checkedAt: Long,
+    ): SyncResult {
         var newOpenCount = 0
         var slotOpenedCount = 0
 
@@ -116,10 +154,10 @@ class BetaRepository @Inject constructor(
             val versionInserts = mutableListOf<BetaVersionEntity>()
 
             for ((pkg, betaInfo) in results) {
-                val app = installed.firstOrNull { it.packageName == pkg } ?: continue
+                val appName = appNames[pkg] ?: continue
                 val existing = freshMap[pkg]
                 // A verified enrollment may have updated this package during the network phase.
-                if (existing?.checkedAt != existingMap[pkg]?.checkedAt) continue
+                if (existing?.checkedAt != snapshot[pkg]?.checkedAt) continue
 
                 if (betaInfo.status == BetaStatus.OPEN && existing?.status != "OPEN") {
                     newOpenCount++
@@ -134,7 +172,7 @@ class BetaRepository @Inject constructor(
                             packageName = pkg,
                             version = betaInfo.version ?: "unknown",
                             versionCode = betaInfo.versionCode,
-                            detectedAt = now,
+                            detectedAt = checkedAt,
                             changelog = betaInfo.changelog,
                         ),
                     )
@@ -143,9 +181,9 @@ class BetaRepository @Inject constructor(
                 entities.add(
                     BetaStatusEntity(
                         packageName = pkg,
-                        appName = app.appName,
+                        appName = appName,
                         status = betaInfo.status.name,
-                        checkedAt = now,
+                        checkedAt = checkedAt,
                         notifiedAt = existing?.notifiedAt,
                         previousStatus = previousStatusAfterSync(betaInfo.status, existing),
                         slotOpenedNotifiedAt = slotNotificationAfterStatus(betaInfo.status, existing),
@@ -234,8 +272,23 @@ class BetaRepository @Inject constructor(
     companion object {
         private const val CACHE_MAX_AGE = 6 * 60 * 60 * 1000L // 6 hours
 
-        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean =
-            existing == null || existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+        /**
+         * Packages per write during a full scan: roughly half a minute of paced requests, so a
+         * stopped scan loses at most that much work while a large device still writes only a
+         * couple of dozen short transactions.
+         */
+        private const val SCAN_CHUNK_SIZE = 25
+
+        /**
+         * A hidden app is not scanned at all: the user has said its status does not matter, and
+         * each check is a paced Play request. Its row keeps the checkedAt of its last check, so
+         * it is stale, and rechecked by the next scan, as soon as it is unhidden.
+         */
+        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean = when {
+            existing == null -> true
+            existing.isHidden -> false
+            else -> existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+        }
 
         private fun slotNotificationAfterStatus(status: BetaStatus, existing: BetaStatusEntity?): Long? =
             if (status == BetaStatus.OPEN) existing?.slotOpenedNotifiedAt else null

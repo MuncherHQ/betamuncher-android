@@ -12,8 +12,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
 import com.betamuncher.app.data.repository.SessionRepository
-import com.betamuncher.app.ui.navigation.BetaMuncherNavGraph
 import com.betamuncher.app.ui.component.PrivacyConsentGate
+import com.betamuncher.app.ui.navigation.BetaMuncherNavGraph
 import com.betamuncher.app.ui.theme.BetaMuncherTheme
 import com.betamuncher.app.util.AnalyticsManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,10 +34,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             BetaMuncherTheme {
-                PrivacyConsentGate(
-                    context = this,
-                    analyticsManager = analyticsManager,
-                ) {
+                PrivacyConsentGate {
                     // The session check decrypts from disk; resolve it off the main thread and
                     // hold a neutral background until it lands, so the nav graph is created once
                     // with the correct start destination (no login/home flash).
@@ -47,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
                     when (val loggedIn = isLoggedIn) {
                         null -> SessionLoadingPlaceholder()
+
                         else -> {
                             val navController = rememberNavController()
                             BetaMuncherNavGraph(

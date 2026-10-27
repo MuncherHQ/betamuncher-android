@@ -1,10 +1,15 @@
 package com.betamuncher.app.ui.screen.home
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.EnrollmentHistoryStore
+import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.EnrollmentSource
+import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
@@ -15,6 +20,7 @@ import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
+import com.betamuncher.core.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +29,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,14 +37,21 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class ViewMode { LIST, GRID }
 
+/** Progress of a running scan. [total] is 0 until the scan knows how many apps it will check. */
+data class RefreshProgress(val checked: Int, val total: Int) {
+    val fraction: Float get() = if (total > 0) checked.toFloat() / total else 0f
+}
+
 sealed interface HomeUiState {
-    data class Loading(val progress: Float = 0f, val checked: Int = 0, val total: Int = 0) : HomeUiState
+    /** Nothing to show yet. A scan's progress is in [HomeViewModel.refreshProgress], not here. */
+    data object Loading : HomeUiState
 
     data class Success(
         val apps: List<AppWithBeta>,
@@ -73,7 +87,7 @@ sealed interface HomeUiState {
     }
 
     data object NeedAuth : HomeUiState
-    data class Error(val message: String) : HomeUiState
+    data class Error(val message: UiMessage) : HomeUiState
 }
 
 @HiltViewModel
@@ -84,14 +98,24 @@ class HomeViewModel @Inject constructor(
     private val sessionRepository: SessionRepository,
     private val syncScheduler: SyncScheduler,
     private val enrollmentService: BetaEnrollmentService,
+    private val enrollmentHistoryStore: EnrollmentHistoryStore,
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading())
+    private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    private val _enrollmentEvents = Channel<EnrollmentEvent>(Channel.BUFFERED)
-    val enrollmentEvents = _enrollmentEvents.receiveAsFlow()
+    /**
+     * Non-null while a scan runs. Kept apart from [uiState] so progress ticks never replace the
+     * list with a loader, and never rebuild [HomeUiState.Success] (and its filtered list) per app.
+     */
+    private val _refreshProgress = MutableStateFlow<RefreshProgress?>(null)
+    val refreshProgress: StateFlow<RefreshProgress?> = _refreshProgress.asStateFlow()
+
+    private val _messages = Channel<UiMessage>(Channel.BUFFERED)
+
+    /** One-shot snackbar messages. */
+    val messages: Flow<UiMessage> = _messages.receiveAsFlow()
 
     /** Packages currently being enrolled/left */
     private val _enrollingPackages = MutableStateFlow<Set<String>>(emptySet())
@@ -110,18 +134,6 @@ class HomeViewModel @Inject constructor(
     private val enrollmentJobs = mutableSetOf<Job>()
 
     init {
-        // Restore saved search/filter state after process death
-        val savedSearchQuery = savedStateHandle.get<String>("searchQuery") ?: ""
-        val savedStatuses = savedStateHandle.get<Array<String>>("selectedStatuses")
-            ?.mapNotNull { name ->
-                try {
-                    BetaStatus.valueOf(name)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            ?.toSet() ?: emptySet()
-
         // Load preferences FIRST, then start Room observer — prevents race where
         // Room emits cached data before sort/view prefs are loaded.
         viewModelScope.launch {
@@ -145,17 +157,7 @@ class HomeViewModel @Inject constructor(
 
             // Now that prefs are loaded, start observing Room
             betaRepository.getAllBetaStatusFlow()
-                .map { entities ->
-                    entities.map { entity ->
-                        AppWithBeta(
-                            packageName = entity.packageName,
-                            appName = entity.appName,
-                            status = entity.status.toBetaStatusOrUnknown(),
-                            checkedAt = entity.checkedAt,
-                            currentVersion = entity.currentVersion,
-                        )
-                    }
-                }
+                .map { entities -> entities.map { it.toAppWithBeta() } }
                 .collect { apps ->
                     val current = _uiState.value
                     // Empty is a real update when the last visible app is hidden. Preserve
@@ -166,13 +168,7 @@ class HomeViewModel @Inject constructor(
                         _uiState.value = if (current is HomeUiState.Success) {
                             current.copy(apps = apps)
                         } else {
-                            HomeUiState.Success(
-                                apps = apps,
-                                searchQuery = savedSearchQuery,
-                                selectedStatuses = savedStatuses,
-                                sortOption = initialSortOption,
-                                viewMode = initialViewMode,
-                            )
+                            restoredSuccess(apps)
                         }
                     }
                 }
@@ -204,50 +200,26 @@ class HomeViewModel @Inject constructor(
                 return@launch
             }
 
-            _uiState.value = HomeUiState.Loading()
+            // Only a screen with nothing to show gets the full-screen loader. A list already on
+            // screen stays, with its scroll position, search and filters, while the scan reports
+            // progress beside it and Room updates the rows as the scan persists them.
+            if (_uiState.value !is HomeUiState.Success) _uiState.value = HomeUiState.Loading
+            _refreshProgress.value = RefreshProgress(checked = 0, total = 0)
             try {
                 val refreshContext = coroutineContext
                 betaRepository.syncAll { checked, total ->
-                    // A Play callback may arrive after enrollment invalidated this session.
-                    _uiState.update {
+                    // A Play callback may arrive after enrollment invalidated this session. The
+                    // check runs inside update so a racing cancellation retries into the throw.
+                    _refreshProgress.update {
                         refreshContext.ensureActive()
-                        HomeUiState.Loading(
-                            progress = if (total > 0) checked.toFloat() / total else 0f,
-                            checked = checked,
-                            total = total,
-                        )
+                        RefreshProgress(checked, total)
                     }
                 }
-                // When all results were cached, Room Flow won't emit (no DB write happened).
-                // Explicitly transition to Success by reading current DB state.
+                // Still nothing on screen: Room's first emission was empty or has not arrived, and
+                // a scan that found everything cached writes nothing to make it emit again.
+                // Read the current rows directly rather than leave the loader up.
                 if (_uiState.value is HomeUiState.Loading) {
-                    val apps = betaRepository.getAllBetaStatuses().map { entity ->
-                        AppWithBeta(
-                            packageName = entity.packageName,
-                            appName = entity.appName,
-                            status = entity.status.toBetaStatusOrUnknown(),
-                            checkedAt = entity.checkedAt,
-                            currentVersion = entity.currentVersion,
-                        )
-                    }
-                    // Preserve search/filter from SavedStateHandle if available
-                    val restoredQuery = savedStateHandle.get<String>("searchQuery") ?: ""
-                    val restoredStatuses = savedStateHandle.get<Array<String>>("selectedStatuses")
-                        ?.mapNotNull { name ->
-                            try {
-                                BetaStatus.valueOf(name)
-                            } catch (_: Exception) {
-                                null
-                            }
-                        }
-                        ?.toSet() ?: emptySet()
-                    _uiState.value = HomeUiState.Success(
-                        apps = apps,
-                        searchQuery = restoredQuery,
-                        selectedStatuses = restoredStatuses,
-                        sortOption = initialSortOption,
-                        viewMode = initialViewMode,
-                    )
+                    _uiState.value = restoredSuccess(betaRepository.getAllBetaStatuses().map { it.toAppWithBeta() })
                 }
                 val currentState = _uiState.value
                 if (currentState is HomeUiState.Success) {
@@ -265,9 +237,18 @@ class HomeViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.value = HomeUiState.Error(
-                    message = e.message ?: "Failed to check betas",
-                )
+                val message = e.message?.let { UiMessage.Plain(it) } ?: UiMessage.Resource(R.string.home_error_check_failed)
+                // A failed rescan does not make the rows on screen wrong, so it must not take
+                // them away either; only a screen with nothing to show becomes the error.
+                if (_uiState.value is HomeUiState.Success) {
+                    _messages.send(message)
+                } else {
+                    _uiState.value = HomeUiState.Error(message)
+                }
+            } finally {
+                // A cancelled scan leaves the indicator to whoever cancelled it: a newer refresh
+                // has already claimed it, and an expired session clears it itself.
+                if (isActive) _refreshProgress.value = null
             }
         }
     }
@@ -276,7 +257,7 @@ class HomeViewModel @Inject constructor(
     fun updateSearchQuery(query: String) {
         val current = _uiState.value
         if (current is HomeUiState.Success) {
-            savedStateHandle["searchQuery"] = query
+            savedStateHandle[KEY_SEARCH_QUERY] = query
             _uiState.value = current.copy(searchQuery = query)
         }
     }
@@ -290,7 +271,7 @@ class HomeViewModel @Inject constructor(
             } else {
                 current.selectedStatuses + status
             }
-            savedStateHandle["selectedStatuses"] = newSet.map { it.name }.toTypedArray()
+            savedStateHandle[KEY_SELECTED_STATUSES] = newSet.map { it.name }.toTypedArray()
             _uiState.value = current.copy(selectedStatuses = newSet)
         }
     }
@@ -321,7 +302,10 @@ class HomeViewModel @Inject constructor(
     fun hideApp(packageName: String) {
         viewModelScope.launch {
             betaRepository.setHidden(packageName, true)
-            analyticsManager.capture("app_hidden", mapOf("package" to packageName))
+            // No package property here or on any other event: the opt-in promises anonymous usage
+            // data, and package names under a persistent ID would profile the user's apps —
+            // including the ones they just chose to hide.
+            analyticsManager.capture("app_hidden")
         }
     }
 
@@ -333,27 +317,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.enroll(packageName)
                 coroutineContext.ensureActive()
-                when (result) {
-                    is EnrollmentResult.Success -> {
-                        betaRepository.recordEnrollmentStatus(packageName, result.status)
-                        _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in beta"))
-                        analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                        delay(2000)
-                        refresh()
-                    }
-
-                    is EnrollmentResult.Error -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
-                    }
-
-                    is EnrollmentResult.RateLimited -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
-                    }
-
-                    is EnrollmentResult.NoCookies -> {
-                        authenticationRequired()
-                    }
-                }
+                publishOutcome(packageName, result, singleEnrollOutcome)
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -367,27 +331,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.leave(packageName)
                 coroutineContext.ensureActive()
-                when (result) {
-                    is EnrollmentResult.Success -> {
-                        betaRepository.recordEnrollmentStatus(packageName, result.status)
-                        _enrollmentEvents.send(EnrollmentEvent.Success("Left beta program"))
-                        analyticsManager.capture("beta_left", mapOf("package" to packageName))
-                        delay(2000)
-                        refresh()
-                    }
-
-                    is EnrollmentResult.Error -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error(result.message))
-                    }
-
-                    is EnrollmentResult.RateLimited -> {
-                        _enrollmentEvents.send(EnrollmentEvent.Error("Please wait a few seconds between actions"))
-                    }
-
-                    is EnrollmentResult.NoCookies -> {
-                        authenticationRequired()
-                    }
-                }
+                publishOutcome(packageName, result, leaveOutcome)
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -400,47 +344,21 @@ class HomeViewModel @Inject constructor(
                 if (packageName in _enrollingPackages.value) continue
                 _enrollingPackages.update { it + packageName }
                 try {
-                    val result = enrollmentService.enroll(packageName)
+                    val first = enrollmentService.enroll(packageName)
                     coroutineContext.ensureActive()
-                    when (result) {
-                        is EnrollmentResult.Success -> {
-                            betaRepository.recordEnrollmentStatus(packageName, result.status)
-                            _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
-                            analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                        }
-
-                        is EnrollmentResult.Error -> {
-                            _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: ${result.message}"))
-                        }
-
-                        is EnrollmentResult.RateLimited -> {
-                            // Shouldn't happen given the inter-package spacing below, but retry once
-                            // as a safety net against clock granularity.
-                            delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
-                            val retry = enrollmentService.enroll(packageName)
-                            coroutineContext.ensureActive()
-                            when (retry) {
-                                is EnrollmentResult.Success -> {
-                                    betaRepository.recordEnrollmentStatus(packageName, retry.status)
-                                    _enrollmentEvents.send(EnrollmentEvent.Success("Enrolled in $packageName"))
-                                    analyticsManager.capture("beta_enrolled", mapOf("package" to packageName))
-                                }
-
-                                is EnrollmentResult.NoCookies -> {
-                                    authenticationRequired()
-                                    return@launchEnrollment
-                                }
-
-                                else -> {
-                                    _enrollmentEvents.send(EnrollmentEvent.Error("$packageName: retry failed"))
-                                }
-                            }
-                        }
-
-                        is EnrollmentResult.NoCookies -> {
-                            authenticationRequired()
-                            return@launchEnrollment
-                        }
+                    val retried = first is EnrollmentResult.RateLimited
+                    val result = if (retried) {
+                        // Shouldn't happen given the inter-package spacing below, but retry once
+                        // as a safety net against clock granularity.
+                        delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
+                        val retry = enrollmentService.enroll(packageName)
+                        coroutineContext.ensureActive()
+                        retry
+                    } else {
+                        first
+                    }
+                    if (!publishOutcome(packageName, result, batchEnrollOutcome(displayName(packageName), retried))) {
+                        return@launchEnrollment
                     }
                 } finally {
                     _enrollingPackages.update { it - packageName }
@@ -448,9 +366,59 @@ class HomeViewModel @Inject constructor(
                 // Derived from the service's own rate limit — never hardcode a second copy.
                 delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
             }
-            delay(2000)
-            refresh()
         }
+    }
+
+    /**
+     * Publishes one enroll/leave outcome. A verified status is persisted at once and the Room flow
+     * updates the row from it, so a success needs no rescan: one used to follow every action, and
+     * swapped the list for a loader each time. Returns false when the session has expired — Home
+     * is then on its way to login, and a batch must stop rather than spend its remaining packages
+     * on requests that cannot succeed.
+     */
+    private suspend fun publishOutcome(packageName: String, result: EnrollmentResult, outcome: OutcomeSpec): Boolean {
+        when (result) {
+            is EnrollmentResult.Success -> {
+                betaRepository.recordEnrollmentStatus(packageName, result.status)
+                // The history screen lists the betas joined from inside the app, and that has to
+                // include the ones the user joined (or left) by hand, not only auto-enroll's.
+                enrollmentHistoryStore.record(packageName, displayName(packageName), outcome.historyStatus, EnrollmentSource.MANUAL)
+                _messages.send(outcome.success)
+                // Anonymous by design, like every event here; see hideApp.
+                analyticsManager.capture(outcome.analyticsEvent)
+            }
+
+            is EnrollmentResult.Error -> _messages.send(outcome.error(result.message))
+
+            is EnrollmentResult.RateLimited -> _messages.send(outcome.rateLimited)
+
+            is EnrollmentResult.NoCookies -> {
+                authenticationRequired()
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * A first [HomeUiState.Success] for [apps]. Search and filters come from [savedStateHandle],
+     * which outlives process death; sort and view mode come from preferences.
+     */
+    private fun restoredSuccess(apps: List<AppWithBeta>) = HomeUiState.Success(
+        apps = apps,
+        searchQuery = savedStateHandle.get<String>(KEY_SEARCH_QUERY) ?: "",
+        selectedStatuses = savedStateHandle.get<Array<String>>(KEY_SELECTED_STATUSES)
+            ?.mapNotNull { name -> BetaStatus.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            .orEmpty(),
+        sortOption = initialSortOption,
+        viewMode = initialViewMode,
+    )
+
+    /** The label the user knows an app by, falling back to the package for one Home does not list. */
+    private fun displayName(packageName: String): String {
+        val apps = (_uiState.value as? HomeUiState.Success)?.apps.orEmpty()
+        return apps.firstOrNull { it.packageName == packageName }?.appName ?: packageName
     }
 
     private fun launchEnrollment(block: suspend CoroutineScope.() -> Unit) {
@@ -470,12 +438,74 @@ class HomeViewModel @Inject constructor(
         val currentJob = currentCoroutineContext().job
         refreshJob?.takeUnless { it === currentJob }?.cancel()
         enrollmentJobs.toList().filterNot { it === currentJob }.forEach { it.cancel() }
+        _refreshProgress.value = null
         _uiState.value = HomeUiState.NeedAuth
-        _enrollmentEvents.send(EnrollmentEvent.Error("Authentication required"))
+        _messages.send(UiMessage.Resource(R.string.home_message_auth_required))
+    }
+
+    private companion object {
+        const val KEY_SEARCH_QUERY = "searchQuery"
+        const val KEY_SELECTED_STATUSES = "selectedStatuses"
     }
 }
 
-sealed interface EnrollmentEvent {
-    data class Success(val message: String) : EnrollmentEvent
-    data class Error(val message: String) : EnrollmentEvent
+/**
+ * What differs between Home's enroll and leave paths when they publish an outcome. Persisting the
+ * verified status and routing an expired session to login are shared, so they cannot drift.
+ */
+private class OutcomeSpec(
+    val analyticsEvent: String,
+    val historyStatus: EnrollmentStatus,
+    val success: UiMessage,
+    val error: (String) -> UiMessage,
+    val rateLimited: UiMessage,
+)
+
+private val singleEnrollOutcome = OutcomeSpec(
+    analyticsEvent = "beta_enrolled",
+    historyStatus = EnrollmentStatus.ENROLLED,
+    success = UiMessage.Resource(R.string.home_message_enrolled),
+    error = { UiMessage.Plain(it) },
+    rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
+)
+
+private val leaveOutcome = OutcomeSpec(
+    analyticsEvent = "beta_left",
+    historyStatus = EnrollmentStatus.LEFT,
+    success = UiMessage.Resource(R.string.home_message_left),
+    error = { UiMessage.Plain(it) },
+    rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
+)
+
+/** A batch names each app, and a failed retry reports only that it failed. */
+private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
+    analyticsEvent = "beta_enrolled",
+    historyStatus = EnrollmentStatus.ENROLLED,
+    success = UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)),
+    error = { message ->
+        if (retried) {
+            UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName))
+        } else {
+            UiMessage.Resource(R.string.home_message_batch_error, listOf(appName, message))
+        }
+    },
+    rateLimited = UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName)),
+)
+
+private fun BetaStatusEntity.toAppWithBeta() = AppWithBeta(
+    packageName = packageName,
+    appName = appName,
+    status = status.toBetaStatusOrUnknown(),
+    checkedAt = checkedAt,
+    currentVersion = currentVersion,
+)
+
+/**
+ * Text for the user, carried as a string resource so the ViewModel holds no English and the
+ * screen resolves it in the current locale. [Plain] is for text that arrives already worded, such
+ * as an enrollment error relayed from the service.
+ */
+sealed interface UiMessage {
+    data class Resource(@StringRes val id: Int, val args: List<Any> = emptyList()) : UiMessage
+    data class Plain(val text: String) : UiMessage
 }

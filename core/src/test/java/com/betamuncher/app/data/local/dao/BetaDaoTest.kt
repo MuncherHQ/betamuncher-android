@@ -198,6 +198,32 @@ class BetaDaoTest {
         assertEquals(setOf("a.open"), dao.getVisibleWithBetas().map { it.packageName }.toSet())
     }
 
+    /**
+     * `NOT IN (:currentPackages)` bound one SQLite variable per installed app, and API 26–30 cap a
+     * statement at 999, so a device with more apps than that crashed every scan. Both sides exceed
+     * the cap here: more apps kept than one statement could bind, and more removed than one
+     * delete chunk holds.
+     */
+    @Test
+    fun `removeUninstalled handles more packages than SQLite binds in one statement`() = runTest {
+        val installed = (1..1_200).map { "com.installed.app$it" }
+        val uninstalled = (1..1_100).map { "com.removed.app$it" }
+        dao.upsertAll((installed + uninstalled).map { entity(it, status = "NONE") })
+
+        dao.removeUninstalled(installed)
+
+        assertEquals(installed.toSet(), dao.getAllPackageNames().toSet())
+    }
+
+    @Test
+    fun `removeUninstalled keeps every row when PackageManager returned nothing`() = runTest {
+        dao.upsertAll(listOf(entity("a.pkg", status = "OPEN"), entity("b.pkg", status = "NONE")))
+
+        dao.removeUninstalled(emptyList())
+
+        assertEquals(setOf("a.pkg", "b.pkg"), dao.getAllPackageNames().toSet())
+    }
+
     @Test
     fun `setHidden hides then getAllVisible drops it`() = runTest {
         dao.upsertAll(listOf(entity("a.pkg", status = "OPEN")))

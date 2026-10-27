@@ -165,13 +165,65 @@ class BetaEnrollmentServiceTest {
             302,
             "",
             "https://play.google.com/apps/testing/com.example.app",
-            isRedirect = true,
+            location = SIGN_IN_URL,
         )
 
         val result = service.enroll("com.example.app")
 
         assertTrue(result is EnrollmentResult.NoCookies)
         coVerify { cookieStore.clear() }
+    }
+
+    // Only a redirect to Google sign-in ends the session. Anything else used to wipe the cookies
+    // too, so a throttled enrollment logged the user out of a session that was still valid.
+
+    @Test
+    fun `beta page redirect to the rate-limit page fails without signing out`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        responses(fakeResponse(302, "", BETA_URL, location = "https://www.google.com/sorry/index?continue=$BETA_URL"))
+
+        assertTrue(service.enroll("com.example.app") is EnrollmentResult.Error)
+
+        coVerify(exactly = 0) { cookieStore.clear() }
+        verify(exactly = 0) { okHttpClient.newCall(match { it.method == "POST" }) }
+    }
+
+    @Test
+    fun `beta page redirect without a Location fails without signing out`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        responses(fakeResponse(302, "", BETA_URL))
+
+        assertTrue(service.enroll("com.example.app") is EnrollmentResult.Error)
+
+        coVerify(exactly = 0) { cookieStore.clear() }
+    }
+
+    @Test
+    fun `verification redirect elsewhere fails without signing out`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        responses(
+            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, "", BETA_URL),
+            fakeResponse(302, "", BETA_URL, location = "https://play.google.com/store/apps/details?id=com.example.app"),
+        )
+
+        assertTrue(service.enroll("com.example.app") is EnrollmentResult.Error)
+
+        coVerify(exactly = 0) { cookieStore.clear() }
+    }
+
+    @Test
+    fun `verification redirect to sign-in clears expired cookies`() = runTest {
+        every { cookieStore.getCookies() } returns "expired_after_post"
+        responses(
+            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, "", BETA_URL),
+            fakeResponse(302, "", BETA_URL, location = SIGN_IN_URL),
+        )
+
+        assertEquals(EnrollmentResult.NoCookies, service.enroll("com.example.app"))
+
+        coVerify(exactly = 1) { cookieStore.clear() }
     }
 
     @Test
@@ -226,7 +278,7 @@ class BetaEnrollmentServiceTest {
                 every { execute() } answers {
                     val body = if (request.method == "POST") {
                         ""
-                    } else if (request.url.toString() == BETA_URL) {
+                    } else if (request.url.pathSegments.last() == "com.example.app") {
                         when (originalGetCount.incrementAndGet()) {
                             1 -> "CSRFToken: 'tok'"
 
@@ -342,6 +394,31 @@ class BetaEnrollmentServiceTest {
         assertEquals("1", parsed.getJSONArray(0).getString(1))
     }
 
+    /**
+     * Verification parses the page with BetaHtmlParser, which only reads English. The POST and the
+     * verification GET are derived from the page request, so all three must carry the pin.
+     */
+    @Test
+    fun `every enrollment request asks Play for the English testing page`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        val sentRequests = mutableListOf<Request>()
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(capture(sentRequests)) } returns call
+        every { call.execute() } returnsMany listOf(
+            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, "", BETA_URL),
+            fakeResponse(200, "You are a tester", BETA_URL),
+        )
+
+        assertEquals(EnrollmentResult.Success(BetaStatus.ENROLLED), service.enroll("com.example.app"))
+
+        assertEquals(listOf("GET", "POST", "GET"), sentRequests.map { it.method })
+        sentRequests.forEach { request ->
+            assertEquals("$BETA_URL?hl=en", request.url.toString())
+            assertEquals("en-US,en;q=0.9", request.header("Accept-Language"))
+        }
+    }
+
     @Test
     fun `demo mode is inactive by default so enroll still requires real cookies`() = runTest {
         every { cookieStore.getCookies() } returns null
@@ -357,7 +434,7 @@ class BetaEnrollmentServiceTest {
             service = BetaEnrollmentService(okHttpClient, cookieStore, BetaHtmlParser())
             responses(
                 fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
-                fakeResponse(code, "", BETA_URL, isRedirect = true),
+                fakeResponse(code, "", BETA_URL, location = SIGN_IN_URL),
             )
 
             assertEquals(EnrollmentResult.NoCookies, service.enroll("com.example.app"))
@@ -487,7 +564,7 @@ class BetaEnrollmentServiceTest {
         every { call.execute() } returnsMany responses.toList()
     }
 
-    private fun fakeResponse(code: Int, body: String, finalUrl: String, isRedirect: Boolean = false, location: String? = null): Response {
+    private fun fakeResponse(code: Int, body: String, finalUrl: String, location: String? = null): Response {
         val request = Request.Builder().url(finalUrl).build()
         return Response.Builder()
             .request(request)
@@ -496,8 +573,8 @@ class BetaEnrollmentServiceTest {
             .message(if (code in 200..299) "OK" else "Error")
             .body(body.toResponseBody("text/html".toMediaType()))
             .apply {
-                if (location != null || isRedirect) {
-                    header("Location", location ?: "https://accounts.google.com/signin")
+                if (location != null) {
+                    header("Location", location)
                 }
             }
             .build()
@@ -505,5 +582,6 @@ class BetaEnrollmentServiceTest {
 
     companion object {
         private const val BETA_URL = "https://play.google.com/apps/testing/com.example.app"
+        private const val SIGN_IN_URL = "https://accounts.google.com/ServiceLogin?service=googleplay"
     }
 }

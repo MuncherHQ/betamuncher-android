@@ -10,8 +10,8 @@ gated**: wishlist monitoring, auto-enrollment, batch enroll, and enrollment hist
 build. See [ADR-0012](docs/adr/0012-retire-the-paywall.md) for why the earlier open-core split was
 retired.
 
-Two build flavors exist, and they differ **only in which third-party SDKs they link** — never in
-features:
+Two build flavors exist. They differ in which third-party SDKs they link and, for Play policy, in
+whether external funding links ship — **never in features**:
 
 | | `fdroid` (`assembleFdroid*`) | `play` (`assemblePlay*`) |
 | --- | --- | --- |
@@ -34,18 +34,23 @@ Status is determined by scraping Google Play's beta testing HTML (`/apps/testing
 
 ## Features
 
-- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps
+- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps, including
+  preinstalled apps Play has updated (Gmail, Maps, Chrome)
 - **Search & filter** — Search by name or package; filter by status
 - **Sort** — By status, name (A–Z / Z–A), or recently checked
 - **Grid/list view** — Toggle layouts from the top bar
 - **One-click enrollment** — Opens the Play beta page in your browser (default)
 - **In-app enrollment** — (Experimental, Settings) Enroll or leave a single app without the browser
-- **Enroll all** — In-app batch enroll for open betas (Settings → in-app enrollment), with browser
-  fallback when that toggle is off
-- **Wishlist** — Monitor betas for apps you have not installed
-- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default)
-- **Enrollment history** — Record of in-app enrollments
+- **Enroll all** — In-app batch enroll for every open beta, in list and grid views; shown only
+  while in-app enrollment is on (Settings)
+- **Wishlist** — Monitor betas for apps you have not installed; add one by package name or by
+  pasting its Play link
+- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default), with a notification
+  for each beta it joins
+- **Enrollment history** — Record of in-app enrollments and leaves, manual and automatic
 - **Slot-opening notifications** — Alert when a full/closed beta opens slots
+- **Sign-in reminder** — One notification when Google stops accepting your session, so background
+  checks never stop silently
 - **App hide list** — Long-press to hide apps from the main list
 - **Version changelog** — Track beta version changes per app
 - **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
@@ -98,8 +103,12 @@ Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
 # Verify the F-Droid flavor links no tracker or proprietary billing
 ./gradlew :app:verifyFdroidFlavorIsClean
 
-# Unit tests (JVM + Robolectric, all under core/src/test/)
+# Unit tests (JVM + Robolectric): core logic in core/src/test/, Play-only code in app/src/testPlay/
 ./gradlew :core:testDebugUnitTest
+./gradlew :app:testPlayDebugUnitTest
+
+# Static analysis (detekt + ktlint) — blocking in CI
+./gradlew staticAnalysis
 
 # Lint
 ./gradlew lint
@@ -182,9 +191,10 @@ The F-Droid APK never links Sentry, PostHog, or Play Billing. Play builds skip S
 Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
 
 Your Google sign-in happens in an in-app browser restricted to Google-owned https origins, with the
-origin shown above the page at all times. Session cookies are copied into encrypted device storage
-and the browser's own cookies, cache, and history are wiped immediately afterwards. They are never
-uploaded. The full threat model, and why a Chrome Custom Tab cannot be used, is in
+origin shown above the page at all times. The browser's own cookies, cache, and history are wiped
+the moment the session is captured, and the session is kept only in encrypted device storage —
+never written anywhere unencrypted, and never uploaded. The full threat model, and why a Chrome
+Custom Tab cannot be used, is in
 [SECURITY.md](SECURITY.md#sign-in-surface).
 
 Optional keys (gitignored `local.properties`):

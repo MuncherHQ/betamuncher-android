@@ -47,6 +47,20 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :core:testDebugUnitTest
 
+      # A tag can point at a commit build.yml never vetted — pushed straight to a branch, or
+      # tagged before its checks finished — so the release runs the tests and static analysis
+      # itself instead of assuming they passed. :app owns the flavor-specific sources
+      # (src/fdroid/di/*, src/play/analytics/*, src/play/donation/*) that :core's tests cannot
+      # reach, PlayDonationManager among them.
+      - name: Run app unit tests (F-Droid flavor)
+        run: ./gradlew :app:testFdroidDebugUnitTest
+
+      - name: Run app unit tests (Play flavor)
+        run: ./gradlew :app:testPlayDebugUnitTest
+
+      - name: Run detekt and ktlint
+        run: ./gradlew staticAnalysis
+
       # The F-Droid APK is the release asset, so its no-tracker/no-billing claim is verified
       # before it is published, not after.
       - name: Verify F-Droid flavor links no proprietary SDK
@@ -83,8 +97,8 @@ jobs:
             Attached: **fdroid flavor** release APK — no Sentry, no PostHog, no Play Billing.
 
             Every feature is in this build. BetaMuncher has no paid tier (see ADR-0012); the
-            `play` flavor differs only by adding opt-in crash reporting/analytics and the
-            in-app tip jar.
+            `play` flavor adds opt-in crash reporting/analytics and the in-app tip jar, and
+            leaves out the external funding links this build carries (see ADR-0014).
 
             **Signing:** this CI asset is built without a release keystore, so it is **not
             signed for install**. Prefer F-Droid (builds and signs from source) or a locally

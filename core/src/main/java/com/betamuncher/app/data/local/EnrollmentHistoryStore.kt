@@ -2,6 +2,7 @@ package com.betamuncher.app.data.local
 
 import android.content.Context
 import com.betamuncher.app.data.model.EnrollmentRecord
+import com.betamuncher.app.data.model.EnrollmentSource
 import com.betamuncher.app.data.model.EnrollmentStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -10,13 +11,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Rolling log of the most recent [MAX_RECORDS] in-app enrollments.
+ * Rolling log of the most recent [MAX_RECORDS] in-app enroll and leave actions, manual and automatic.
  *
  * Deliberately *not* a Room table: this is a capped, append-only display log with no queries, no
  * relations, and no migration story worth a schema version. Preferences DataStore is the settings
@@ -24,9 +26,7 @@ import javax.inject.Singleton
  * SharedPreferences file is the least machinery that fits.
  */
 @Singleton
-class EnrollmentHistoryStore @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class EnrollmentHistoryStore @Inject constructor(@ApplicationContext private val context: Context) {
     // SharedPreferences reads its backing file on first access, on the calling thread. Hilt
     // constructs singletons on whichever thread injects first — often main — so both the handle
     // and the initial parse are deferred until something actually collects or records.
@@ -38,7 +38,17 @@ class EnrollmentHistoryStore @Inject constructor(
 
     val history: Flow<List<EnrollmentRecord>> = _history.onStart { ensureLoaded() }
 
-    suspend fun record(packageName: String, appName: String, status: EnrollmentStatus) {
+    /**
+     * Appends a verified action. [source] defaults to [EnrollmentSource.AUTOMATIC] because
+     * auto-enroll was the only writer before manual actions were recorded; records persisted
+     * without a source load the same way, which is accurate for every one of them.
+     */
+    suspend fun record(
+        packageName: String,
+        appName: String,
+        status: EnrollmentStatus,
+        source: EnrollmentSource = EnrollmentSource.AUTOMATIC,
+    ) {
         withContext(Dispatchers.IO) {
             ensureLoaded()
             val record = EnrollmentRecord(
@@ -46,6 +56,7 @@ class EnrollmentHistoryStore @Inject constructor(
                 appName = appName,
                 enrolledAt = Instant.now(),
                 status = status,
+                source = source,
             )
             val updated = (listOf(record) + _history.value)
                 .distinctBy { "${it.packageName}:${it.enrolledAt.toEpochMilli()}:${it.status}" }
@@ -64,25 +75,30 @@ class EnrollmentHistoryStore @Inject constructor(
 
     private fun readAll(): List<EnrollmentRecord> {
         val raw = prefs.getString(KEY_RECORDS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val obj = array.getJSONObject(index)
-                    add(
-                        EnrollmentRecord(
-                            packageName = obj.getString("packageName"),
-                            appName = obj.getString("appName"),
-                            enrolledAt = Instant.ofEpochMilli(obj.getLong("enrolledAt")),
-                            status = EnrollmentStatus.valueOf(obj.getString("status")),
-                        ),
-                    )
-                }
-            }
-        } catch (_: Exception) {
+        val array = try {
+            JSONArray(raw)
+        } catch (_: JSONException) {
             // A corrupt or partially written blob costs the user a display-only log, so it is
             // dropped rather than propagated. Nothing downstream depends on this data.
-            emptyList()
+            return emptyList()
+        }
+        // An unreadable record — a status this build no longer has, a missing field — is skipped
+        // on its own rather than taking the rest of the log down with it.
+        return (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.toRecordOrNull() }
+    }
+
+    private fun JSONObject.toRecordOrNull(): EnrollmentRecord? {
+        val status = EnrollmentStatus.entries.firstOrNull { it.name == optString("status") } ?: return null
+        return try {
+            EnrollmentRecord(
+                packageName = getString("packageName"),
+                appName = getString("appName"),
+                enrolledAt = Instant.ofEpochMilli(getLong("enrolledAt")),
+                status = status,
+                source = EnrollmentSource.entries.firstOrNull { it.name == optString("source") } ?: EnrollmentSource.AUTOMATIC,
+            )
+        } catch (_: JSONException) {
+            null
         }
     }
 
@@ -94,7 +110,8 @@ class EnrollmentHistoryStore @Inject constructor(
                     .put("packageName", record.packageName)
                     .put("appName", record.appName)
                     .put("enrolledAt", record.enrolledAt.toEpochMilli())
-                    .put("status", record.status.name),
+                    .put("status", record.status.name)
+                    .put("source", record.source.name),
             )
         }
         prefs.edit().putString(KEY_RECORDS, array.toString()).apply()

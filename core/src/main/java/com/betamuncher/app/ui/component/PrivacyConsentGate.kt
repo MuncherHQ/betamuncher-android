@@ -1,47 +1,23 @@
 package com.betamuncher.app.ui.component
 
-import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.datastore.preferences.core.edit
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.betamuncher.app.data.local.PreferencesKeys
-import com.betamuncher.app.data.local.settingsDataStore
-import com.betamuncher.app.util.AnalyticsManager
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
+/**
+ * Shows the first-run privacy dialog until the user has answered it, and [content] after.
+ *
+ * Draws nothing while the stored answer is still being read — the same neutral hold MainActivity
+ * uses for its session check — so neither the dialog nor the app can flash before it is known.
+ */
 @Composable
-fun PrivacyConsentGate(
-    context: Context,
-    analyticsManager: AnalyticsManager,
-    content: @Composable () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    // Hoist the flow with remember so the map operator isn't re-invoked on every recomposition.
-    val consentFlow = remember(context) {
-        context.settingsDataStore.data
-            .map { prefs -> prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] ?: false }
-    }
-    val consentCompleted by consentFlow.collectAsStateWithLifecycle(initialValue = false)
+fun PrivacyConsentGate(viewModel: PrivacyConsentViewModel = hiltViewModel(), content: @Composable () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-    if (!consentCompleted) {
-        PrivacyConsentDialog(
-            onAccept = { crashReporting, analytics, crowdsource ->
-                scope.launch {
-                    context.settingsDataStore.edit { prefs ->
-                        prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
-                        prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = crashReporting
-                        prefs[PreferencesKeys.ANALYTICS_ENABLED] = analytics
-                        prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = crowdsource
-                    }
-                    analyticsManager.setConsent(crashReporting, analytics)
-                }
-            },
-        )
-    } else {
-        content()
+    when (state) {
+        PrivacyConsentState.LOADING -> Unit
+        PrivacyConsentState.REQUIRED -> PrivacyConsentDialog(onAccept = viewModel::accept)
+        PrivacyConsentState.COMPLETED -> content()
     }
 }

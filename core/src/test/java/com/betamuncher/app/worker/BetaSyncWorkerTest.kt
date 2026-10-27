@@ -15,6 +15,7 @@ import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
+import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.repository.BetaRepository
@@ -32,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -108,6 +110,7 @@ class BetaSyncWorkerTest {
         every { notificationHelper.showNewBetasNotification(any()) } returns true
         every { notificationHelper.showSlotOpenedNotification(any()) } returns true
         every { notificationHelper.showWishlistOpenNotification(any()) } returns true
+        every { notificationHelper.showSignInReminder() } returns true
         DemoMode.reset()
     }
 
@@ -387,6 +390,7 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 0) { notificationHelper.showNewBetasNotification(any()) }
         coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
         coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showAutoEnrolledNotification(any()) }
         assertNull(db.betaDao().getByPackage("com.slot")!!.slotOpenedNotifiedAt)
         assertNull(wishlistDao.getByPackage("com.wish")!!.notifiedAt)
     }
@@ -410,7 +414,7 @@ class BetaSyncWorkerTest {
         db.betaDao().upsertAll(listOf(slotOpened("com.shared")))
         wishlistDao.upsert(WishlistEntity(packageName = "com.shared", addedAt = 1, currentStatus = "OPEN"))
         coEvery { autoEnrollService.enroll("com.shared") } coAnswers {
-            // Successful enrollment commits ENROLLED before the captured opening is announced.
+            // Successful enrollment commits ENROLLED before any alert is assembled.
             db.betaDao().upsertAll(listOf(db.betaDao().getByPackage("com.shared")!!.copy(status = "ENROLLED")))
             wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "ENROLLED"))
             Result.success(Unit)
@@ -420,14 +424,93 @@ class BetaSyncWorkerTest {
 
         assertNull(db.betaDao().getByPackage("com.shared")!!.slotOpenedNotifiedAt)
         assertNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
-        coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
 
         settings(notificationsEnabled = true, autoEnrollEnabled = false)
         wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "OPEN"))
         worker().doWork()
 
-        coVerify(exactly = 2) { notificationHelper.showWishlistOpenNotification(any()) }
+        coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
         assertNotNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
+    }
+
+    @Test
+    fun `an opening auto-enroll joins is not announced as open`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        // NONE -> OPEN is both a new open beta and a slot opening, so it sits in both queues.
+        db.betaDao().upsertAll(listOf(slotOpened("com.slot").copy(previousStatus = "NONE", notifiedAt = null)))
+        wishlistDao.upsert(WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll(any()) } coAnswers {
+            // What a verified success persists through BetaRepository.recordEnrollmentStatus.
+            val pkg = firstArg<String>()
+            db.betaDao().getByPackage(pkg)?.let { db.betaDao().upsertAll(listOf(it.copy(status = "ENROLLED"))) }
+            wishlistDao.getByPackage(pkg)?.let { wishlistDao.upsert(it.copy(currentStatus = "ENROLLED")) }
+            Result.success(Unit)
+        }
+
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.slot") }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.wish") }
+        // "Enroll now!" for a beta the user was just enrolled in is wrong on its face.
+        coVerify(exactly = 0) { notificationHelper.showNewBetasNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+    }
+
+    @Test
+    fun `a joined opening is left out of alerts even if its row still reads OPEN`() = runTest {
+        // The exclusion must not depend on how AutoEnrollService persists its verified status:
+        // the default stub here reports success without touching the database.
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.joined"), slotOpened("com.failed")))
+        wishlistDao.upsert(WishlistEntity(packageName = "com.joined", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll("com.failed") } returns Result.failure(IOException("nope"))
+
+        val announced = slot<List<BetaStatusEntity>>()
+        every { notificationHelper.showSlotOpenedNotification(capture(announced)) } returns true
+
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+        assertEquals(listOf("com.failed"), announced.captured.map { it.packageName })
+        coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
+        // Left out of the alert, so left unstamped; the failed opening was announced and stamped.
+        assertNull(db.betaDao().getByPackage("com.joined")!!.slotOpenedNotifiedAt)
+        assertNotNull(db.betaDao().getByPackage("com.failed")!!.slotOpenedNotifiedAt)
+    }
+
+    @Test
+    fun `successful auto-enrollments get their own notification naming each app`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(
+            listOf(slotOpened("com.slot").copy(appName = "Slot App"), slotOpened("com.failed")),
+        )
+        wishlistDao.upsert(WishlistEntity(packageName = "com.wish", appName = "Wish", addedAt = 1, currentStatus = "OPEN"))
+        // A wishlist entry may not have a label yet; its package name stands in.
+        wishlistDao.upsert(WishlistEntity(packageName = "com.unlabelled", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll("com.failed") } returns Result.failure(IOException("nope"))
+
+        val joined = slot<List<String>>()
+        every { notificationHelper.showAutoEnrolledNotification(capture(joined)) } returns true
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(any()) }
+        assertEquals(setOf("Slot App", "Wish", "com.unlabelled"), joined.captured.toSet())
+        assertEquals(3, joined.captured.size)
+    }
+
+    @Test
+    fun `a beta joined through both lists is named once, by its installed label`() = runTest {
+        settings(notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.shared").copy(appName = "Installed Label")))
+        wishlistDao.upsert(
+            WishlistEntity(packageName = "com.shared", appName = "Wishlist Label", addedAt = 1, currentStatus = "OPEN"),
+        )
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(listOf("Installed Label")) }
     }
 
     @Test
@@ -469,6 +552,7 @@ class BetaSyncWorkerTest {
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
         assertNotNull(db.betaDao().getByPackage("com.failed")!!.slotOpenedNotifiedAt)
         assertNotNull(wishlistDao.getByPackage("com.limited")!!.notifiedAt)
+        coVerify(exactly = 0) { notificationHelper.showAutoEnrolledNotification(any()) }
 
         coEvery { autoEnrollService.enroll("com.failed") } coAnswers {
             db.betaDao().upsertAll(listOf(db.betaDao().getByPackage("com.failed")!!.copy(status = "ENROLLED")))
@@ -486,6 +570,8 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 2) { autoEnrollService.enroll("com.limited") }
         coVerify(exactly = 1) { notificationHelper.showSlotOpenedNotification(any()) }
         coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
+        // The run that finally joined both says so, once.
+        coVerify(exactly = 1) { notificationHelper.showAutoEnrolledNotification(listOf("com.failed", "com.limited")) }
         assertEquals("ENROLLED", db.betaDao().getByPackage("com.failed")!!.status)
         assertEquals("ENROLLED", wishlistDao.getByPackage("com.limited")!!.currentStatus)
     }
@@ -572,6 +658,102 @@ class BetaSyncWorkerTest {
         coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
     }
 
+    // ------------------------------------------------------------- lost session
+
+    @Test
+    fun `a lost session ends the run without a retry or any further work`() = runTest {
+        settings(consentCompleted = true, crowdsourceEnabled = true, notificationsEnabled = true, autoEnrollEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.slot")))
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        // BetaChecker has already cleared the cookies, so no retry can succeed before the user
+        // signs in again. The attempt budget must not be spent finding that out three times.
+        assertEquals(ListenableWorker.Result.failure(), worker(runAttemptCount = 0).doWork())
+
+        coVerify(exactly = 0) { backendSyncService.sync(any()) }
+        coVerify(exactly = 0) { autoEnrollService.enroll(any()) }
+        coVerify(exactly = 0) { notificationHelper.showSlotOpenedNotification(any()) }
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `a session lost during the wishlist scan is handled the same way`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncWishlist(any()) } throws AuthenticationRequiredException()
+
+        assertEquals(ListenableWorker.Result.failure(), worker().doWork())
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `the sign-in reminder is posted once per lost session`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        worker().doWork()
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+        assertEquals(true, signInReminderPosted())
+    }
+
+    @Test
+    fun `a sync Play accepts re-arms the reminder for the next lost session`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        worker().doWork()
+
+        // Only a fresh sign-in gets a later scan past Play.
+        coEvery { betaRepository.syncAll(any()) } returns SyncResult(0, 0)
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+        worker().doWork()
+
+        assertNull(signInReminderPosted())
+        // A reminder left on screen by a user who signed in from the launcher is withdrawn, once.
+        coVerify(exactly = 1) { notificationHelper.cancelSignInReminder() }
+
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        worker().doWork()
+
+        coVerify(exactly = 2) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `no sign-in reminder when the user turned notifications off`() = runTest {
+        settings(notificationsEnabled = false)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+
+        assertEquals(ListenableWorker.Result.failure(), worker().doWork())
+
+        coVerify(exactly = 0) { notificationHelper.showSignInReminder() }
+        // Nothing was shown, so nothing was consumed: turning notifications back on while still
+        // signed out delivers the reminder on the next run.
+        assertNull(signInReminderPosted())
+
+        settings(notificationsEnabled = true)
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showSignInReminder() }
+    }
+
+    @Test
+    fun `a sign-in reminder Android refuses to post stays pending`() = runTest {
+        settings(notificationsEnabled = true)
+        coEvery { betaRepository.syncAll(any()) } throws AuthenticationRequiredException()
+        every { notificationHelper.showSignInReminder() } returns false
+
+        worker().doWork()
+        assertNull(signInReminderPosted())
+
+        every { notificationHelper.showSignInReminder() } returns true
+        worker().doWork()
+        worker().doWork()
+
+        coVerify(exactly = 2) { notificationHelper.showSignInReminder() }
+        assertEquals(true, signInReminderPosted())
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private fun worker(runAttemptCount: Int = 0): BetaSyncWorker {
@@ -609,6 +791,8 @@ class BetaSyncWorkerTest {
     private suspend fun clearSettings() {
         settingsDataStore.edit { it.clear() }
     }
+
+    private suspend fun signInReminderPosted(): Boolean? = settingsDataStore.data.first()[PreferencesKeys.SIGN_IN_REMINDER_POSTED]
 
     private suspend fun seedUploadableBeta() {
         db.betaDao().upsertAll(listOf(beta("com.open", "OPEN")))

@@ -3,6 +3,7 @@ package com.betamuncher.app.data.remote
 import com.betamuncher.app.data.local.EnrollmentHistoryStore
 import com.betamuncher.app.data.local.dao.BetaDao
 import com.betamuncher.app.data.local.dao.WishlistDao
+import com.betamuncher.app.data.model.EnrollmentSource
 import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.util.AnalyticsManager
@@ -39,8 +40,10 @@ class AutoEnrollService @Inject constructor(
                 packageName = packageName,
                 appName = resolveAppName(packageName),
                 status = EnrollmentStatus.ENROLLED,
+                source = EnrollmentSource.AUTOMATIC,
             )
-            analyticsManager.capture("auto_enroll_completed", mapOf("package" to packageName))
+            // No package property: the analytics opt-in promises anonymous usage data.
+            analyticsManager.capture("auto_enroll_completed")
             Result.success(Unit)
         }
 

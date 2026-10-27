@@ -10,7 +10,9 @@ import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
+import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.app.worker.SyncScheduler
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -18,9 +20,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -64,7 +68,9 @@ class SettingsViewModelTest {
     private val syncScheduler = mockk<SyncScheduler>(relaxed = true)
     private val analyticsManager = mockk<AnalyticsManager>(relaxed = true)
     private val sessionRepository = mockk<SessionRepository>(relaxed = true)
-    private val deletionScheduler = mockk<DeviceDataDeletionScheduler>(relaxed = true)
+    private val deletionScheduler = mockk<DeviceDataDeletionScheduler>(relaxed = true).also {
+        every { it.observeStatus() } returns flowOf(DeviceDataDeletionStatus.NONE)
+    }
     private val donationManager = mockk<DonationManager>(relaxed = true).also {
         every { it.tiers } returns flowOf(emptyList())
         every { it.messages } returns emptyFlow()
@@ -166,6 +172,35 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun `deletion progress under the crowdsource toggle follows the scheduler`() = runTest {
+        // A started deletion blocks uploads until it lands, so Settings has to show one that is
+        // still running, and one that stopped, rather than letting sharing silently stay off.
+        val status = MutableStateFlow(DeviceDataDeletionStatus.NONE)
+        every { deletionScheduler.observeStatus() } returns status
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.deviceDataDeletionStatus.collect {}
+        }
+
+        assertEquals(DeviceDataDeletionStatus.NONE, viewModel.deviceDataDeletionStatus.value)
+
+        status.value = DeviceDataDeletionStatus.PENDING
+        assertEquals(DeviceDataDeletionStatus.PENDING, viewModel.deviceDataDeletionStatus.value)
+
+        status.value = DeviceDataDeletionStatus.FAILED
+        assertEquals(DeviceDataDeletionStatus.FAILED, viewModel.deviceDataDeletionStatus.value)
+    }
+
+    @Test
+    fun `retrying a stalled deletion requests it again`() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.retryDeviceDataDeletion()
+
+        verify(exactly = 1) { deletionScheduler.requestDeletion() }
+    }
+
+    @Test
     fun `external funding links are passed through from the binding untouched`() = runTest {
         // The channel decides this, not the ViewModel: the fdroid binding supplies links and the
         // play binding supplies none (ADR-0014). The ViewModel must not filter or reorder them.
@@ -176,6 +211,19 @@ class SettingsViewModelTest {
         every { donationManager.externalLinks } returns links
 
         assertEquals(links, viewModel().externalLinks)
+    }
+
+    @Test
+    fun `logout stops background checks before clearing the session`() = runTest {
+        var completed = false
+
+        viewModel().logout { completed = true }
+
+        coVerifyOrder {
+            syncScheduler.cancelPeriodicSync()
+            sessionRepository.logout()
+        }
+        assertTrue(completed)
     }
 
     private suspend fun givenPreviouslyCrowdsourcing() {

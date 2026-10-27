@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -48,8 +49,11 @@ internal fun HomeTopBar(
             if (viewMode != null) {
                 IconButton(onClick = onViewModeChanged) {
                     Icon(
-                        if (viewMode == ViewMode.LIST) Icons.Outlined.GridView
-                        else Icons.Outlined.ViewList,
+                        if (viewMode == ViewMode.LIST) {
+                            Icons.Outlined.GridView
+                        } else {
+                            Icons.Outlined.ViewList
+                        },
                         contentDescription = stringResource(R.string.home_toggle_view),
                     )
                 }
@@ -65,7 +69,7 @@ internal fun HomeTopBar(
                 ) {
                     SortOption.entries.forEach { option ->
                         DropdownMenuItem(
-                            text = { Text(option.displayName) },
+                            text = { Text(stringResource(option.labelRes())) },
                             onClick = {
                                 onSortChanged(option)
                                 showSortMenu = false
@@ -94,4 +98,12 @@ internal fun HomeTopBar(
         },
         scrollBehavior = scrollBehavior,
     )
+}
+
+@StringRes
+private fun SortOption.labelRes(): Int = when (this) {
+    SortOption.STATUS -> R.string.home_sort_status
+    SortOption.NAME_ASC -> R.string.home_sort_name_asc
+    SortOption.NAME_DESC -> R.string.home_sort_name_desc
+    SortOption.RECENTLY_CHECKED -> R.string.home_sort_recently_checked
 }

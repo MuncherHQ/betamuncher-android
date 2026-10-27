@@ -17,7 +17,4 @@ interface BetaVersionDao {
 
     @Insert
     suspend fun insertAll(versions: List<BetaVersionEntity>)
-
-    @Query("SELECT * FROM beta_versions WHERE packageName = :pkg ORDER BY versionCode DESC LIMIT 1")
-    suspend fun getLatestVersion(pkg: String): BetaVersionEntity?
 }

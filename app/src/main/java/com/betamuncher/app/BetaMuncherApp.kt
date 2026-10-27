@@ -5,8 +5,10 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.settingsDataStore
+import com.betamuncher.app.data.remote.PlayHttpConstants
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.NotificationHelper
+import com.betamuncher.app.worker.DeviceDataDeletionScheduler
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +19,9 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
-class BetaMuncherApp : Application(), Configuration.Provider {
+class BetaMuncherApp :
+    Application(),
+    Configuration.Provider {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -28,6 +32,9 @@ class BetaMuncherApp : Application(), Configuration.Provider {
     @Inject
     lateinit var analyticsManager: AnalyticsManager
 
+    @Inject
+    lateinit var deviceDataDeletionScheduler: DeviceDataDeletionScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override val workManagerConfiguration: Configuration
@@ -37,12 +44,28 @@ class BetaMuncherApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Remembers the app context only; the Play User-Agent the last login persisted is read
+        // lazily by the first request. Never loads the WebView provider.
+        PlayHttpConstants.init(this)
         notificationHelper.createChannel()
         // Must not start any analytics SDK: consent has not been read yet, and Sentry/PostHog
         // both transmit on init (session envelope / remote-config fetch) regardless of any
-        // event-level filter. The pro implementation defers SDK startup to setConsent() below.
+        // event-level filter. The play implementation (RealAnalyticsManager) defers SDK startup to
+        // setConsent() below; the fdroid binding links no SDK at all.
         analyticsManager.initialize()
         loadPreferencesAndObserve()
+        resumePendingDeviceDataDeletion()
+    }
+
+    /**
+     * A crowdsource deletion the worker gave up on keeps uploads blocked, and nothing else would
+     * ever run it again — so every start re-queues it. Off the main thread: the check reads
+     * DataStore, and enqueueing may be what initialises WorkManager.
+     */
+    private fun resumePendingDeviceDataDeletion() {
+        appScope.launch(Dispatchers.IO) {
+            deviceDataDeletionScheduler.resumeIfPending()
+        }
     }
 
     private fun loadPreferencesAndObserve() {

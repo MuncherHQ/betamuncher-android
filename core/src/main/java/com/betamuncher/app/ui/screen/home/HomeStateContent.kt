@@ -3,6 +3,7 @@ package com.betamuncher.app.ui.screen.home
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,17 +31,18 @@ import com.betamuncher.app.ui.component.EmptyStateLayout
 import com.betamuncher.app.ui.component.EmptyStateText
 import com.betamuncher.core.R
 
+/** First load only: nothing is on screen yet, so the scan's progress takes the whole screen. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun LoadingContent(progress: Float, checked: Int, total: Int, modifier: Modifier = Modifier) {
+internal fun LoadingContent(progress: RefreshProgress?, modifier: Modifier = Modifier) {
     val animatedProgress by animateFloatAsState(
-        targetValue = progress,
+        targetValue = progress?.fraction ?: 0f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "progress",
     )
 
     EmptyStateLayout(modifier) {
-        if (total > 0) {
+        if (progress != null && progress.total > 0) {
             Text(
                 text = stringResource(R.string.home_loading_checking),
                 style = MaterialTheme.typography.titleMedium,
@@ -48,7 +50,7 @@ internal fun LoadingContent(progress: Float, checked: Int, total: Int, modifier:
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.home_loading_apps_count, checked, total),
+                text = stringResource(R.string.home_loading_apps_count, progress.checked, progress.total),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -70,6 +72,49 @@ internal fun LoadingContent(progress: Float, checked: Int, total: Int, modifier:
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+    }
+}
+
+/**
+ * A rescan's progress, shown above a list that stays on screen. Rescans used to swap the whole
+ * list for [LoadingContent], which threw away the user's scroll position on every refresh.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RefreshProgressBar(progress: RefreshProgress, modifier: Modifier = Modifier) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.fraction,
+        animationSpec = spring(stiffness = Spring.StiffnessLow),
+        label = "refreshProgress",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        if (progress.total > 0) {
+            LinearWavyProgressIndicator(
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        } else {
+            LinearWavyProgressIndicator(
+                modifier = Modifier.fillMaxWidth(),
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = if (progress.total > 0) {
+                stringResource(R.string.home_refresh_progress, progress.checked, progress.total)
+            } else {
+                stringResource(R.string.home_loading_preparing)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

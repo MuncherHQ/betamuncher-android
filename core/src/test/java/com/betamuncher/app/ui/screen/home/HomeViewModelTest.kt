@@ -2,8 +2,11 @@ package com.betamuncher.app.ui.screen.home
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.EnrollmentHistoryStore
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.data.model.EnrollmentSource
+import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.EnrollmentResult
@@ -13,10 +16,13 @@ import com.betamuncher.app.data.repository.SyncResult
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
+import com.betamuncher.core.R
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +31,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -33,6 +43,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +60,7 @@ class HomeViewModelTest {
     private val session = mockk<SessionRepository>()
     private val scheduler = mockk<SyncScheduler>(relaxed = true)
     private val enrollment = mockk<BetaEnrollmentService>()
+    private val history = mockk<EnrollmentHistoryStore>(relaxed = true)
     private val analytics = mockk<AnalyticsManager>(relaxed = true)
     private val visibleApps = MutableStateFlow<List<BetaStatusEntity>>(emptyList())
     private var viewModel: HomeViewModel? = null
@@ -97,7 +109,142 @@ class HomeViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("com.visible"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
-        coVerify(atLeast = 1) { repository.getAllBetaStatuses() }
+    }
+
+    @Test
+    fun `refreshing with a list on screen keeps it and reports progress beside it`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+        vm.updateSearchQuery("vis")
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            firstArg<(Int, Int) -> Unit>()(1, 4)
+            scanFinished.await()
+            SyncResult(0, 0)
+        }
+        val states = mutableListOf<HomeUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.toList(states) }
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(RefreshProgress(checked = 1, total = 4), vm.refreshProgress.value)
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(states.all { it is HomeUiState.Success })
+        assertEquals("vis", (vm.uiState.value as HomeUiState.Success).searchQuery)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `rows the scan persists appear while it is still running`() = runTest {
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            val onProgress = firstArg<(Int, Int) -> Unit>()
+            visibleApps.value = listOf(app("com.first"))
+            onProgress(25, 50)
+            scanFinished.await()
+            visibleApps.value = listOf(app("com.first"), app("com.second"))
+            onProgress(50, 50)
+            SyncResult(0, 0)
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.first"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertEquals(RefreshProgress(checked = 25, total = 50), vm.refreshProgress.value)
+
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.first", "com.second"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a first load with nothing cached shows the full screen loader with progress`() = runTest {
+        val scanFinished = CompletableDeferred<Unit>()
+        coEvery { repository.syncAll(any()) } coAnswers {
+            firstArg<(Int, Int) -> Unit>()(3, 10)
+            scanFinished.await()
+            SyncResult(0, 0)
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(HomeUiState.Loading, vm.uiState.value)
+        assertEquals(RefreshProgress(checked = 3, total = 10), vm.refreshProgress.value)
+
+        scanFinished.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue((vm.uiState.value as HomeUiState.Success).apps.isEmpty())
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a first load that finds everything cached reaches the list without a room emission`() = runTest {
+        // Holding the preference read keeps the Room collector from starting, as when its first
+        // emission arrives after a scan that had nothing to write.
+        val preferencesLoaded = CompletableDeferred<Unit>()
+        coEvery { preferences.getHomePreferences() } coAnswers {
+            preferencesLoaded.await()
+            UserPreferencesRepository.HomePreferences(null, null, 12)
+        }
+        visibleApps.value = listOf(app("com.cached"))
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.cached"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        coVerify(exactly = 1) { repository.getAllBetaStatuses() }
+    }
+
+    @Test
+    fun `a failed rescan keeps the list and reports the failure as a message`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+        coEvery { repository.syncAll(any()) } throws IllegalStateException("Play is down")
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(listOf("com.visible"), (vm.uiState.value as HomeUiState.Success).apps.map { it.packageName })
+        assertEquals(listOf(UiMessage.Plain("Play is down")), messages)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `a failed first load with nothing to show is a full screen error`() = runTest {
+        coEvery { repository.syncAll(any()) } throws IllegalStateException()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertEquals(HomeUiState.Error(UiMessage.Resource(R.string.home_error_check_failed)), vm.uiState.value)
+        assertNull(vm.refreshProgress.value)
+    }
+
+    @Test
+    fun `verified actions update their rows without rescanning`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.visible"))
+        advanceUntilIdle()
+
+        // Only the scan from init: each verified status reaches the list through Room.
+        coVerify(exactly = 1) { repository.syncAll(any()) }
+        assertTrue(vm.uiState.value is HomeUiState.Success)
     }
 
     @Test
@@ -144,6 +291,143 @@ class HomeViewModelTest {
 
         coVerify(exactly = 1) { repository.recordEnrollmentStatus("com.first", BetaStatus.ENROLLED) }
         coVerify(exactly = 1) { repository.recordEnrollmentStatus("com.retry", BetaStatus.ENROLLED) }
+    }
+
+    @Test
+    fun `analytics events never name the app`() = runTest {
+        visibleApps.value = listOf(app("com.visible"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.hideApp("com.visible")
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.visible"))
+        advanceUntilIdle()
+
+        verify(exactly = 1) { analytics.capture("app_hidden", null) }
+        verify(exactly = 2) { analytics.capture("beta_enrolled", null) }
+        verify(exactly = 1) { analytics.capture("beta_left", null) }
+        verify(exactly = 0) { analytics.capture(any(), match<Map<String, Any>> { "package" in it }) }
+    }
+
+    @Test
+    fun `manual actions report outcomes as string resources`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returnsMany listOf(
+            EnrollmentResult.Success(BetaStatus.ENROLLED),
+            EnrollmentResult.RateLimited,
+        )
+        coEvery { enrollment.leave("com.visible") } returnsMany listOf(
+            EnrollmentResult.Success(BetaStatus.OPEN),
+            EnrollmentResult.Error("Play said no"),
+        )
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                UiMessage.Resource(R.string.home_message_enrolled),
+                UiMessage.Resource(R.string.home_message_left),
+                UiMessage.Resource(R.string.home_message_rate_limited),
+                // Service errors arrive already worded and are relayed as they are.
+                UiMessage.Plain("Play said no"),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `enroll all names each app by its display name`() = runTest {
+        visibleApps.value = listOf(app("com.first", "First App"), app("com.second", "Second App"), app("com.third", "Third App"))
+        coEvery { enrollment.enroll("com.first") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.enroll("com.second") } returns EnrollmentResult.Error("Play said no")
+        coEvery { enrollment.enroll("com.third") } returns EnrollmentResult.RateLimited
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollAll(listOf("com.first", "com.second", "com.third"))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("First App")),
+                UiMessage.Resource(R.string.home_message_batch_error, listOf("Second App", "Play said no")),
+                UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf("Third App")),
+            ),
+            messages,
+        )
+    }
+
+    @Test
+    fun `an expired session is reported as a string resource`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiMessage.Resource(R.string.home_message_auth_required)), messages)
+    }
+
+    @Test
+    fun `verified manual actions are recorded in enrollment history by display name`() = runTest {
+        visibleApps.value = listOf(app("com.visible", "Visible App"))
+        coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.FULL)
+        coEvery { enrollment.enroll("com.unlisted") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollAll(listOf("com.unlisted"))
+        advanceUntilIdle()
+
+        coVerifyOrder {
+            history.record("com.visible", "Visible App", EnrollmentStatus.ENROLLED, EnrollmentSource.MANUAL)
+            history.record("com.visible", "Visible App", EnrollmentStatus.LEFT, EnrollmentSource.MANUAL)
+            // A package missing from the list falls back to its name rather than a blank row.
+            history.record("com.unlisted", "com.unlisted", EnrollmentStatus.ENROLLED, EnrollmentSource.MANUAL)
+        }
+    }
+
+    @Test
+    fun `unverified manual actions leave enrollment history alone`() = runTest {
+        coEvery { enrollment.enroll("com.visible") } returnsMany listOf(
+            EnrollmentResult.Error("Play said no"),
+            EnrollmentResult.RateLimited,
+        )
+        coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.enrollInApp("com.visible")
+        advanceUntilIdle()
+        vm.leaveApp("com.visible")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { history.record(any(), any(), any(), any()) }
     }
 
     @Test
@@ -206,8 +490,9 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `cancelling leave during its success delay clears the busy flag`() = runTest {
+    fun `cancelling leave while it persists its result clears the busy flag`() = runTest {
         coEvery { enrollment.leave("com.visible") } returns EnrollmentResult.Success(BetaStatus.OPEN)
+        coEvery { repository.recordEnrollmentStatus("com.visible", BetaStatus.OPEN) } coAnswers { awaitCancellation() }
         val vm = createViewModel()
         advanceUntilIdle()
 
@@ -268,6 +553,7 @@ class HomeViewModelTest {
 
         assertTrue(syncCancelled.isCompleted)
         assertEquals(HomeUiState.NeedAuth, vm.uiState.value)
+        assertNull(vm.refreshProgress.value)
         coVerify(exactly = 0) { repository.getAllBetaStatuses() }
     }
 
@@ -371,12 +657,20 @@ class HomeViewModelTest {
         session,
         scheduler,
         enrollment,
+        history,
         analytics,
     ).also { viewModel = it }
 
-    private fun app(packageName: String) = BetaStatusEntity(
+    /** Collects every snackbar message for the rest of the test, as it is sent. */
+    private fun TestScope.collectMessages(vm: HomeViewModel): List<UiMessage> {
+        val messages = mutableListOf<UiMessage>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.toList(messages) }
+        return messages
+    }
+
+    private fun app(packageName: String, appName: String = packageName) = BetaStatusEntity(
         packageName = packageName,
-        appName = packageName,
+        appName = appName,
         status = "OPEN",
         checkedAt = 1,
     )

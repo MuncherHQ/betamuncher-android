@@ -2,6 +2,10 @@
 
 **Status:** Accepted — refines [ADR-0011](0011-webview-as-sole-login-surface.md)
 
+> **Amended 2026-10-26:** `PLAY_VERIFY_URL` now asks for the English page (`?hl=en`), and the URLs,
+> page script and decoder moved from `LoginScreen.kt` to `LoginPageProof.kt`. The decision is
+> unchanged.
+
 ## Context
 
 Two defects in the WebView login flow, reported from the field.
@@ -51,8 +55,14 @@ embedded WebViews:
 
 - `LOGIN_START_URL = https://accounts.google.com/EmbeddedSetup` — no beta copy, no enroll button,
   and the one flow that still completes inside a WebView.
-- `PLAY_VERIFY_URL = https://play.google.com/store/account` — a neutral Play page used only to
-  confirm the session works. Deliberately not a beta page.
+- `PLAY_VERIFY_URL = https://play.google.com/store/account?hl=en` — a neutral Play page used only
+  to confirm the session works. Deliberately not a beta page. `hl=en` because `isSignInPage` relies
+  largely on English copy: a non-English account was served a localized interstitial, one without
+  the `identifierId` field read as "not a sign-in page", and a session `BetaChecker` then rejected
+  could be saved — the very loop this record closes. The beta checks ask for English for the same
+  reason ([ADR-0002](0002-play-html-scraping-with-user-session.md)), so both halves of the shared
+  predicate see the language it was written for. The query does not disturb the host checks:
+  `PAGE_HTML_JS` compares `location.hostname`, and `loginUrlHost` stops at the path.
 - Completion is two-phase:
   1. Auth cookies appear → navigate **once** to `PLAY_VERIFY_URL`.
   2. On `play.google.com`, read the rendered document via `evaluateJavascript` and require
@@ -84,9 +94,11 @@ that closes the loop, and it is why the parser — not the URL — is the author
 
 ## Enforced by
 
-- [core/.../ui/screen/login/LoginScreen.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginScreen.kt) — URLs, two-phase completion, `decodeJsStringLiteral`
+- [core/.../ui/screen/login/LoginPageProof.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginPageProof.kt) — `LOGIN_START_URL`, `PLAY_VERIFY_URL`, `PAGE_HTML_JS`, `decodeJsStringLiteral`
+- [core/.../ui/screen/login/LoginScreen.kt](../../core/src/main/java/com/betamuncher/app/ui/screen/login/LoginScreen.kt) — two-phase completion
 - [core/.../data/remote/BetaHtmlParser.kt](../../core/src/main/java/com/betamuncher/app/data/remote/BetaHtmlParser.kt) — `isSignInPage`, the shared authority
 - `core/src/test/.../LoginPageProofTest.kt` — decoding, plus the URL invariants (no `apps/testing`,
-  no blocked OAuth endpoint) that the reported bug violated
+  no blocked OAuth endpoint) that the reported bug violated, and the English verify request leaving
+  the host checks intact
 - [SECURITY.md](../../SECURITY.md#sign-in-surface) — the operational statement of the same
   mitigations, and the accepted residual risk

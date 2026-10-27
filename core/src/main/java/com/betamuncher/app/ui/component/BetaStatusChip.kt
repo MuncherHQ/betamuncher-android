@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.component
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,35 +28,47 @@ import androidx.compose.ui.unit.dp
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.core.R
 
+/**
+ * The label for this status. Every surface that names a status reads it from here, so a filter
+ * chip and the row chips it selects cannot word the same status differently.
+ */
+@StringRes
+fun BetaStatus.labelRes(): Int = when (this) {
+    BetaStatus.OPEN -> R.string.status_open
+    BetaStatus.ENROLLED -> R.string.status_enrolled
+    BetaStatus.FULL -> R.string.status_full
+    BetaStatus.NONE -> R.string.status_none
+    BetaStatus.UNKNOWN -> R.string.status_unknown
+}
+
 @Composable
 fun BetaStatusChip(status: BetaStatus, modifier: Modifier = Modifier) {
-    val (text, icon, containerColor, contentColor) = when (status) {
+    val (icon, containerColor, contentColor) = when (status) {
         BetaStatus.OPEN -> ChipStyle(
-            stringResource(R.string.status_open),
             Icons.Outlined.PersonAdd,
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
         )
+
         BetaStatus.ENROLLED -> ChipStyle(
-            stringResource(R.string.status_enrolled),
             Icons.Outlined.CheckCircle,
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
+
         BetaStatus.FULL -> ChipStyle(
-            stringResource(R.string.status_full),
             Icons.Outlined.Lock,
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
         )
+
         BetaStatus.NONE -> ChipStyle(
-            stringResource(R.string.status_none),
             Icons.Outlined.RemoveCircle,
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
         BetaStatus.UNKNOWN -> ChipStyle(
-            stringResource(R.string.status_unknown),
             Icons.Outlined.HelpOutline,
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
@@ -80,7 +93,7 @@ fun BetaStatusChip(status: BetaStatus, modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = text,
+                text = stringResource(status.labelRes()),
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -100,7 +113,6 @@ private fun BetaStatusChipPreview() {
 }
 
 private data class ChipStyle(
-    val text: String,
     val icon: ImageVector,
     val containerColor: androidx.compose.ui.graphics.Color,
     val contentColor: androidx.compose.ui.graphics.Color,

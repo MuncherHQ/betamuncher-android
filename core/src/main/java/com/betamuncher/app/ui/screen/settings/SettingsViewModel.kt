@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.donation.DonationLink
@@ -13,6 +14,7 @@ import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.DeviceDataDeletionScheduler
+import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.app.worker.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +28,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class SettingsState(
-    val notificationsEnabled: Boolean = true,
-    val checkIntervalHours: Long = 12,
+    val notificationsEnabled: Boolean = PreferenceDefaults.NOTIFICATIONS_ENABLED,
+    val checkIntervalHours: Long = PreferenceDefaults.CHECK_INTERVAL_HOURS,
     val crowdsourceEnabled: Boolean = false,
     val inAppEnrollmentEnabled: Boolean = false,
     val autoEnrollEnabled: Boolean = false,
@@ -74,9 +76,17 @@ class SettingsViewModel @Inject constructor(
      */
     val showDeleteSharedDataPrompt: StateFlow<Boolean> = _showDeleteSharedDataPrompt.asStateFlow()
 
-    /** Clears the login session (cookie store + WebView cookies). Navigation is handled by the caller. */
+    /**
+     * Clears the login session (cookie store + WebView cookies) and stops background checks.
+     * Navigation is handled by the caller.
+     *
+     * The periodic sync is cancelled first: without a session it has nothing to check, and left
+     * running it would read a deliberate sign-out as an expired session and post the "sign in
+     * again" reminder. Home schedules it again after the next login.
+     */
     fun logout(onComplete: () -> Unit) {
         viewModelScope.launch {
+            syncScheduler.cancelPeriodicSync()
             sessionRepository.logout()
             onComplete()
         }
@@ -92,8 +102,8 @@ class SettingsViewModel @Inject constructor(
     val state = settingsDataStore.data
         .map { prefs ->
             SettingsState(
-                notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true,
-                checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: 12L,
+                notificationsEnabled = prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED,
+                checkIntervalHours = prefs[PreferencesKeys.CHECK_INTERVAL_HOURS] ?: PreferenceDefaults.CHECK_INTERVAL_HOURS,
                 crowdsourceEnabled = prefs[PreferencesKeys.CROWDSOURCE_ENABLED] ?: false,
                 inAppEnrollmentEnabled = prefs[PreferencesKeys.IN_APP_ENROLLMENT] ?: false,
                 autoEnrollEnabled = prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false,
@@ -156,6 +166,21 @@ class SettingsViewModel @Inject constructor(
     /** User chose to keep previously shared data. Dismissing the dialog lands here too. */
     fun dismissDeleteSharedDataPrompt() {
         _showDeleteSharedDataPrompt.value = false
+    }
+
+    /**
+     * Progress of a requested deletion of previously shared data, shown under the crowdsource
+     * toggle. Uploads are refused until a started deletion lands, so one that stalls has to be
+     * visible — otherwise sharing just silently stops working.
+     *
+     * Its own flow rather than a field of [state], so the toggles never wait on WorkManager.
+     */
+    val deviceDataDeletionStatus: StateFlow<DeviceDataDeletionStatus> = deviceDataDeletionScheduler.observeStatus()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DeviceDataDeletionStatus.NONE)
+
+    /** User asked to try a stalled deletion again. */
+    fun retryDeviceDataDeletion() {
+        deviceDataDeletionScheduler.requestDeletion()
     }
 
     fun setCheckInterval(hours: Long) {

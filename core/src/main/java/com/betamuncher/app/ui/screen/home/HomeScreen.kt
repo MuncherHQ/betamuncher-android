@@ -2,9 +2,12 @@ package com.betamuncher.app.ui.screen.home
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -21,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +39,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val refreshProgress by viewModel.refreshProgress.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -63,13 +68,11 @@ fun HomeScreen(
     // Enrollment loading states
     val enrollingPackages by viewModel.enrollingPackages.collectAsStateWithLifecycle()
 
-    // Handle enrollment events via Snackbar
-    LaunchedEffect(Unit) {
-        viewModel.enrollmentEvents.collect { event ->
-            when (event) {
-                is EnrollmentEvent.Success -> snackbarHostState.showSnackbar(event.message)
-                is EnrollmentEvent.Error -> snackbarHostState.showSnackbar(event.message)
-            }
+    // Messages arrive as resource ids and are worded here, in the current locale.
+    val resources = LocalResources.current
+    LaunchedEffect(resources) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(resources))
         }
     }
 
@@ -91,14 +94,16 @@ fun HomeScreen(
     ) { padding ->
         when (val state = uiState) {
             is HomeUiState.Loading -> LoadingContent(
-                progress = state.progress,
-                checked = state.checked,
-                total = state.total,
+                progress = refreshProgress,
                 modifier = Modifier.padding(padding),
             )
-            is HomeUiState.Success -> {
+
+            is HomeUiState.Success -> Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+                // A rescan reports progress here and leaves the list in place, so the user keeps
+                // their scroll position while Room updates rows as the scan persists them.
+                refreshProgress?.let { RefreshProgressBar(progress = it) }
                 if (state.apps.isEmpty()) {
-                    EmptyContent(modifier = Modifier.padding(padding))
+                    EmptyContent(modifier = Modifier.weight(1f))
                 } else {
                     SuccessContent(
                         state = state,
@@ -106,24 +111,28 @@ fun HomeScreen(
                         onNavigateToChangelog = onNavigateToChangelog,
                         inAppEnrollmentEnabled = inAppEnrollmentEnabled,
                         enrollingPackages = enrollingPackages,
-                        modifier = Modifier.padding(padding),
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
+
             is HomeUiState.NeedAuth -> {
                 LaunchedEffect(Unit) { onNeedReauth() }
-                LoadingContent(
-                    progress = 0f,
-                    checked = 0,
-                    total = 0,
-                    modifier = Modifier.padding(padding),
-                )
+                LoadingContent(progress = null, modifier = Modifier.padding(padding))
             }
+
             is HomeUiState.Error -> ErrorContent(
-                message = state.message,
+                message = state.message.resolve(resources),
                 onRetry = { viewModel.refresh() },
                 modifier = Modifier.padding(padding),
             )
         }
     }
+}
+
+// A message carries at most two arguments, so the spread's array copy costs nothing.
+@Suppress("SpreadOperator")
+private fun UiMessage.resolve(resources: Resources): String = when (this) {
+    is UiMessage.Resource -> resources.getString(id, *args.toTypedArray())
+    is UiMessage.Plain -> text
 }
