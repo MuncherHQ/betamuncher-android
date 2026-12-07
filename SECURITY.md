@@ -6,7 +6,11 @@ If you discover a security vulnerability in BetaMuncher, please report it respon
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Instead, please email: **security@betamuncher.com**
+Report privately through either channel:
+
+- **GitHub:** [report a vulnerability](https://github.com/MuncherHQ/betamuncher-android/security/advisories/new)
+  (Security tab → *Report a vulnerability*). This opens a private advisory only maintainers can see.
+- **Email:** **security@betamuncher.com**
 
 Include the following in your report:
 
@@ -21,6 +25,11 @@ Include the following in your report:
 - **Assessment**: Within 7 days we will assess the severity
 - **Fix**: Critical vulnerabilities will be addressed as soon as possible
 - **Disclosure**: We will coordinate disclosure timing with you
+
+## Supported Versions
+
+Security fixes go into the latest release. Older releases are not patched; the fix ships in a new
+version. Until the first release, `main` is the only supported version.
 
 ## Scope
 
