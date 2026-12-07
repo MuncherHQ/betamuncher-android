@@ -103,11 +103,11 @@ object DemoMode {
     private val DEFAULT_STATUSES = mapOf(
         "com.spotify.music" to BetaStatus.OPEN,
         "com.whatsapp" to BetaStatus.FULL,
-        "com.instagram.android" to BetaStatus.ENROLLED,
+        "com.instagram.android" to BetaStatus.NONE,
         "org.mozilla.firefox" to BetaStatus.NONE,
         "com.Slack" to BetaStatus.OPEN,
         "com.netflix.mediaclient" to BetaStatus.NONE,
-        "org.telegram.messenger" to BetaStatus.OPEN,
+        "org.telegram.messenger" to BetaStatus.FULL,
         "com.duolingo" to BetaStatus.ENROLLED,
         "com.reddit.frontpage" to BetaStatus.FULL,
         // Not installed: wishlist candidates.

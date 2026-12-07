@@ -17,6 +17,8 @@ unavailable local release branch.
 - `docs/release/play-console.md` — release source settled as main; assets now on main, including
   the six phone screenshots and their trademark caveat; capability-gated telemetry controls;
   account-access research findings; contact-address plan
+- `docs/release/play-console.md` — sign-in kept on every build (option 2); web pages moved to the
+  recommended contact addresses
 
 ## 2026-10-26 — Audit remediation sync
 

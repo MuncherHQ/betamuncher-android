@@ -44,10 +44,10 @@ p.sub { margin-top: 26px; font-size: 36px; line-height: 1.35; font-weight: 500; 
 .chips { margin-top: 34px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
 .chip { font-size: 27px; font-weight: 700; padding: 11px 24px; border-radius: 999px;
   background: rgba(139, 227, 154, .14); border: 2px solid rgba(139, 227, 154, .55); color: #E7F8EA; }
-.device { position: absolute; left: 50%; transform: translateX(-50%); top: 640px;
-  width: 760px; padding: 18px; border-radius: 86px; background: #0B0F0E;
+.device { position: absolute; left: 50%; transform: translateX(-50%); top: 548px;
+  width: 660px; padding: 18px; border-radius: 76px; background: #0B0F0E;
   box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 0 3px #2B3A35 inset; }
-.device img { display: block; width: 724px; border-radius: 70px; }
+.device img { display: block; width: 624px; border-radius: 60px; }
 """
 
 
