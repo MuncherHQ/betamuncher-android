@@ -139,9 +139,9 @@
     <string name="login_save_failed_title">Couldn’t save your sign-in</string>
     <string name="login_save_failed_message">Google signed you in, but BetaMuncher couldn’t store the session in this device’s encrypted storage. Without it you’d be asked to sign in again straight away. Try again, or start sign-in over.</string>
     <string name="login_save_failed_start_over">Start sign-in over</string>
-    <string name="login_legal_prefix">By continuing, you agree to our </string>
+    <string name="login_legal_prefix">"By continuing, you agree to our "</string>
     <string name="login_legal_terms">Terms of Use</string>
-    <string name="login_legal_and"> and </string>
+    <string name="login_legal_and">" and "</string>
     <string name="login_legal_privacy">Privacy Policy</string>
 
     <!-- Wishlist Screen -->
@@ -198,7 +198,7 @@
     <!-- Privacy consent (first run) -->
     <string name="privacy_consent_title">Privacy choices</string>
     <string name="privacy_consent_message">Before you start, choose what optional data to share. Everything below is off by default. You can change these anytime in Settings.</string>
-    <string name="privacy_consent_legal_prefix">See our </string>
+    <string name="privacy_consent_legal_prefix">"See our "</string>
     <string name="privacy_consent_continue">Continue</string>
 
     <!-- Delete-shared-data prompt (shown when crowdsourcing is switched off) -->
