@@ -348,6 +348,11 @@ currently checked in — the earlier versions predate schema export being enable
 - `BetaMuncherApp` calls `analyticsManager.initialize()` and pushes consent via `setConsent(crashReporting, analytics)` — telemetry is gated on `PRIVACY_CONSENT_COMPLETED` and starts opted-out.
 - **Sentry** — Crash reporting (play only); `beforeSend` respects opt-in crash-reporting flag. **PostHog** — Product analytics (play only); opt-in via consent. **Crowdsource** — Backend sync (both flavors); opt-in via first-run dialog + Settings, default off.
 - Blank `BuildConfig` keys (`SENTRY_DSN`, `POSTHOG_API_KEY` in `core`) → no SDK init (safe for OSS builds).
+- `AnalyticsManager.canReportCrashes` / `canCaptureAnalytics` say whether the build can send each
+  kind at all (SDK linked **and** key set). Settings and the first-run dialog show only the switches
+  whose capability is present, and Settings omits the Privacy section when neither is — so F-Droid
+  never shows a telemetry switch. `PrivacyConsentViewModel.accept` stores an unavailable opt-in as
+  `false`. The web privacy policy describes this behaviour; change both together.
 - `capture()` events never carry a package name or any other app identifier. The opt-in promises
   *anonymous* usage data, and package names under a persistent ID would profile the user's apps.
   Tests pin this for Home, the wishlist and auto-enroll; a property naming an app needs a change to
@@ -373,7 +378,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent (derived at login, persisted in `play_http`), encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
-- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree), `AddToWishlistDialog`, `PrivacyConsentDialog`, `PrivacyConsentGate` + `PrivacyConsentViewModel` (tri-state `LOADING` / `REQUIRED` / `COMPLETED` over the Hilt-provided DataStore; draws nothing while `LOADING`. Folding `LOADING` into `REQUIRED` flashes the dialog at every cold start; into `COMPLETED` starts the app before the first-run privacy choice), plus the shared building blocks below
+- `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree; its colours are fixed in `theme/Color.kt`, not dynamic, because wallpaper-derived containers made Open, Enrolled and Full look alike), `AddToWishlistDialog`, `PrivacyConsentDialog`, `PrivacyConsentGate` + `PrivacyConsentViewModel` (tri-state `LOADING` / `REQUIRED` / `COMPLETED` over the Hilt-provided DataStore; draws nothing while `LOADING`. Folding `LOADING` into `REQUIRED` flashes the dialog at every cold start; into `COMPLETED` starts the app before the first-run privacy choice), plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
 - `ui/screen/` — `home/`, `login/`, `settings/` (incl. `HiddenAppsScreen`), `wishlist/`, `changelog/`, `enrollmenthistory/` + ViewModels
 - `ui/screen/login/` — `LoginScreen.kt` (the WebView and two-phase completion), `LoginUrlPolicy.kt` (origin allowlist, lenient URL parsing), `LoginPageProof.kt` (`LOGIN_START_URL`, `PLAY_VERIFY_URL`, `PLAY_HOST`, `PAGE_HTML_JS`, `decodeJsStringLiteral`), `LoginSaveFailed.kt` (the save-failure screen)

@@ -194,14 +194,19 @@ fun SettingsScreen(
                 )
             }
 
-            // Privacy
-            Spacer(modifier = Modifier.height(8.dp))
-            PrivacySection(
-                crashReportingEnabled = state.crashReportingEnabled,
-                analyticsEnabled = state.analyticsEnabled,
-                onCrashReportingChange = { viewModel.setCrashReportingEnabled(it) },
-                onAnalyticsChange = { viewModel.setAnalyticsEnabled(it) },
-            )
+            // Privacy: telemetry opt-ins, shown only for what this build can send. Omitted with
+            // its header when neither applies (every F-Droid build), like the support section.
+            if (viewModel.canReportCrashes || viewModel.canCaptureAnalytics) {
+                Spacer(modifier = Modifier.height(8.dp))
+                PrivacySection(
+                    showCrashReporting = viewModel.canReportCrashes,
+                    showAnalytics = viewModel.canCaptureAnalytics,
+                    crashReportingEnabled = state.crashReportingEnabled,
+                    analyticsEnabled = state.analyticsEnabled,
+                    onCrashReportingChange = { viewModel.setCrashReportingEnabled(it) },
+                    onAnalyticsChange = { viewModel.setAnalyticsEnabled(it) },
+                )
+            }
 
             LegalSection(
                 onOpenUrl = { url ->
@@ -311,6 +316,8 @@ private fun NotificationsRow(checked: Boolean, onCheckedChange: (Boolean) -> Uni
 /** Crash-reporting and analytics opt-ins. Both start off and are honoured per flavor. */
 @Composable
 private fun PrivacySection(
+    showCrashReporting: Boolean,
+    showAnalytics: Boolean,
     crashReportingEnabled: Boolean,
     analyticsEnabled: Boolean,
     onCrashReportingChange: (Boolean) -> Unit,
@@ -318,21 +325,25 @@ private fun PrivacySection(
 ) {
     SettingsSectionHeader(stringResource(R.string.settings_privacy_section))
 
-    SettingsSwitchRow(
-        icon = Icons.Outlined.BugReport,
-        title = stringResource(R.string.settings_crash_reporting_title),
-        summary = stringResource(R.string.settings_crash_reporting_summary),
-        checked = crashReportingEnabled,
-        onCheckedChange = onCrashReportingChange,
-    )
+    if (showCrashReporting) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.BugReport,
+            title = stringResource(R.string.settings_crash_reporting_title),
+            summary = stringResource(R.string.settings_crash_reporting_summary),
+            checked = crashReportingEnabled,
+            onCheckedChange = onCrashReportingChange,
+        )
+    }
 
-    SettingsSwitchRow(
-        icon = Icons.Outlined.Analytics,
-        title = stringResource(R.string.settings_analytics_title),
-        summary = stringResource(R.string.settings_analytics_summary),
-        checked = analyticsEnabled,
-        onCheckedChange = onAnalyticsChange,
-    )
+    if (showAnalytics) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Analytics,
+            title = stringResource(R.string.settings_analytics_title),
+            summary = stringResource(R.string.settings_analytics_summary),
+            checked = analyticsEnabled,
+            onCheckedChange = onAnalyticsChange,
+        )
+    }
 }
 
 /** How often the background sync runs, as a row of mutually exclusive chips. */

@@ -1,0 +1,25 @@
+BetaMuncher checks the apps installed on your phone and shows which of them run an open beta (testing) program on Google Play, so you can try new features before everyone else.
+
+<b>What it does</b>
+• Scans your installed apps, including preinstalled apps that Play keeps updated, and shows each one as open, enrolled, full, unavailable or not running a beta
+• Search, filter by status, sort, and switch between list and grid views
+• Opens an app's beta page so you can join or leave in one tap; optional in-app enrollment, including "enroll all"
+• Wishlist: watch betas for apps you have not installed, by package name or a pasted Play link
+• Notifications when a full beta opens new slots, with optional automatic enrollment (off by default)
+• Enrollment history, a hide list, and a per-app log of beta version changes
+• Background checks every 1, 3, 6, 12 or 24 hours
+
+<b>Free, with nothing locked</b>
+Every feature is available to everyone. There are no ads, no subscriptions and no paid tier.
+
+<b>Private by default</b>
+• You sign in to your own Google account inside the app. Your session stays on your device, encrypted, and is only used to talk to Google Play. It is never sent to BetaMuncher.
+• Sharing is opt-in and off until you turn it on. If you choose to contribute to the public directory at betamuncher.com, only app names, package names and beta status for apps that have a beta are sent, under a random ID. You can stop sharing and request deletion in Settings.
+• Any crash reporting or usage analytics a build offers is also opt-in and off by default.
+
+<b>Open source</b>
+BetaMuncher is open source under the GPL-3.0-or-later licence: https://github.com/MuncherHQ/betamuncher-android
+
+BetaMuncher is an independent app. It is not affiliated with, endorsed by or sponsored by Google LLC. Google Play is a trademark of Google LLC.
+
+Privacy policy: https://betamuncher.com/privacy

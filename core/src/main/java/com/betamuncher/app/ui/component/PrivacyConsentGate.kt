@@ -17,7 +17,13 @@ fun PrivacyConsentGate(viewModel: PrivacyConsentViewModel = hiltViewModel(), con
 
     when (state) {
         PrivacyConsentState.LOADING -> Unit
-        PrivacyConsentState.REQUIRED -> PrivacyConsentDialog(onAccept = viewModel::accept)
+
+        PrivacyConsentState.REQUIRED -> PrivacyConsentDialog(
+            showCrashReporting = viewModel.canReportCrashes,
+            showAnalytics = viewModel.canCaptureAnalytics,
+            onAccept = viewModel::accept,
+        )
+
         PrivacyConsentState.COMPLETED -> content()
     }
 }

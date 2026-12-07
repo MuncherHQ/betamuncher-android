@@ -11,6 +11,16 @@ package com.betamuncher.app.util
  */
 interface AnalyticsManager {
 
+    /**
+     * Whether this build can deliver crash reports at all: an SDK on the classpath *and* a
+     * configured key. False on F-Droid and on any Play build without a DSN. The UI hides the
+     * crash-reporting opt-in when false, so no user is offered a switch that does nothing.
+     */
+    val canReportCrashes: Boolean get() = false
+
+    /** As [canReportCrashes], for product analytics. */
+    val canCaptureAnalytics: Boolean get() = false
+
     /** Initialize the underlying SDKs. Called once from Application.onCreate(). */
     fun initialize() {}
 

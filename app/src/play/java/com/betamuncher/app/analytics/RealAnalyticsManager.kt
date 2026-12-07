@@ -41,6 +41,10 @@ class RealAnalyticsManager @Inject constructor(
     @Volatile
     private var crashReportingEnabled = false
 
+    override val canReportCrashes: Boolean = BuildConfig.SENTRY_DSN.isNotBlank()
+
+    override val canCaptureAnalytics: Boolean = BuildConfig.POSTHOG_API_KEY.isNotBlank()
+
     private var sentryStarted = false
     private var postHogStarted = false
 

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.preferencesOf
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.remote.TestPreferencesDataStore
 import com.betamuncher.app.util.AnalyticsManager
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,8 @@ class PrivacyConsentViewModelTest {
 
     @Test
     fun `accepting stores every choice and opens the gate`() = runTest {
+        every { analyticsManager.canReportCrashes } returns true
+        every { analyticsManager.canCaptureAnalytics } returns true
         val viewModel = viewModel()
         observe(viewModel)
 
@@ -97,6 +100,23 @@ class PrivacyConsentViewModelTest {
         assertEquals(true, prefs[PreferencesKeys.CROWDSOURCE_ENABLED])
         verify(exactly = 1) { analyticsManager.setConsent(crashReporting = true, analytics = false) }
         assertEquals(PrivacyConsentState.COMPLETED, viewModel.state.value)
+    }
+
+    @Test
+    fun `an opt-in the build cannot honour is stored as declined`() = runTest {
+        // F-Droid, or a Play build without keys: the dialog never showed these switches.
+        every { analyticsManager.canReportCrashes } returns false
+        every { analyticsManager.canCaptureAnalytics } returns false
+        val viewModel = viewModel()
+        observe(viewModel)
+
+        viewModel.accept(crashReporting = true, analytics = true, crowdsource = true)
+
+        val prefs = settings.data.value
+        assertEquals(false, prefs[PreferencesKeys.CRASH_REPORTING_ENABLED])
+        assertEquals(false, prefs[PreferencesKeys.ANALYTICS_ENABLED])
+        assertEquals(true, prefs[PreferencesKeys.CROWDSOURCE_ENABLED])
+        verify(exactly = 1) { analyticsManager.setConsent(crashReporting = false, analytics = false) }
     }
 
     /** The state is shared WhileSubscribed, so it only tracks the store while someone collects it. */

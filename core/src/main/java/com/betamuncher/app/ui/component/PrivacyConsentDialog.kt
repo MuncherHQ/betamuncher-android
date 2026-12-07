@@ -32,6 +32,8 @@ import com.betamuncher.core.R
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PrivacyConsentDialog(
+    showCrashReporting: Boolean,
+    showAnalytics: Boolean,
     onAccept: (
         crashReportingEnabled: Boolean,
         analyticsEnabled: Boolean,
@@ -55,20 +57,26 @@ fun PrivacyConsentDialog(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                PrivacyToggleRow(
-                    title = stringResource(R.string.settings_crash_reporting_title),
-                    summary = stringResource(R.string.settings_crash_reporting_summary),
-                    checked = crashReporting,
-                    onCheckedChange = { crashReporting = it },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                PrivacyToggleRow(
-                    title = stringResource(R.string.settings_analytics_title),
-                    summary = stringResource(R.string.settings_analytics_summary),
-                    checked = analytics,
-                    onCheckedChange = { analytics = it },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                // Only opt-ins this build can honour are offered: the F-Droid build links no
+                // telemetry SDK, and a Play build without keys sends nothing either.
+                if (showCrashReporting) {
+                    PrivacyToggleRow(
+                        title = stringResource(R.string.settings_crash_reporting_title),
+                        summary = stringResource(R.string.settings_crash_reporting_summary),
+                        checked = crashReporting,
+                        onCheckedChange = { crashReporting = it },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                if (showAnalytics) {
+                    PrivacyToggleRow(
+                        title = stringResource(R.string.settings_analytics_title),
+                        summary = stringResource(R.string.settings_analytics_summary),
+                        checked = analytics,
+                        onCheckedChange = { analytics = it },
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 PrivacyToggleRow(
                     title = stringResource(R.string.settings_crowdsource_title),
                     summary = stringResource(R.string.settings_crowdsource_summary),
@@ -109,12 +117,7 @@ fun PrivacyConsentDialog(
 }
 
 @Composable
-private fun PrivacyToggleRow(
-    title: String,
-    summary: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
+private fun PrivacyToggleRow(title: String, summary: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(text = title, style = MaterialTheme.typography.titleSmall)
         Text(

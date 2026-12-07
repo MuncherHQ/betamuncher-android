@@ -27,3 +27,13 @@ val Slate50 = Color(0xFFF8FAFC)
 
 val White = Color(0xFFFFFFFF)
 val Black = Color(0xFF000000)
+
+// Beta status colours. Fixed, not taken from the dynamic scheme: wallpaper-derived primary,
+// secondary and tertiary containers can land on near-identical tones, which made Open, Enrolled
+// and Full chips indistinguishable. Tailwind 100/800 pairs, matching the website.
+val StatusOpenLight = Color(0xFFD1FAE5)
+val StatusOpenDark = Color(0xFF065F46)
+val StatusEnrolledLight = Color(0xFFCFFAFE)
+val StatusEnrolledDark = Color(0xFF155E75)
+val StatusFullLight = Color(0xFFFEF3C7)
+val StatusFullDark = Color(0xFF92400E)
