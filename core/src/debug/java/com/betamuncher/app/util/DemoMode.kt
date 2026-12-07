@@ -93,8 +93,11 @@ object DemoMode {
         InstalledApp("com.whatsapp", "WhatsApp"),
         InstalledApp("com.instagram.android", "Instagram"),
         InstalledApp("org.mozilla.firefox", "Firefox"),
-        InstalledApp("com.slack", "Slack"),
+        InstalledApp("com.Slack", "Slack"),
         InstalledApp("com.netflix.mediaclient", "Netflix"),
+        InstalledApp("org.telegram.messenger", "Telegram"),
+        InstalledApp("com.duolingo", "Duolingo"),
+        InstalledApp("com.reddit.frontpage", "Reddit"),
     ).sortedBy { it.appName.lowercase() }
 
     private val DEFAULT_STATUSES = mapOf(
@@ -102,7 +105,13 @@ object DemoMode {
         "com.whatsapp" to BetaStatus.FULL,
         "com.instagram.android" to BetaStatus.ENROLLED,
         "org.mozilla.firefox" to BetaStatus.NONE,
-        "com.slack" to BetaStatus.OPEN,
-        "com.netflix.mediaclient" to BetaStatus.UNKNOWN,
+        "com.Slack" to BetaStatus.OPEN,
+        "com.netflix.mediaclient" to BetaStatus.NONE,
+        "org.telegram.messenger" to BetaStatus.OPEN,
+        "com.duolingo" to BetaStatus.ENROLLED,
+        "com.reddit.frontpage" to BetaStatus.FULL,
+        // Not installed: wishlist candidates.
+        "com.snapchat.android" to BetaStatus.FULL,
+        "com.pinterest" to BetaStatus.OPEN,
     )
 }

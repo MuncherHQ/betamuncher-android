@@ -19,6 +19,7 @@ import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
+import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.worker.SyncScheduler
 import com.betamuncher.core.R
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -195,7 +196,10 @@ class HomeViewModel @Inject constructor(
             // checkLoggedIn() (not isLoggedIn()) — this is an EncryptedSharedPreferences read,
             // and refresh() is called from init on the main thread. The blocking variant is a
             // StrictMode disk-read violation there.
-            if (!sessionRepository.checkLoggedIn()) {
+            // Demo mode (debug only) never stores a session by design, so it must not be read as
+            // a lost one; IS_SUPPORTED is a const false in release, folding this to the plain check.
+            val demo = DemoMode.IS_SUPPORTED && DemoMode.isActive
+            if (!demo && !sessionRepository.checkLoggedIn()) {
                 authenticationRequired()
                 return@launch
             }
