@@ -22,10 +22,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.betamuncher.app.data.model.BetaStatus
+import com.betamuncher.app.ui.theme.StatusEnrolledDark
+import com.betamuncher.app.ui.theme.StatusEnrolledLight
+import com.betamuncher.app.ui.theme.StatusFullDark
+import com.betamuncher.app.ui.theme.StatusFullLight
+import com.betamuncher.app.ui.theme.StatusOpenDark
+import com.betamuncher.app.ui.theme.StatusOpenLight
 import com.betamuncher.core.R
 
 /**
@@ -43,23 +50,25 @@ fun BetaStatus.labelRes(): Int = when (this) {
 
 @Composable
 fun BetaStatusChip(status: BetaStatus, modifier: Modifier = Modifier) {
+    // Status colours are fixed rather than dynamic, so the three active states always read apart.
+    val dark = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE
     val (icon, containerColor, contentColor) = when (status) {
         BetaStatus.OPEN -> ChipStyle(
             Icons.Outlined.PersonAdd,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
+            if (dark) StatusOpenDark else StatusOpenLight,
+            if (dark) StatusOpenLight else StatusOpenDark,
         )
 
         BetaStatus.ENROLLED -> ChipStyle(
             Icons.Outlined.CheckCircle,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
+            if (dark) StatusEnrolledDark else StatusEnrolledLight,
+            if (dark) StatusEnrolledLight else StatusEnrolledDark,
         )
 
         BetaStatus.FULL -> ChipStyle(
             Icons.Outlined.Lock,
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
+            if (dark) StatusFullDark else StatusFullLight,
+            if (dark) StatusFullLight else StatusFullDark,
         )
 
         BetaStatus.NONE -> ChipStyle(
@@ -111,6 +120,8 @@ private fun BetaStatusChipPreview() {
         }
     }
 }
+
+private const val DARK_SURFACE_LUMINANCE = 0.5f
 
 private data class ChipStyle(
     val icon: ImageVector,
