@@ -25,5 +25,7 @@ Windows, JDK 21, Android SDK, Python 3 with Pillow, and Microsoft Edge (for rend
 5. **Compose.** `python compose.py work/raw work/final` and copy `work/final/*.png` into
    `phoneScreenshots/`.
 
-The demo uses real third-party app names and icons. Before uploading, read the trademark note
-in [`docs/release/play-console.md`](../../docs/release/play-console.md).
+The demo uses real third-party app names and icons, and attributes demo beta statuses to them.
+Store review can treat third-party marks in listing assets as an intellectual-property issue. If
+a store objects, replace the `DemoMode` app list and `make_stubs.py` with fictional apps and rerun
+this pipeline; nothing else changes.

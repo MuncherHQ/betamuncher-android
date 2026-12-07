@@ -1,211 +1,183 @@
-# BetaMuncher Android
+<div align="center">
 
-A free Android app that finds open beta programs for your installed Google Play apps — plus a crowdsourced directory of open betas at [betamuncher.com](https://betamuncher.com).
+<img src="fastlane/metadata/android/en-US/images/icon.png" width="112" alt="BetaMuncher app icon">
 
-## Open Source
+# BetaMuncher
 
-BetaMuncher is fully open source under GPL-3.0-or-later — all of it, including the privacy-sensitive
-parts (login flow, cookie handling, crowdsource upload). **There is no paid tier and no feature is
-gated**: wishlist monitoring, auto-enrollment, batch enroll, and enrollment history ship in every
-build. See [ADR-0012](docs/adr/0012-retire-the-paywall.md) for why the earlier open-core split was
-retired.
+**Find open Google Play beta programs for the apps you already have, and join them in a tap.**
 
-Two build flavors exist. They differ in which third-party SDKs they link and, for Play policy, in
-whether external funding links ship — **never in features**:
+[![Build & Test](https://github.com/MuncherHQ/betamuncher-android/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/MuncherHQ/betamuncher-android/actions/workflows/build.yml)
+[![CodeQL](https://github.com/MuncherHQ/betamuncher-android/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/MuncherHQ/betamuncher-android/actions/workflows/codeql.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg?logo=android&logoColor=white)](#build-from-source)
+[![Kotlin + Compose](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF.svg?logo=kotlin&logoColor=white)](#architecture)
 
-| | `fdroid` (`assembleFdroid*`) | `play` (`assemblePlay*`) |
-| --- | --- | --- |
-| All app features | Yes | Yes |
-| Crash reporting (Sentry) | No — not on the classpath | Opt-in, off by default |
-| Usage analytics (PostHog) | No — not on the classpath | Opt-in, off by default |
-| In-app tip jar (Play Billing) | No — not on the classpath | Yes |
-| External donation links | Yes | No — Play policy, see [ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md) |
+[Website](https://betamuncher.com) ·
+[Privacy policy](https://betamuncher.com/privacy) ·
+[Report a bug](https://github.com/MuncherHQ/betamuncher-android/issues/new/choose) ·
+[Discussions](https://github.com/MuncherHQ/betamuncher-android/discussions)
 
-The `fdroid` flavor's freedom from trackers and proprietary billing is enforced by the build, not
-by convention: `./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog`, or
-`com.android.billingclient` appears anywhere on its resolved runtime classpath, transitively
-included.
+</div>
 
-## How It Works
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="24%" alt="Home: installed apps with their beta status">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="24%" alt="Grid view of installed apps">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="24%" alt="Wishlist of apps that are not installed">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="24%" alt="Enrollment history">
+</p>
 
-BetaMuncher runs on your Android device and uses your own Google Play session to detect which of your installed apps have open beta programs available. You sign in once through Google in an in-app browser; session cookies are stored on-device (encrypted) and used for status checks. Discovered betas can be anonymously reported to the server, building a crowdsourced directory visible to everyone.
+BetaMuncher checks the apps on your phone against their Google Play testing pages and shows
+which ones run a beta program, whether it is open or full, and whether you are already in. It
+watches for full betas to open new slots, can join them for you, and, if you opt in, adds what it
+finds to a public directory of open betas at [betamuncher.com](https://betamuncher.com).
 
-Status is determined by scraping Google Play's beta testing HTML (`/apps/testing/{package}`). The parser recognizes open, enrolled, full, none, and unknown states, including messages like "already a beta tester" and "account isn't eligible".
+It is free and fully open source, including the privacy-sensitive parts: the sign-in flow, cookie
+handling and the crowdsource upload. There are no ads, no subscriptions and no paid tier. Every
+feature ships in every build ([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
 
 ## Features
 
-- **Beta detection** — Open, enrolled, full, none, and unknown for installed apps, including
+- **Beta detection.** Shows open, enrolled, full, none and unknown for installed apps, including
   preinstalled apps Play has updated (Gmail, Maps, Chrome)
-- **Search & filter** — Search by name or package; filter by status
-- **Sort** — By status, name (A–Z / Z–A), or recently checked
-- **Grid/list view** — Toggle layouts from the top bar
-- **One-click enrollment** — Opens the Play beta page in your browser (default)
-- **In-app enrollment** — (Experimental, Settings) Enroll or leave a single app without the browser
-- **Enroll all** — In-app batch enroll for every open beta, in list and grid views; shown only
-  while in-app enrollment is on (Settings)
-- **Wishlist** — Monitor betas for apps you have not installed; add one by package name or by
-  pasting its Play link
-- **Auto-enroll** — When a wishlist/slot opens (Settings, off by default), with a notification
-  for each beta it joins
-- **Enrollment history** — Record of in-app enrollments and leaves, manual and automatic
-- **Slot-opening notifications** — Alert when a full/closed beta opens slots
-- **Sign-in reminder** — One notification when Google stops accepting your session, so background
+- **Search, filter and sort.** Search by name or package, filter by status, sort by status, name
+  or last check, in a list or grid layout
+- **One-tap enrollment.** Opens the app's Play beta page in your browser. Optional in-app
+  enrollment (Settings) joins or leaves without leaving the app, including **Enroll all**
+- **Wishlist.** Watch betas for apps you have not installed, by package name or a pasted Play link
+- **Slot alerts and auto-enroll.** Get notified when a full beta opens slots. Auto-enroll is off
+  by default and posts a notification for each beta it joins
+- **Enrollment history.** A record of in-app joins and leaves, manual and automatic
+- **Sign-in reminder.** One notification when Google stops accepting your session, so background
   checks never stop silently
-- **App hide list** — Long-press to hide apps from the main list
-- **Version changelog** — Track beta version changes per app
-- **Configurable scan interval** — 1, 3, 6, 12, or 24 hours
-- **Crowdsourced directory** — Opt-in anonymous status sharing
+- **Hide list and changelog.** Long-press to hide an app; track beta version changes per app
+- **Background checks.** Every 1, 3, 6, 12 or 24 hours
+- **Crowdsourced directory.** Opt-in, anonymous status sharing
 
-## Project Structure
+## Download
 
-```
-betamuncher-android/        (this repo — public, open source)
-├── app/
-│   ├── src/main/           — MainActivity, BetaMuncherApp
-│   ├── src/fdroid/         — F-Droid Hilt modules (no-op analytics + donations)
-│   └── src/play/           — Play Hilt modules, RealAnalyticsManager, PlayDonationManager
-├── core/                   — Shared library (data, UI, workers, theme) — all features live here
-├── docs/adr/               — Architecture decision records
-├── gradle/
-├── build.gradle.kts
-├── settings.gradle.kts
-├── LICENSE                 — GPL-3.0-or-later
-├── CLAUDE.md
-├── AGENTS.md
-├── CONTRIBUTING.md
-├── SECURITY.md
-└── CODE_OF_CONDUCT.md
-```
+> [!NOTE]
+> BetaMuncher has not had its first release yet. Google Play and F-Droid listings are in
+> preparation. Until they are live, you can [build it from source](#build-from-source).
+> Releases will appear on the
+> [Releases page](https://github.com/MuncherHQ/betamuncher-android/releases).
 
-Architecture decision records are in [`docs/adr/`](docs/adr/README.md).
+## How it works
 
-- **`core/`** — Every feature: data layer, UI, DI, workers. Flavor-agnostic.
-- **`app/`** — Application shell plus the two flavor source sets. Product flavors: **`fdroid`**
-  (F-Droid / sideload) and **`play`** (Play Store). The flavor dimension is named `channel`
-  because it is a distribution channel, not a feature tier.
+You sign in to your own Google account once, in an in-app browser restricted to Google-owned
+origins. The resulting session cookies stay on your device, encrypted, and are used only to talk
+to Google Play.
 
-## Development
+For each installed app, BetaMuncher requests that app's Play testing page
+(`play.google.com/apps/testing/<package>`) with your session and reads its status from the page:
+open, enrolled, full, none or unknown. The parser recognizes messages such as "already a beta
+tester" and "account isn't eligible", and requests are paced so a scan never hammers Play.
+Background checks run on WorkManager. The design and its trade-offs are recorded in
+[ADR-0002](docs/adr/0002-play-html-scraping-with-user-session.md) and
+[ADR-0006](docs/adr/0006-beta-check-resilience-and-rate-limiting.md).
 
-> Requires **JDK 21** (Temurin) and an Android SDK. Android Studio with the Kotlin and Compose
-> plugins is the easiest setup, but the Gradle tasks below work from the command line too. Modules
-> compile to Java 17 bytecode — that is deliberate. See [CONTRIBUTING.md](CONTRIBUTING.md) for a
-> full walkthrough.
+## Privacy
 
-```bash
-# F-Droid build — no analytics SDK, no billing
-./gradlew assembleFdroidDebug
-./gradlew assembleFdroidRelease
-
-# Play build
-./gradlew assemblePlayDebug
-./gradlew assemblePlayRelease
-
-# Verify the F-Droid flavor links no tracker or proprietary billing
-./gradlew :app:verifyFdroidFlavorIsClean
-
-# Unit tests (JVM + Robolectric): core logic in core/src/test/, Play-only code in app/src/testPlay/
-./gradlew :core:testDebugUnitTest
-./gradlew :app:testPlayDebugUnitTest
-
-# Static analysis (detekt + ktlint) — blocking in CI
-./gradlew staticAnalysis
-
-# Lint
-./gradlew lint
-```
-
-On Windows, use `.\gradlew.bat` with the same task names.
-
-Output APK (F-Droid debug): `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
-
-Both flavors build from this repository alone — there is no private module and no token to
-configure.
-
-## Play Store release
-
-Use the **play** flavor for Google Play; **fdroid** is for F-Droid and sideloading.
-
-### 1. Create a release keystore (once)
-
-From PowerShell:
-
-```powershell
-cd path\to\betamuncher-android
-keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher
-```
-
-Add signing entries to `local.properties` (see `local.properties.example`). The keystore file is
-gitignored (`*.jks`).
-
-### 2. Configure the tip jar (optional)
-
-The tip jar is voluntary — it unlocks nothing. In
-[Play Console](https://play.google.com/console) → your app → **Monetize** → **In-app products**,
-create **one-time (consumable)** products matching `DONATION_PRODUCT_IDS`
-(default: `donate_small,donate_medium,donate_large`; override in `local.properties`).
-
-If these products do not exist, the Play support section is omitted entirely (header included) —
-the build does not break. External funding links (GitHub Sponsors / Ko-fi) ship on the F-Droid
-flavor only; see [ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md).
-
-### 3. Build the App Bundle (AAB)
-
-```powershell
-.\gradlew.bat bundlePlayRelease
-```
-
-Output: `app\build\outputs\bundle\playRelease\app-play-release.aab`
-
-For a local test APK instead:
-
-```powershell
-.\gradlew.bat assemblePlayDebug
-```
-
-### 4. Upload to Play Console
-
-Play Console → **Release** → **Production** (or internal testing) → **Create new release** →
-upload `app-play-release.aab`.
-
-### Troubleshooting
-
-| Issue | Fix |
-| --- | --- |
-| Release build unsigned | Set `RELEASE_*` keys in `local.properties` |
-| Tip jar section missing | Create consumable products matching `DONATION_PRODUCT_IDS` in Play Console; test with a licensed tester account |
-| Donation links missing | F-Droid: fill in the placeholders in `app/src/fdroid/.../donation/DonationLinks.kt`. Play: expected — the Play build ships no external links ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)) |
-| `verifyFdroidFlavorIsClean` fails | A dependency reached the F-Droid classpath — move it to `playImplementation` or exclude the transitive pull |
-
-## Privacy & Analytics
-
-Optional data sharing is **opt-in and off by default**. On first launch you choose what to enable; change anytime in Settings. Crash-reporting and analytics switches appear only in builds that can actually send them, so the F-Droid build shows neither.
+Optional data sharing is **opt-in and off by default**. On first launch you choose what to
+enable, and you can change it at any time in Settings. Telemetry switches appear only in builds
+that can actually send telemetry, so the F-Droid build shows neither.
 
 | Feature | Build | Default | What is sent |
 | --- | --- | --- | --- |
 | **Crash reporting** (Sentry) | `play` only | Off | Anonymous crashes and ANRs |
-| **Usage analytics** (PostHog) | `play` only | Off | Anonymous screens and events |
-| **Crowdsource data** | Both | Off | App package names and beta status to betamuncher.com |
+| **Usage analytics** (PostHog) | `play` only | Off | Anonymous screens and events, never an app identifier |
+| **Crowdsource data** | Both | Off | App names, package names and beta status, for apps that have a beta, to betamuncher.com |
 
-The F-Droid APK never links Sentry, PostHog, or Play Billing. Play builds skip SDK init when API keys are blank in `local.properties`.
+- **Your Google session never leaves the device.** The sign-in browser's cookies, cache and
+  history are wiped the moment the session is captured, and the session is kept only in encrypted
+  storage. The full threat model, including why a Chrome Custom Tab cannot be used, is in
+  [SECURITY.md](SECURITY.md#sign-in-surface).
+- **Your app list is not uploaded.** Crowdsourcing sends only apps with an actual beta program
+  (open, enrolled or full). Apps with no beta, unknown status or hidden apps never leave the
+  device ([details](SECURITY.md#query_all_packages)).
+- **No shared secret in the APK.** Uploads are signed with a per-device key generated on first
+  use and stored encrypted. You can stop sharing and request deletion in Settings.
 
-Crowdsource uploads are signed with a per-device HMAC key that is generated on first use and stored encrypted on the device. The APK does not contain a shared crowdsource signing secret. Uploads only happen after you complete the first-run privacy prompt **and** turn crowdsourcing on — both default to off.
+## Build flavors
 
-Your Google sign-in happens in an in-app browser restricted to Google-owned https origins, with the
-origin shown above the page at all times. The browser's own cookies, cache, and history are wiped
-the moment the session is captured, and the session is kept only in encrypted device storage —
-never written anywhere unencrypted, and never uploaded. The full threat model, and why a Chrome
-Custom Tab cannot be used, is in
-[SECURITY.md](SECURITY.md#sign-in-surface).
+The two flavors are distribution channels, not feature tiers. They differ only in which
+third-party SDKs they link and, for Play policy, whether external funding links ship.
 
-Optional keys (gitignored `local.properties`):
+| | `fdroid` (F-Droid, sideload) | `play` (Google Play) |
+| --- | --- | --- |
+| All app features | Yes | Yes |
+| Crash reporting (Sentry) | Not on the classpath | Opt-in, off by default |
+| Usage analytics (PostHog) | Not on the classpath | Opt-in, off by default |
+| In-app tip jar (Play Billing) | Not on the classpath | Yes |
+| External donation links | Yes | No, per Play policy ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)) |
 
-```properties
-SENTRY_DSN=
-POSTHOG_API_KEY=
+The F-Droid flavor's freedom from trackers and proprietary billing is enforced by the build:
+`./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog` or
+`com.android.billingclient` reaches its runtime classpath, including transitively. CI runs it
+before any APK is trusted.
+
+## Build from source
+
+You need **JDK 21** (Temurin) and the Android SDK. Android Studio is the easiest setup, but
+everything works from the command line. No API keys, tokens or private modules are required.
+
+```bash
+git clone https://github.com/MuncherHQ/betamuncher-android.git
+cd betamuncher-android
+
+./gradlew assembleFdroidDebug          # F-Droid flavor: no analytics SDKs, no billing
+./gradlew assemblePlayDebug            # Play flavor: opt-in telemetry and the tip jar
+
+./gradlew :core:testDebugUnitTest      # unit tests (JVM + Robolectric)
+./gradlew staticAnalysis lint          # detekt, ktlint and Android Lint
 ```
 
-## Legal
+On Windows, use `.\gradlew.bat` with the same task names. The debug APK lands in
+`app/build/outputs/apk/fdroid/debug/`. Debug builds include a demo mode (tap the lock icon on the
+sign-in screen five times) that exercises the UI with fabricated data and no Google account.
 
-- [Privacy Policy](https://betamuncher.com/privacy)
-- [Terms of Service](https://betamuncher.com/terms)
-- [License](LICENSE) (GPL-3.0-or-later)
+[CONTRIBUTING.md](CONTRIBUTING.md) has the full setup and the checks CI runs. Maintainer release
+steps are in [docs/release/RELEASING.md](docs/release/RELEASING.md).
+
+## Architecture
+
+Kotlin, Jetpack Compose with Material 3 Expressive, Hilt, Room, DataStore, WorkManager and
+OkHttp, targeting Android 8.0 (API 26) and up.
+
+```
+betamuncher-android/
+├── app/                 Application shell and the two flavors
+│   ├── src/fdroid/      No-op analytics, external funding links
+│   └── src/play/        Sentry/PostHog bindings, Play Billing tip jar
+├── core/                Every feature: data, UI, DI, workers, theme
+├── docs/adr/            Architecture decision records
+├── docs/release/        Release process and the F-Droid recipe
+├── fastlane/metadata/   Store listing text and screenshots
+└── scripts/             Store screenshot pipeline and asset helpers
+```
+
+- **[Architecture decision records](docs/adr/README.md)** explain *why* the code is built the way
+  it is: scraping with the user's session, encrypted storage, sync signing, the flavor split.
+- **[CLAUDE.md](CLAUDE.md)** is the detailed guide to how the code works today, written for
+  AI coding agents and equally useful to humans.
+
+## Contributing
+
+Bug reports, beta-detection reports, ideas and pull requests are welcome. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) first. This project follows the
+[Contributor Covenant](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please do not report vulnerabilities in public issues. See [SECURITY.md](SECURITY.md) for how to
+report privately, and for the app's threat model.
+
+## License
+
+BetaMuncher is licensed under the [GNU General Public License v3.0 or later](LICENSE).
+
+---
+
+<sub>BetaMuncher is an independent project. It is not affiliated with, endorsed by or sponsored by
+Google LLC. Google Play is a trademark of Google LLC. Screenshots use demo data; the app names and
+icons shown belong to their respective owners. See the [privacy policy](https://betamuncher.com/privacy)
+and [terms of service](https://betamuncher.com/terms).</sub>
