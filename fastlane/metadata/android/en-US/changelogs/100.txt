@@ -1,0 +1,5 @@
+First release.
+• Find open beta programs for your installed apps
+• Join or leave betas, one at a time or all at once
+• Wishlist, slot-opening alerts and optional auto-enroll
+• Opt-in sharing to the public directory at betamuncher.com

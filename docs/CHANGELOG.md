@@ -3,6 +3,20 @@
 Records structural changes to files under `docs/`. Product/version history for the app itself is
 not tracked here.
 
+## 2026-12-07 — Store prep from main
+
+The release source is main; store assets were rebuilt there instead of recovered from the
+unavailable local release branch.
+
+### Added
+
+- `docs/release/fdroid/com.betamuncher.app.yml` — draft fdroiddata recipe
+
+### Updated
+
+- `docs/release/play-console.md` — release source settled as main; assets now on main and the
+  missing screenshots; capability-gated telemetry controls; account-access research findings
+
 ## 2026-10-26 — Audit remediation sync
 
 Brought the docs back in line with the audit-remediation branch (scan pipeline, background session
