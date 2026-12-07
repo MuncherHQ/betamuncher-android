@@ -178,7 +178,7 @@ upload `app-play-release.aab`.
 
 ## Privacy & Analytics
 
-Optional data sharing is **opt-in and off by default**. On first launch you choose what to enable; change anytime in Settings → Privacy.
+Optional data sharing is **opt-in and off by default**. On first launch you choose what to enable; change anytime in Settings. Crash-reporting and analytics switches appear only in builds that can actually send them, so the F-Droid build shows neither.
 
 | Feature | Build | Default | What is sent |
 | --- | --- | --- | --- |

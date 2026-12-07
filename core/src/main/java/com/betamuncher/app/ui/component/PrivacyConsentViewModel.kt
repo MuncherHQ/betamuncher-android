@@ -44,6 +44,10 @@ class PrivacyConsentViewModel @Inject constructor(
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
+    /** Which telemetry opt-ins this build can honour; the dialog shows only those. */
+    val canReportCrashes: Boolean = analyticsManager.canReportCrashes
+    val canCaptureAnalytics: Boolean = analyticsManager.canCaptureAnalytics
+
     val state: StateFlow<PrivacyConsentState> = settingsDataStore.data
         .map { prefs ->
             if (prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] == true) PrivacyConsentState.COMPLETED else PrivacyConsentState.REQUIRED
@@ -52,13 +56,17 @@ class PrivacyConsentViewModel @Inject constructor(
 
     fun accept(crashReporting: Boolean, analytics: Boolean, crowdsource: Boolean) {
         viewModelScope.launch {
+            // A choice the build cannot honour is never recorded as a yes, so an opt-in the user
+            // was not shown cannot take effect in a later build that gains the capability.
+            val crash = crashReporting && canReportCrashes
+            val usage = analytics && canCaptureAnalytics
             settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
-                prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = crashReporting
-                prefs[PreferencesKeys.ANALYTICS_ENABLED] = analytics
+                prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = crash
+                prefs[PreferencesKeys.ANALYTICS_ENABLED] = usage
                 prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = crowdsource
             }
-            analyticsManager.setConsent(crashReporting, analytics)
+            analyticsManager.setConsent(crash, usage)
         }
     }
 }

@@ -68,6 +68,14 @@ class SettingsViewModel @Inject constructor(
 
     val donationMessages = donationManager.messages
 
+    /**
+     * Telemetry opt-ins this build can honour. Like [externalLinks], fixed for the life of the
+     * APK. Settings omits a switch whose capability is absent, and the Privacy section entirely
+     * when both are.
+     */
+    val canReportCrashes: Boolean = analyticsManager.canReportCrashes
+    val canCaptureAnalytics: Boolean = analyticsManager.canCaptureAnalytics
+
     private val _showDeleteSharedDataPrompt = MutableStateFlow(false)
 
     /**
