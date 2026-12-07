@@ -1,123 +1,166 @@
 # Contributing to BetaMuncher
 
-Thank you for your interest in BetaMuncher! This project follows an **issues-only** contribution model. We are not currently accepting pull requests from external contributors.
+Thanks for your interest in BetaMuncher. Bug reports, beta-detection reports, ideas and pull
+requests are all welcome. This guide covers how to report problems, how to get a change merged,
+and how to build and test the app.
 
-## How to Contribute
+By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-### Reporting Bugs
+## Reporting problems
 
-If you find a bug, please open an issue with:
+- **Bugs.** Open a [bug report](https://github.com/MuncherHQ/betamuncher-android/issues/new/choose)
+  with steps to reproduce, what you expected, what happened, your Android version and device, and
+  the build flavor (`fdroid` or `play`).
+- **Wrong beta status.** If the app shows the wrong status for an app (says open when it is full,
+  or unknown when Play clearly shows a beta), use the **Wrong beta status for an app** form. Google changes
+  its pages without notice, and these reports are how the parser keeps up.
+- **Questions and ideas.** Ask in [Discussions](https://github.com/MuncherHQ/betamuncher-android/discussions)
+  first. A feature request issue works too; describe the problem before the solution.
+- **Security vulnerabilities.** Do **not** open a public issue. Follow [SECURITY.md](SECURITY.md).
 
-- A clear, descriptive title
-- Steps to reproduce the issue
-- Expected behavior vs. actual behavior
-- Your Android version and device model (for Android issues)
-- Screenshots or logs if applicable
+## Pull requests
 
-### Requesting Features
+### Before you start
 
-Feature requests are welcome! Please open an issue describing:
+- **Small fixes** (typos, an obvious bug, a test) can go straight to a pull request.
+- **Anything larger**, or anything that changes behavior, sign-in, sync, storage or the build:
+  open an issue or discussion first so we can agree on the approach before you spend time on it.
+- Read the **[architecture decision records](docs/adr/README.md)** for the area you are touching.
+  [CLAUDE.md](CLAUDE.md) is the detailed guide to how the code works today. It is written for AI
+  coding agents but is just as useful to people.
 
-- The problem you're trying to solve
-- Your proposed solution
-- Any alternatives you've considered
+### Ground rules
 
-### Security Vulnerabilities
+These come from accepted ADRs and are enforced in review:
 
-Please do **not** open a public issue for security vulnerabilities. Instead, see [SECURITY.md](SECURITY.md) for responsible disclosure instructions.
+- **No feature gating.** Never gate a feature on build flavor, payment or subscription. Flavors are
+  distribution channels that differ only in which SDKs they link
+  ([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
+- **The F-Droid flavor stays clean.** Nothing that links Sentry, PostHog or Play Billing may reach
+  `core/` or the `fdroid` classpath. `./gradlew :app:verifyFdroidFlavorIsClean` checks this,
+  including transitive dependencies.
+- **Privacy by default.** New network calls must be documented and gated on the relevant consent
+  flag. Analytics events never carry a package name or any other app identifier. The crowdsource
+  upload reads only `BetaDao.getVisibleWithBetas()`.
+- **Sign-in is sensitive.** Changes to the login flow, cookies or User-Agent need verification
+  with a real sign-in on a real device; say so in the PR. Do not reintroduce a Custom Tab login
+  ([ADR-0011](docs/adr/0011-webview-as-sole-login-surface.md)).
+- **Changing a decision means a new ADR.** If your change reverses or amends an accepted ADR,
+  include a new ADR in the same PR rather than editing the old decision.
 
-## What We Don't Accept
+### Workflow
 
-- **Pull requests**: We are not accepting PRs at this time. The codebase is maintained by the core team.
-- **Paid-tier proposals**: BetaMuncher has no paid tier and features are never gated behind
-  payment or build flavor — see [ADR-0012](docs/adr/0012-retire-the-paywall.md).
+1. Fork the repository and create a branch from `main` (for example `fix/wishlist-dedupe`).
+2. Make your change, with tests. Bug fixes should come with a test that fails without the fix.
+3. Keep documentation in step: update `README.md`, `CLAUDE.md` or an ADR when behavior they
+   describe changes.
+4. Run the checks below.
+5. Open a pull request and fill in the template. Keep each PR to one logical change.
 
-## Building from Source
+CI must pass before a PR is merged. GitHub asks a maintainer to approve workflow runs for
+first-time contributors, so your first CI run may wait a little.
+
+### Commit messages
+
+We use [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<optional scope>): <subject>
+```
+
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
+- Subject in lowercase, imperative, no trailing period, at most 72 characters
+- Example: `fix: treat ineligible play pages as full not open`
+
+### AI-assisted contributions
+
+AI coding tools are welcome, and the repository includes [CLAUDE.md](CLAUDE.md) for them. You are
+still the author: understand, test and be ready to explain every line you submit.
+
+## Building from source
 
 ### Requirements
 
-- **JDK 21** (Temurin recommended) — this is what CI uses to run Gradle. The modules compile to
-  Java 17 bytecode; that is intentional, leave it alone.
-- Android SDK. Android Studio is the easy path, but a command-line SDK install works too.
-- Nothing else. **No API keys are required to build or run the app.** BetaMuncher uses Sentry
-  (crash reporting) and PostHog (analytics) on **`play` builds only**, opt-in with consent and
-  default off; when keys are not configured, both SDKs are silently skipped.
+- **JDK 21** (Temurin recommended). This is what CI uses to run Gradle. The modules compile to
+  Java 17 bytecode on purpose; leave that alone.
+- **Android SDK.** Android Studio is the easy path, but a command-line SDK install works too.
+- Nothing else. **No API keys are required to build or run the app.** Sentry and PostHog exist
+  only in `play` builds, are opt-in, and are skipped entirely when their keys are blank.
 
-Use `./gradlew` on macOS/Linux and `.\gradlew.bat` on Windows. Gradle downloads its own
-distribution — do not install Gradle separately.
+Use `./gradlew` on macOS and Linux and `.\gradlew.bat` on Windows. Gradle downloads its own
+distribution, so do not install it separately.
 
-### Building
+### Build
 
-Both flavors build from this repository alone — there is no private module, no token, and nothing
-to clone alongside. **Every feature is in both builds**; they differ only in which third-party SDKs
-they link (see [ADR-0012](docs/adr/0012-retire-the-paywall.md)).
+Both flavors build from this repository alone, and every feature is in both
+([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
 
 ```bash
 ./gradlew assembleFdroidDebug         # F-Droid flavor: no Sentry, no PostHog, no Play Billing
-./gradlew assemblePlayDebug           # Play flavor: adds opt-in analytics + the in-app tip jar
+./gradlew assemblePlayDebug           # Play flavor: adds opt-in telemetry and the in-app tip jar
 ```
 
-APK output: `app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk`
+The F-Droid debug APK lands in `app/build/outputs/apk/fdroid/debug/`. Debug builds include a demo
+mode (tap the lock icon on the sign-in screen five times) that serves fabricated data, so you can
+exercise the UI without a Google account.
 
-Other useful tasks:
+### Checks to run before you push
+
+These are the same checks CI runs, and all of them are blocking:
 
 ```bash
-./gradlew :core:testDebugUnitTest     # Unit tests (JVM + Robolectric, all in core/src/test/)
-./gradlew lint                        # Android Lint
-./gradlew :app:verifyFdroidFlavorIsClean  # Fails if a tracker or billing reaches the F-Droid build
-./gradlew assembleFdroidRelease       # Release APK (needs RELEASE_* signing keys)
+./gradlew assembleFdroidDebug assembleFdroidRelease assemblePlayDebug
+./gradlew :app:verifyFdroidFlavorIsClean
+./gradlew :core:testDebugUnitTest :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest
+./gradlew coverage                    # coverage floors are ratchets: they fail if coverage drops
+./gradlew staticAnalysis lint         # detekt + ktlint, then Android Lint
 ```
 
-If you add a dependency, run `verifyFdroidFlavorIsClean` before you push: it walks the resolved
-runtime graph, so a *transitive* pull of Sentry, PostHog, or Play Billing fails just as loudly as a
-direct one.
-
-### Release versioning
-
-Before building for Play upload, bump `versionCode` in `app/build.gradle.kts`; it must increase for every upload. The current scheme is `major*10000 + minor*100 + patch`, so `0.1.0` uses `versionCode = 100`.
+- **Static analysis** runs against baselines in `config/`. Fix new findings in the code; do not
+  grow the baselines.
+- **Formatting** follows `.editorconfig` and ktlint.
+- **Room schema changes** need a version bump, a `MIGRATION_n_n+1` in `AppDatabase.kt`, the
+  exported schema in `core/schemas/`, and a case in `AppDatabaseMigrationTest`.
+- **New dependencies:** run `verifyFdroidFlavorIsClean`. It walks the resolved runtime graph, so a
+  transitive pull of Sentry, PostHog or Play Billing fails as loudly as a direct one.
 
 ### local.properties
 
-`local.properties` is gitignored; copy `local.properties.example` and fill in what you need.
-Everything in it is optional for a debug build except `sdk.dir`, which Android Studio writes for
-you (set it by hand if you build from the command line without Studio).
+`local.properties` is gitignored. Copy `local.properties.example` and fill in only what you need.
+Everything is optional for a debug build except `sdk.dir`, which Android Studio writes for you.
 
 ```properties
 sdk.dir=/path/to/Android/Sdk
 
-# Optional — play builds only; blank means the SDKs are never initialized
+# Optional, play builds only. Blank means the SDKs are never initialized.
 SENTRY_DSN=
 POSTHOG_API_KEY=
-
-# Optional — play builds only; consumable product ids backing the in-app tip jar
-DONATION_PRODUCT_IDS=
 ```
 
-The `RELEASE_*` signing keys in the example file are only needed for Play Store release uploads.
+Release signing and store publishing are maintainer tasks, described in
+[docs/release/RELEASING.md](docs/release/RELEASING.md).
 
 ### Secret scanning
 
 Every push and pull request is scanned with [gitleaks](https://github.com/gitleaks/gitleaks)
-(`.github/workflows/gitleaks.yml`), across the **whole git history** rather than just the diff. A
-credential that was committed and deleted in a later commit is still in the history and still
-compromised, so removing it from the working tree does not clear the check.
+across the **whole git history**, not just the diff. A credential that was committed and deleted in
+a later commit is still in the history and still compromised, so removing it from the working tree
+does not clear the check.
 
-To run the same scan before you push:
+To run the same scan locally:
 
 ```bash
 gitleaks git . --config .gitleaks.toml --redact    # committed history
-gitleaks dir . --config .gitleaks.toml --redact    # working tree, incl. untracked files
+gitleaks dir . --config .gitleaks.toml --redact    # working tree, including untracked files
 ```
 
-If it flags something that genuinely cannot be a live credential (test vectors, sample data), add an
-allowlist entry to [`.gitleaks.toml`](.gitleaks.toml) explaining *why it is not a secret* — not that
-it is noisy. If it flags something real, **rotate the credential first**; rewriting history is
+If it flags something that genuinely cannot be a live credential (test vectors, sample data), add
+an allowlist entry to [`.gitleaks.toml`](.gitleaks.toml) explaining *why it is not a secret*, not
+that it is noisy. If it flags something real, **rotate the credential first**. Rewriting history is
 cleanup, not remediation.
-
-## Code of Conduct
-
-This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you agree to uphold this code.
 
 ## License
 
-By interacting with this project, you agree that any feedback or suggestions you provide may be used by the project maintainers under the [GNU General Public License v3.0 or later](LICENSE).
+BetaMuncher is licensed under the [GNU General Public License v3.0 or later](LICENSE). By submitting a
+contribution you agree to license it under the same terms. No separate contributor agreement is
+required.
