@@ -64,7 +64,10 @@ Upload `app/build/outputs/bundle/playRelease/app-play-release.aab` in Play Conso
   project to the Play Integrity API and set its project number as
   `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` in `local.properties`. Crowdsource uploads then carry an
   attestation about once a day; without it they go out unattested, as before. The server side and
-  the rollout order are in `betamuncher-web/docs/play-integrity.md`.
+  the rollout order are in `betamuncher-web/docs/play-integrity.md`. **Before the first build with
+  a project number ships**, update the crowdsourcing consent text (first-run dialog and Settings),
+  the web privacy policy and the Data safety form: each attested upload sends Google Play a
+  SHA-256 digest of that upload, and the current wording names only betamuncher.com.
 - **Declarations.** Keep the `QUERY_ALL_PACKAGES` declaration and the Data safety form aligned with
   [SECURITY.md](../../SECURITY.md#query_all_packages): the app scans installed packages locally and
   uploads only apps with a beta, and only with crowdsourcing consent.

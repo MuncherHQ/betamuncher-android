@@ -223,7 +223,8 @@ actions cannot publish late results. Busy indicators are cleared even when an ac
   upload-agnostic step) before `token()` sends Play the upload's digest, and again before the
   upload itself. Play cancelling its own task yields null, never a `CancellationException`. Inert until
   `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` (local.properties) is set; identity rotation clears the
-  stamp. Server side and rollout: `betamuncher-web/docs/play-integrity.md`.
+  stamp, which is scoped to the device id it was earned under. Setting the project number is gated
+  on a consent-copy update (`docs/release/RELEASING.md`): Google Play becomes a recipient. Server side and rollout: `betamuncher-web/docs/play-integrity.md`.
 - `BackendSyncService` is a singleton. A shared mutex serializes each upload chunk with
   device-data deletion and identity rotation. Consent is rechecked under that lock before every
   chunk and signing-key retry. The service rotates both identity stores after successful deletion

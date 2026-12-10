@@ -103,6 +103,7 @@ class BackendSyncService @Inject constructor(
             if (accepted && integrityToken != null) {
                 settingsDataStore.edit {
                     it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis()
+                    it[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID] = deviceId
                 }
             }
         } catch (e: CancellationException) {
@@ -114,14 +115,15 @@ class BackendSyncService @Inject constructor(
 
     /**
      * An integrity token for this upload when the last accepted one is older than
-     * [ATTESTATION_INTERVAL_MS] (or there was none), else null. Daily is plenty: the backend
+     * [ATTESTATION_INTERVAL_MS], was sent under another device id, or there was none; else null. Daily is plenty: the backend
      * counts an attestation for days, and each token costs a Play Integrity API call against the
      * app's daily quota. Bound to this exact request; see [SyncAttestation.requestHash].
      */
     private suspend fun attestationTokenIfDue(timestamp: String, deviceId: String, body: String): String? {
-        val lastAttestedAt = settingsDataStore.data.first()[PreferencesKeys.SYNC_ATTESTED_AT]
-        val sinceLast = lastAttestedAt?.let { System.currentTimeMillis() - it }
-        if (sinceLast != null && sinceLast in 0 until ATTESTATION_INTERVAL_MS) return null
+        val prefs = settingsDataStore.data.first()
+        val sinceLast = prefs[PreferencesKeys.SYNC_ATTESTED_AT]?.let { System.currentTimeMillis() - it }
+        val sameDevice = prefs[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID] == deviceId
+        if (sameDevice && sinceLast != null && sinceLast in 0 until ATTESTATION_INTERVAL_MS) return null
         // Bounded: this runs under the identity lock, so an unanswered Play request would otherwise
         // hold up device-data deletion. Optional evidence is not worth that wait. Consent is
         // rechecked after the slow preparation, before the request that carries this upload's
@@ -162,6 +164,7 @@ class BackendSyncService @Inject constructor(
                     it.remove(PreferencesKeys.DEVICE_DATA_DELETION_PENDING)
                     // The new identity has never been attested; let its first upload do it.
                     it.remove(PreferencesKeys.SYNC_ATTESTED_AT)
+                    it.remove(PreferencesKeys.SYNC_ATTESTED_DEVICE_ID)
                 }
                 DeviceDataDeletionResult.Deleted
             } catch (e: CancellationException) {

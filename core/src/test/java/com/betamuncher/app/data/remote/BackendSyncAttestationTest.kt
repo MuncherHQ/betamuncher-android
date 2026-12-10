@@ -100,6 +100,19 @@ class BackendSyncAttestationTest {
     }
 
     @Test
+    fun `a new device id attests even within a day of the old one`() = runTest {
+        settings.edit {
+            it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis()
+            it[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID] = "a-device-id-recovery-replaced"
+        }
+
+        service.sync(reports(1))
+
+        assertEquals(1, attestation.hashes.size)
+        assertEquals(HmacVector.load().deviceId, settings.data.value[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID])
+    }
+
+    @Test
     fun `a clock set back does not suppress attestation forever`() = runTest {
         settings.edit { it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis() + 10 * 86_400_000L }
 
@@ -162,11 +175,15 @@ class BackendSyncAttestationTest {
     fun `retiring the identity forgets the attestation`() = runTest {
         every { deviceIdStore.rotateDeviceId() } returns true
         every { signingKeyStore.rotateSecret() } returns true
-        settings.edit { it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis() }
+        settings.edit {
+            it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis()
+            it[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID] = HmacVector.load().deviceId
+        }
 
         assertEquals(DeviceDataDeletionResult.Deleted, service.deleteDeviceData())
 
         assertNull(settings.data.value[PreferencesKeys.SYNC_ATTESTED_AT])
+        assertNull(settings.data.value[PreferencesKeys.SYNC_ATTESTED_DEVICE_ID])
     }
 
     @Test

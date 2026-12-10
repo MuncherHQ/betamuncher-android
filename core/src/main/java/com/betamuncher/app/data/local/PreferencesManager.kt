@@ -19,9 +19,11 @@ object PreferencesKeys {
     val CROWDSOURCE_ENABLED = booleanPreferencesKey("crowdsource_enabled")
     val DEVICE_DATA_DELETION_PENDING = booleanPreferencesKey("device_data_deletion_pending")
 
-    // Bookkeeping: epoch ms of the last upload the backend accepted with an integrity token
-    // (BackendSyncService). Cleared when the device identity is rotated.
+    // Bookkeeping: epoch ms of the last upload the backend accepted with an integrity token, and
+    // the device id it was sent under (BackendSyncService). Both are cleared when the identity is
+    // rotated; a different device id (e.g. after encrypted-store recovery) attests afresh.
     val SYNC_ATTESTED_AT = longPreferencesKey("sync_attested_at")
+    val SYNC_ATTESTED_DEVICE_ID = stringPreferencesKey("sync_attested_device_id")
     val SORT_OPTION = stringPreferencesKey("sort_option")
     val VIEW_MODE = stringPreferencesKey("view_mode")
     val IN_APP_ENROLLMENT = booleanPreferencesKey("in_app_enrollment")
