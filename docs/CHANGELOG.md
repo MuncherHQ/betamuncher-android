@@ -3,22 +3,23 @@
 Records structural changes to files under `docs/`. Product/version history for the app itself is
 not tracked here.
 
-## 2026-12-07 — Store prep from main
+## 2026-12-08 — Public launch preparation
 
-The release source is main; store assets were rebuilt there instead of recovered from the
-unavailable local release branch.
+### Added
+
+- `docs/release/RELEASING.md` — maintainer release steps (versioning, signing, Play, F-Droid,
+  tagging), moved out of `README.md` and `CONTRIBUTING.md`
+
+Outside `docs/`, the same change rewrote `README.md` for a public audience, opened
+`CONTRIBUTING.md` to pull requests, added private vulnerability reporting and supported versions
+to `SECURITY.md`, added the enforcement guidelines to `CODE_OF_CONDUCT.md`, and added
+`.github/CODEOWNERS`.
+
+## 2026-12-07 — Store listing assets
 
 ### Added
 
 - `docs/release/fdroid/com.betamuncher.app.yml` — draft fdroiddata recipe
-
-### Updated
-
-- `docs/release/play-console.md` — release source settled as main; assets now on main, including
-  the six phone screenshots and their trademark caveat; capability-gated telemetry controls;
-  account-access research findings; contact-address plan
-- `docs/release/play-console.md` — sign-in kept on every build (option 2); web pages moved to the
-  recommended contact addresses
 
 ## 2026-10-26 — Audit remediation sync
 

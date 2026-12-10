@@ -496,3 +496,6 @@ Conventional commits:
 ## Deployment
 
 - **Android**: Google Play Store (`play` flavor). F-Droid / sideload (`fdroid` flavor).
+- Release steps (versioning, signing, store uploads, tagging): `docs/release/RELEASING.md`.
+- External pull requests are accepted; `CONTRIBUTING.md` holds the workflow and the ground rules
+  contributors are held to. Keep it in step with this file when a rule here changes.

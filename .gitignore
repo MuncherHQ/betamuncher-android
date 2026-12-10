@@ -33,9 +33,6 @@ captures/
 *.cer
 google-services.json
 
-# Premium module (private repo, never in public)
-/premium/
-
 # Local agent / session handoffs — not for the public tree
 HANDOFF-*.md
 

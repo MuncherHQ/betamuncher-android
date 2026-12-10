@@ -21,13 +21,15 @@ Closes #
 
 ## Verification
 
-<!-- Paste the commands you actually ran. -->
+<!-- Tick what you ran; CI runs all of it and every step is blocking. -->
 
-- [ ] `./gradlew assembleFdroidDebug assembleFdroidRelease`
-- [ ] `./gradlew assemblePlayDebug`
+- [ ] `./gradlew assembleFdroidDebug assembleFdroidRelease assemblePlayDebug`
 - [ ] `./gradlew :app:verifyFdroidFlavorIsClean`
-- [ ] `./gradlew :core:testDebugUnitTest`
-- [ ] `./gradlew lint`
+- [ ] `./gradlew :core:testDebugUnitTest :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest`
+- [ ] `./gradlew coverage`
+- [ ] `./gradlew staticAnalysis lint`
+- [ ] Sign-in, cookie or User-Agent change: verified with a real sign-in on a device
+- [ ] Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/)
 
 ## Notes for reviewers
 
