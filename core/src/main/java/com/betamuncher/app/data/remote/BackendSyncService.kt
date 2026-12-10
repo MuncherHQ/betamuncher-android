@@ -32,6 +32,7 @@ class BackendSyncService @Inject constructor(
     private val deviceIdStore: DeviceIdStore,
     private val syncSigningKeyStore: SyncSigningKeyStore,
     private val settingsDataStore: DataStore<Preferences>,
+    private val attestation: SyncAttestation,
 ) {
 
     // All uploads and deletion/rotation share this lock. Deletion must wait for an admitted
@@ -67,34 +68,53 @@ class BackendSyncService @Inject constructor(
             val json = buildJsonBody(reports)
             val timestamp = System.currentTimeMillis().toString()
             val signature = signPayload(secret, timestamp, deviceId, json)
+            val integrityToken = attestationTokenIfDue(timestamp, deviceId, json)
 
             val request = buildSyncRequest(
                 deviceId = deviceId,
                 timestamp = timestamp,
                 signature = signature,
                 json = json,
+                integrityToken = integrityToken,
             )
 
-            val shouldRegisterSigningKey = okHttpClient.newCall(request).execute().use {
-                if (it.code == HTTP_UNAUTHORIZED) {
-                    true
-                } else {
-                    if (!it.isSuccessful) {
-                        // Log the status only — response bodies can contain data and are readable via logcat.
-                        Log.w(TAG, "Backend sync returned HTTP ${it.code}")
-                    }
-                    false
+            val firstCode = okHttpClient.newCall(request).execute().use {
+                if (!it.isSuccessful && it.code != HTTP_UNAUTHORIZED) {
+                    // Log the status only — response bodies can contain data and are readable via logcat.
+                    Log.w(TAG, "Backend sync returned HTTP ${it.code}")
                 }
+                it.code
             }
 
-            if (shouldRegisterSigningKey && canUpload()) {
-                retryWithSigningKey(request, secret)
+            val accepted = if (firstCode == HTTP_UNAUTHORIZED) {
+                canUpload() && retryWithSigningKey(request, secret)
+            } else {
+                firstCode in HTTP_SUCCESS
+            }
+            if (accepted && integrityToken != null) {
+                settingsDataStore.edit {
+                    it[PreferencesKeys.SYNC_ATTESTED_AT] = System.currentTimeMillis()
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Backend sync failed", e)
         }
+    }
+
+    /**
+     * An integrity token for this upload when the last accepted one is older than
+     * [ATTESTATION_INTERVAL_MS] (or there was none), else null. Daily is plenty: the backend
+     * counts an attestation for days, and each token costs a Play Integrity API call against the
+     * app's daily quota. Bound to this exact request; see [SyncAttestation.requestHash].
+     */
+    private suspend fun attestationTokenIfDue(timestamp: String, deviceId: String, body: String): String? {
+        val lastAttestedAt = settingsDataStore.data.first()[PreferencesKeys.SYNC_ATTESTED_AT]
+        val sinceLast = lastAttestedAt?.let { System.currentTimeMillis() - it }
+        if (sinceLast != null && sinceLast in 0 until ATTESTATION_INTERVAL_MS) return null
+        return attestation.token(SyncAttestation.requestHash(timestamp, deviceId, body))
+            ?.takeIf { it.isNotBlank() && it.length <= MAX_INTEGRITY_TOKEN_CHARS }
     }
 
     /**
@@ -122,7 +142,11 @@ class BackendSyncService @Inject constructor(
                 if (!deviceIdStore.rotateDeviceId() || !syncSigningKeyStore.rotateSecret()) {
                     return@withLock DeviceDataDeletionResult.Failed(retryable = true, code = null)
                 }
-                settingsDataStore.edit { it.remove(PreferencesKeys.DEVICE_DATA_DELETION_PENDING) }
+                settingsDataStore.edit {
+                    it.remove(PreferencesKeys.DEVICE_DATA_DELETION_PENDING)
+                    // The new identity has never been attested; let its first upload do it.
+                    it.remove(PreferencesKeys.SYNC_ATTESTED_AT)
+                }
                 DeviceDataDeletionResult.Deleted
             } catch (e: CancellationException) {
                 throw e
@@ -181,27 +205,31 @@ class BackendSyncService @Inject constructor(
         DeviceDataDeletionResult.Failed(retryable = true, code = null)
     }
 
-    private fun retryWithSigningKey(request: Request, secret: String) {
+    /** Returns whether the backend accepted the upload. */
+    private fun retryWithSigningKey(request: Request, secret: String): Boolean {
         val retryRequest = request.newBuilder()
             .header("X-Device-Signing-Key", secret)
             .build()
 
-        okHttpClient.newCall(retryRequest).execute().use {
+        return okHttpClient.newCall(retryRequest).execute().use {
             if (!it.isSuccessful) {
                 // Log the status only — response bodies can contain data and are readable via logcat.
                 Log.w(TAG, "Backend sync returned HTTP ${it.code}")
             }
+            it.isSuccessful
         }
     }
 
-    private fun buildSyncRequest(deviceId: String, timestamp: String, signature: String, json: String): Request = Request.Builder()
-        .url("$BASE_URL/api/sync")
-        .header("X-Device-Id", deviceId)
-        .header("X-Timestamp", timestamp)
-        .header("X-Signature", signature)
-        .header("Content-Type", JSON_CONTENT_TYPE)
-        .post(json.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
-        .build()
+    private fun buildSyncRequest(deviceId: String, timestamp: String, signature: String, json: String, integrityToken: String?): Request =
+        Request.Builder()
+            .url("$BASE_URL/api/sync")
+            .header("X-Device-Id", deviceId)
+            .header("X-Timestamp", timestamp)
+            .header("X-Signature", signature)
+            .header("Content-Type", JSON_CONTENT_TYPE)
+            .apply { if (integrityToken != null) header(INTEGRITY_TOKEN_HEADER, integrityToken) }
+            .post(json.toRequestBody(JSON_CONTENT_TYPE.toMediaType()))
+            .build()
 
     private fun buildJsonBody(reports: List<BetaStatusEntity>): String {
         val appsArray = JSONArray()
@@ -223,6 +251,15 @@ class BackendSyncService @Inject constructor(
         private const val MAX_APPS_PER_REQUEST = 500
         private const val HTTP_UNAUTHORIZED = 401
         private const val JSON_CONTENT_TYPE = "application/json"
+
+        /** Play Integrity token for this upload; see [SyncAttestation]. */
+        internal const val INTEGRITY_TOKEN_HEADER = "X-Play-Integrity"
+        internal const val ATTESTATION_INTERVAL_MS = 24L * 60 * 60 * 1000
+
+        /** Tokens are a few kilobytes; anything far larger is not one, and the server refuses it. */
+        internal const val MAX_INTEGRITY_TOKEN_CHARS = 16 * 1024
+
+        private val HTTP_SUCCESS = 200..299
 
         /** 4xx: the backend rejected this specific request. */
         private val HTTP_CLIENT_ERRORS = 400..499

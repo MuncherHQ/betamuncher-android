@@ -24,3 +24,8 @@ RELEASE_KEY_PASSWORD=your_key_password
 # one-time (consumable) in-app products; if they do not, the Play support section is omitted
 # entirely. External funding links are F-Droid-only (ADR-0014) and are never shown on Play.
 # DONATION_PRODUCT_IDS=donate_small,donate_medium,donate_large
+
+# Optional — Google Play Integrity for crowdsource uploads (play flavor). The project number of the
+# Google Cloud project linked to the app in Play Console (Play Console → App integrity). Leave
+# blank to build without attestation; the backend then never sees a token from this build.
+# PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER=123456789012

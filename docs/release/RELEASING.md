@@ -60,6 +60,11 @@ Upload `app/build/outputs/bundle/playRelease/app-play-release.aab` in Play Conso
   products matching `DONATION_PRODUCT_IDS` (default `donate_small,donate_medium,donate_large`;
   override in `local.properties`). A tip unlocks nothing. If the products do not exist, the
   support section is omitted, header included, and the build is unaffected.
+- **Play Integrity (optional).** Under **Test and release → App integrity**, link a Google Cloud
+  project to the Play Integrity API and set its project number as
+  `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` in `local.properties`. Crowdsource uploads then carry an
+  attestation about once a day; without it they go out unattested, as before. The server side and
+  the rollout order are in `betamuncher-web/docs/play-integrity.md`.
 - **Declarations.** Keep the `QUERY_ALL_PACKAGES` declaration and the Data safety form aligned with
   [SECURITY.md](../../SECURITY.md#query_all_packages): the app scans installed packages locally and
   uploads only apps with a beta, and only with crowdsourcing consent.

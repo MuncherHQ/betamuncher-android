@@ -46,7 +46,7 @@ class BackendSyncPrivacyTest {
         every { signingKeyStore.getOrCreateSecret() } returns HmacVector.load().signingKey
         every { deviceIdStore.rotateDeviceId() } returns true
         every { signingKeyStore.rotateSecret() } returns true
-        service = BackendSyncService(client, deviceIdStore, signingKeyStore, settings)
+        service = BackendSyncService(client, deviceIdStore, signingKeyStore, settings, NoSyncAttestation())
     }
 
     @Test
@@ -146,7 +146,7 @@ class BackendSyncPrivacyTest {
         // A recreated service has no in-memory knowledge of the deletion. The stored marker must
         // still exclude uploads even when the user explicitly re-enables crowdsourcing.
         settings.edit { it[PreferencesKeys.CROWDSOURCE_ENABLED] = true }
-        val restarted = BackendSyncService(client, deviceIdStore, signingKeyStore, settings)
+        val restarted = BackendSyncService(client, deviceIdStore, signingKeyStore, settings, NoSyncAttestation())
         restarted.sync(reports(1))
         verify(exactly = 1) { client.newCall(any()) }
 
@@ -176,7 +176,7 @@ class BackendSyncPrivacyTest {
         assertEquals(DeviceDataDeletionResult.Failed(retryable = true, code = null), service.deleteDeviceData())
         assertTrue(preferences.value[PreferencesKeys.DEVICE_DATA_DELETION_PENDING] == true)
         assertEquals("new-device", deviceId)
-        val restarted = BackendSyncService(client, deviceIdStore, signingKeyStore, settings)
+        val restarted = BackendSyncService(client, deviceIdStore, signingKeyStore, settings, NoSyncAttestation())
         restarted.sync(reports(1))
         assertEquals(listOf("DELETE"), requests.map { it.method })
 

@@ -11,7 +11,7 @@ Closes #
 
 - [ ] Behaviour is identical in both flavors, or the difference is deliberate and described above
 - [ ] No feature was gated behind payment, subscription, or build flavor
-- [ ] Nothing was added to the `fdroid` classpath that links Sentry, PostHog, or Play Billing
+- [ ] Nothing was added to the `fdroid` classpath that links Sentry, PostHog, Play Billing, or Google Play libraries
 
 ## Data & privacy
 

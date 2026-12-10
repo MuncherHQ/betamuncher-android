@@ -108,11 +108,13 @@ third-party SDKs they link and, for Play policy, whether external funding links 
 | Crash reporting (Sentry) | Not on the classpath | Opt-in, off by default |
 | Usage analytics (PostHog) | Not on the classpath | Opt-in, off by default |
 | In-app tip jar (Play Billing) | Not on the classpath | Yes |
+| Upload attestation (Play Integrity) | Not on the classpath | Off unless configured at build time |
 | External donation links | Yes | No, per Play policy ([ADR-0014](docs/adr/0014-funding-links-are-fdroid-only.md)) |
 
 The F-Droid flavor's freedom from trackers and proprietary billing is enforced by the build:
-`./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog` or
-`com.android.billingclient` reaches its runtime classpath, including transitively. CI runs it
+`./gradlew :app:verifyFdroidFlavorIsClean` fails if `io.sentry`, `com.posthog`,
+`com.android.billingclient`, `com.google.android.play` or `com.google.android.gms` reaches its
+runtime classpath, including transitively. CI runs it
 before any APK is trusted.
 
 ## Build from source
