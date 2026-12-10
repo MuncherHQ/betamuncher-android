@@ -219,8 +219,9 @@ actions cannot publish late results. Busy indicators are cleared even when an ac
   same `"$timestamp:$deviceId:$body"` the HMAC signs (vector shared with the web's
   `playIntegrityRequestHash`). It is optional evidence, never a gate: a null token uploads exactly
   as before. The token wait runs under the identity lock, so it is capped at
-  `ATTESTATION_TIMEOUT_MS` (10 s) and consent is rechecked after it, before anything is sent; Play
-  cancelling its own task yields null, never a `CancellationException`. Inert until
+  `ATTESTATION_TIMEOUT_MS` (10 s). Consent is rechecked twice: after `prepare()` (the slow,
+  upload-agnostic step) before `token()` sends Play the upload's digest, and again before the
+  upload itself. Play cancelling its own task yields null, never a `CancellationException`. Inert until
   `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` (local.properties) is set; identity rotation clears the
   stamp. Server side and rollout: `betamuncher-web/docs/play-integrity.md`.
 - `BackendSyncService` is a singleton. A shared mutex serializes each upload chunk with
@@ -491,8 +492,8 @@ Core tests under `core/src/test/` (JVM + Robolectric):
   `PlayCookieHelperTest`, `PackageNameValidatorTest` (incl. Play link extraction),
   `EncryptedStoreRecoveryTest`, `CookieStoreSessionTest`, `BackendSyncPrivacyTest`,
   `BackendSyncDeviceDeletionTest`, `BackendSyncAttestationTest` (token bound to the signed message,
-  once a day, only after an accepted upload, cleared on identity rotation, consent rechecked after
-  the wait, the wait capped),
+  once a day, only after an accepted upload, cleared on identity rotation, consent rechecked before
+  the digest leaves and before the upload, the wait capped),
   `DeviceDataDeletionWorkerTest`, `ExternalLinksDonationManagerTest`
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,

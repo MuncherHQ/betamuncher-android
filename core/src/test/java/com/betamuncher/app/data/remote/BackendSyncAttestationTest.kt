@@ -180,6 +180,26 @@ class BackendSyncAttestationTest {
     }
 
     @Test
+    fun `turning sharing off while attestation prepares sends no digest to Play`() = runTest {
+        attestation.onPrepare = { settings.edit { it[PreferencesKeys.CROWDSOURCE_ENABLED] = false } }
+
+        service.sync(reports(1))
+
+        assertTrue(attestation.hashes.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `a build that cannot prepare never asks for a token`() = runTest {
+        attestation.prepared = false
+
+        service.sync(reports(1))
+
+        assertTrue(attestation.hashes.isEmpty())
+        assertNull(requests.single().header("X-Play-Integrity"))
+    }
+
+    @Test
     fun `a token that never arrives does not hold up the upload`() = runTest {
         service.attestationTimeoutMs = 50
         attestation.beforeAnswer = { awaitCancellation() }
@@ -194,6 +214,13 @@ class BackendSyncAttestationTest {
         val hashes = mutableListOf<String>()
         var answer: ((String) -> String)? = { hash -> "token-for-$hash" }
         var beforeAnswer: suspend () -> Unit = {}
+        var onPrepare: suspend () -> Unit = {}
+        var prepared = true
+
+        override suspend fun prepare(): Boolean {
+            onPrepare()
+            return prepared
+        }
 
         override suspend fun token(requestHash: String): String? {
             hashes += requestHash

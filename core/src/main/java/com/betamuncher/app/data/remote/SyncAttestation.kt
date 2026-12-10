@@ -15,6 +15,14 @@ import javax.inject.Inject
  */
 interface SyncAttestation {
     /**
+     * Get ready to issue a token without sending anything about an upload, and say whether a
+     * [token] call can follow. The slow part lives here so the caller can recheck consent between
+     * this and [token], the call that carries the upload's digest. Must not throw anything but
+     * cancellation.
+     */
+    suspend fun prepare(): Boolean
+
+    /**
      * A token bound to [requestHash], or null when this build cannot attest, attestation is not
      * configured, or it failed. Must not throw anything but cancellation.
      */
@@ -34,5 +42,7 @@ interface SyncAttestation {
 
 /** The F-Droid binding: this build links no Google Play SDK, so it never attests. */
 class NoSyncAttestation @Inject constructor() : SyncAttestation {
+    override suspend fun prepare(): Boolean = false
+
     override suspend fun token(requestHash: String): String? = null
 }

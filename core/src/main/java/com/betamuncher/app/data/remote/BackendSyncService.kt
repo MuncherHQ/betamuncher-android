@@ -123,8 +123,11 @@ class BackendSyncService @Inject constructor(
         val sinceLast = lastAttestedAt?.let { System.currentTimeMillis() - it }
         if (sinceLast != null && sinceLast in 0 until ATTESTATION_INTERVAL_MS) return null
         // Bounded: this runs under the identity lock, so an unanswered Play request would otherwise
-        // hold up device-data deletion. Optional evidence is not worth that wait.
+        // hold up device-data deletion. Optional evidence is not worth that wait. Consent is
+        // rechecked after the slow preparation, before the request that carries this upload's
+        // digest leaves the device.
         return withTimeoutOrNull(attestationTimeoutMs) {
+            if (!attestation.prepare() || !canUpload()) return@withTimeoutOrNull null
             attestation.token(SyncAttestation.requestHash(timestamp, deviceId, body))
         }
             ?.takeIf { it.isNotBlank() && it.length <= MAX_INTEGRITY_TOKEN_CHARS }

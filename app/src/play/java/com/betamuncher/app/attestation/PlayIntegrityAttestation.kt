@@ -32,31 +32,43 @@ class PlayIntegrityAttestation @Inject constructor(@param:ApplicationContext pri
     private val mutex = Mutex()
     private var provider: StandardIntegrityTokenProvider? = null
 
-    override suspend fun token(requestHash: String): String? {
+    /** Prepares the token provider once (it is reused until it fails). Sends nothing about uploads. */
+    override suspend fun prepare(): Boolean {
         val projectNumber = BuildConfig.PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER
-        if (projectNumber <= 0L) return null
+        if (projectNumber <= 0L) return false
 
         return mutex.withLock {
-            try {
-                val ready = provider ?: IntegrityManagerFactory.createStandard(context)
+            provider != null || unavailableOnFailure {
+                provider = IntegrityManagerFactory.createStandard(context)
                     .prepareIntegrityToken(
                         PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(projectNumber).build(),
                     )
                     .awaitResult()
-                    .also { provider = it }
-                ready.request(StandardIntegrityTokenRequest.builder().setRequestHash(requestHash).build())
-                    .awaitResult()
-                    .token()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // An expired provider fails every request; prepare a fresh one next time. No
-                // device without Play services, or an outage, just means this upload is unattested.
-                provider = null
-                Log.w(TAG, "Play Integrity token unavailable: ${e.javaClass.simpleName}")
-                null
-            }
+                true
+            } == true
         }
+    }
+
+    override suspend fun token(requestHash: String): String? = mutex.withLock {
+        val ready = provider ?: return@withLock null
+        unavailableOnFailure {
+            ready.request(StandardIntegrityTokenRequest.builder().setRequestHash(requestHash).build())
+                .awaitResult()
+                .token()
+        }
+    }
+
+    /** Runs [block]; any failure but the caller's cancellation means no token this time. */
+    private suspend fun <T> unavailableOnFailure(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // An expired provider fails every request; prepare a fresh one next time. No device
+        // without Play services, or an outage, just means this upload is unattested.
+        provider = null
+        Log.w(TAG, "Play Integrity token unavailable: ${e.javaClass.simpleName}")
+        null
     }
 
     private companion object {
