@@ -147,16 +147,13 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
             return false
         }
 
-        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        } ?: Intent()
-
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+        // The launch intent names this app's own activity. Without one the alert opens nothing:
+        // an empty Intent in a PendingIntent is implicit, and the system could hand it to any app
+        // that claims it (CodeQL java/android/implicit-pendingintents).
+        val pendingIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { intent ->
+            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
