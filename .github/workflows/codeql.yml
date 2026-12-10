@@ -8,6 +8,11 @@ on:
   schedule:
     - cron: "27 4 * * 1"
 
+# A new push to a pull request supersedes the analysis of the previous one.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Code scanning is free on public repositories but needs GitHub Advanced Security on
   # private ones. This repo is private until it is opened up, so CodeQL currently fails at
@@ -45,37 +50,58 @@ jobs:
   analyze:
     needs: preflight
     if: needs.preflight.outputs.enabled == 'true'
-    name: Analyze (java-kotlin)
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
       security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          # The workflows themselves: script injection from PR titles and branch names,
+          # untrusted checkouts, and over-broad token permissions. release.yml holds the
+          # signing keystore secrets, and this repository accepts pull requests from forks.
+          - language: actions
+            build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
+        if: matrix.language == 'java-kotlin'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: "21"
           distribution: "temurin"
 
+      # security-extended adds the lower-precision security queries to the default suite.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@ff2f1c621b7f889edc0d3c761ac2e6a3f8cdb0dd # v4.37.7
         with:
-          languages: java-kotlin
-          build-mode: manual
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
 
       - name: Setup Gradle
+        if: matrix.language == 'java-kotlin'
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       # Manual build mode: compile one flavor so CodeQL sees all sources. Since ADR-0012 both
       # flavors share every source file except the analytics/donation bindings, so the F-Droid
       # flavor is a complete view of the code.
+      #
+      # --no-build-cache: CodeQL extracts code by watching the compiler run. With the build cache
+      # that setup-gradle restores, an unchanged module's compile tasks come back FROM-CACHE, the
+      # compiler never runs, and analysis fails with "could not process any code written in
+      # Java/Kotlin" — on every PR that touches only workflows or docs.
       - name: Build F-Droid debug
-        run: ./gradlew assembleFdroidDebug --no-daemon
+        if: matrix.language == 'java-kotlin'
+        run: ./gradlew assembleFdroidDebug --no-daemon --no-build-cache
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@ff2f1c621b7f889edc0d3c761ac2e6a3f8cdb0dd # v4.37.7
         with:
-          category: "/language:java-kotlin"
+          category: "/language:${{ matrix.language }}"

@@ -24,6 +24,12 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    groups:
+      # init, analyze and upload-sarif must stay on one version; bumped one at a time, a PR mixes
+      # CodeQL action versions in the same workflow run.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
     labels:
       - "dependencies"
       - "ci"
