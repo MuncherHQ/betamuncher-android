@@ -72,8 +72,13 @@ jobs:
       # Manual build mode: compile one flavor so CodeQL sees all sources. Since ADR-0012 both
       # flavors share every source file except the analytics/donation bindings, so the F-Droid
       # flavor is a complete view of the code.
+      #
+      # --no-build-cache: CodeQL extracts code by watching the compiler run. With the build cache
+      # that setup-gradle restores, an unchanged module's compile tasks come back FROM-CACHE, the
+      # compiler never runs, and analysis fails with "could not process any code written in
+      # Java/Kotlin" — on every PR that touches only workflows or docs.
       - name: Build F-Droid debug
-        run: ./gradlew assembleFdroidDebug --no-daemon
+        run: ./gradlew assembleFdroidDebug --no-daemon --no-build-cache
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@ff2f1c621b7f889edc0d3c761ac2e6a3f8cdb0dd # v4.37.7
