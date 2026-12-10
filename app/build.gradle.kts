@@ -29,7 +29,10 @@ fun secretProperty(key: String): String = findProperty(key)?.toString()?.takeIf 
 
 android {
     namespace = "com.betamuncher.app"
-    compileSdk = 37
+    compileSdk {
+        // 37.2: Compose 1.13 refuses to compile against anything older. Does not change targetSdk.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.betamuncher.app"
