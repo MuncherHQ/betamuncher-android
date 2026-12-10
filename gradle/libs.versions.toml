@@ -2,7 +2,7 @@
 # Kotlin / Compose
 # Hold at 2.4.x: CodeQL's Kotlin extractor supports versions below 2.4.30 only, and Hilt 2.61
 # cannot read 2.5 class metadata. Move to 2.5 once both catch up.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 composeBom = "2026.12.00"
 # Material3 1.5 or later required: app uses ExperimentalMaterial3ExpressiveApi
 # (MaterialExpressiveTheme, LoadingIndicator, LinearWavyProgressIndicator,
