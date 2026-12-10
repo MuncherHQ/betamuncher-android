@@ -10,7 +10,10 @@ plugins {
 
 android {
     namespace = "com.betamuncher.core"
-    compileSdk = 37
+    compileSdk {
+        // 37.2: Compose 1.13 refuses to compile against anything older. Does not change targetSdk.
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 26
@@ -105,6 +108,7 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.hilt.navigation.compose)
     implementation(libs.hilt.work)
     ksp(libs.hilt.androidx.compiler)

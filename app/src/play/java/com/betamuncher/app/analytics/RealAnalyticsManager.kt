@@ -156,6 +156,9 @@ class RealAnalyticsManager @Inject constructor(
         val config = PostHogAndroidConfig(apiKey, host = "https://us.i.posthog.com").apply {
             captureApplicationLifecycleEvents = true
             captureDeepLinks = false
+            // PostHog 4 turned surveys on by default. The consent copy covers anonymous usage
+            // events only, so keep them off.
+            surveys = false
             debug = BuildConfig.DEBUG
             // Belt and braces: even though setup only runs post-consent, start opted out so
             // nothing is captured between setup() and the optIn() call below.
