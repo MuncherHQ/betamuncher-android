@@ -143,7 +143,6 @@ dependencies {
     // Hilt (needed in app module for @HiltAndroidApp)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
-    ksp(libs.kotlin.metadata.jvm)
 
     // Hilt Worker (needed for HiltWorkerFactory injection)
     implementation(libs.hilt.work)
