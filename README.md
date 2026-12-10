@@ -175,7 +175,15 @@ report privately, and for the app's threat model.
 
 ## License
 
-BetaMuncher is licensed under the [GNU General Public License v3.0 or later](LICENSE).
+Copyright © 2025–2026 the BetaMuncher authors.
+
+BetaMuncher is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version (`GPL-3.0-or-later`). It is distributed in
+the hope that it will be useful, but WITHOUT ANY WARRANTY; see the license for details.
+
+The Gradle wrapper scripts (`gradlew`, `gradlew.bat`) are Gradle's own files, under the Apache
+License 2.0 stated in their headers.
 
 ---
 

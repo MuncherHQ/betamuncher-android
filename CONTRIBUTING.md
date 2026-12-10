@@ -162,6 +162,6 @@ cleanup, not remediation.
 
 ## License
 
-BetaMuncher is licensed under the [GNU General Public License v3.0 or later](LICENSE). By submitting a
-contribution you agree to license it under the same terms. No separate contributor agreement is
-required.
+BetaMuncher is licensed under the [GNU General Public License v3.0 or later](LICENSE). By
+submitting a contribution you agree to license it under the same terms. No separate contributor
+agreement is required.

@@ -60,7 +60,8 @@ POSTHOG_API_KEY=your_key_here
 
 ### Module Structure
 
-- **`core/`** — Android library module with **every feature** (data, UI, DI, workers, theme). GPL-3.0-or-later.
+- **`core/`** — Android library module with **every feature** (data, UI, DI, workers, theme).
+  GPL-3.0-or-later, like the whole repository.
 - **`app/`** — Thin shell (`BetaMuncherApp`, `MainActivity`). Defines `fdroid`/`play` product flavors.
 - **`app/src/fdroid/`** — F-Droid-only Hilt modules binding `NoOpAnalyticsManager` and
   `ExternalLinksDonationManager`, plus `DonationLinks` (the funding URLs, F-Droid only).
