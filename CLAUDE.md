@@ -82,6 +82,7 @@ features:
 | Features | All | All |
 | Sentry / PostHog | Not on classpath | Opt-in, off by default |
 | Play Billing (tip jar) | Not on classpath | Yes |
+| Play Integrity (upload attestation) | Not on classpath | Off until `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` is set |
 | External funding links | Yes | No (Play Payments policy) |
 
 **Rules:**
@@ -89,10 +90,11 @@ features:
 - Never gate a feature on build flavor, payment, or subscription. If you find yourself adding a
   boolean to hide a feature from one flavor, that is the mistake ADR-0012 exists to prevent.
 - The flavor axis is for SDK linkage and store-policy content only. Anything that links Sentry,
-  PostHog, or Play Billing belongs in `app/src/play/`, never in `core/`.
+  PostHog, Play Billing, or Play Integrity belongs in `app/src/play/`, never in `core/`.
 - `:app:verifyFdroidFlavorIsClean` walks the resolved `fdroidRelease` runtime graph and fails on
-  `io.sentry`, `com.posthog`, or `com.android.billingclient` — including transitive arrivals. It
-  runs in CI before the APKs are trusted.
+  `io.sentry`, `com.posthog`, `com.android.billingclient`, `com.google.android.play`, or
+  `com.google.android.gms` — including transitive arrivals. It runs in CI before the APKs are
+  trusted.
 
 ### Donations
 
@@ -210,6 +212,19 @@ actions cannot publish late results. Busy indicators are cleared even when an ac
 - `core/src/test/resources/sync-hmac-vector.json` is a **cross-repo golden vector**; a byte-identical
   copy lives at `betamuncher-web/src/lib/__fixtures__/sync-hmac-vector.json`. Change both together.
 - Full wire contract: `betamuncher-web/docs/sync-protocol.md`.
+- **Attestation** (`SyncAttestation`, SDK-free in `core`): the Play flavor binds
+  `PlayIntegrityAttestation` (standard Play Integrity requests), F-Droid binds `NoSyncAttestation`.
+  The first upload after 24 h without an *accepted* attested upload (`SYNC_ATTESTED_AT`) carries
+  `X-Play-Integrity`, a token bound to `SyncAttestation.requestHash` = lowercase-hex SHA-256 of the
+  same `"$timestamp:$deviceId:$body"` the HMAC signs (vector shared with the web's
+  `playIntegrityRequestHash`). It is optional evidence, never a gate: a null token uploads exactly
+  as before. The token wait runs under the identity lock, so it is capped at
+  `ATTESTATION_TIMEOUT_MS` (10 s). Consent is rechecked twice: after `prepare()` (the slow,
+  upload-agnostic step) before `token()` sends Play the upload's digest, and again before the
+  upload itself. Play cancelling its own task yields null, never a `CancellationException`. Inert until
+  `PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER` (local.properties) is set; identity rotation clears the
+  stamp, which is scoped to the device id it was earned under. Setting the project number is gated
+  on a consent-copy update (`docs/release/RELEASING.md`): Google Play becomes a recipient. Server side and rollout: `betamuncher-web/docs/play-integrity.md`.
 - `BackendSyncService` is a singleton. A shared mutex serializes each upload chunk with
   device-data deletion and identity rotation. Consent is rechecked under that lock before every
   chunk and signing-key retry. The service rotates both identity stores after successful deletion
@@ -377,6 +392,7 @@ currently checked in — the earlier versions predate schema export being enable
 - `data/remote/BetaEnrollmentService.kt` — In-app enroll/leave with CSRF + rate limit
 - `data/remote/PlayCookieHelper.kt` / `PlayHttpConstants.kt` / `CookieStore.kt` — Auth cookie capture, shared User-Agent (derived at login, persisted in `play_http`), encrypted persistence
 - `data/remote/BackendSyncService.kt` / `SyncSigningKeyStore.kt` / `DeviceIdStore.kt` — Crowdsource upload, per-device HMAC key, anonymous device UUID
+- `data/remote/SyncAttestation.kt` — SDK-free upload attestation interface, `requestHash`, and the F-Droid `NoSyncAttestation`
 - `data/repository/` — `BetaRepository` (`syncAll`, `syncWishlist`, cache rules), `AppRepository` (installed-app enumeration on IO: user apps plus updated system apps), `SessionRepository` (login state over `CookieStore`)
 - `ui/component/` — `AppBetaCard`, `AppBetaGridItem`, `BetaStatusChip` (owns `BetaStatus.labelRes()`, which Home's status filter chips reuse so a filter and the rows it matches agree; its colours are fixed in `theme/Color.kt`, not dynamic, because wallpaper-derived containers made Open, Enrolled and Full look alike), `AddToWishlistDialog`, `PrivacyConsentDialog`, `PrivacyConsentGate` + `PrivacyConsentViewModel` (tri-state `LOADING` / `REQUIRED` / `COMPLETED` over the Hilt-provided DataStore; draws nothing while `LOADING`. Folding `LOADING` into `REQUIRED` flashes the dialog at every cold start; into `COMPLETED` starts the app before the first-run privacy choice), plus the shared building blocks below
 - `ui/navigation/` — `Screen` routes, `NavGraph` (all routes registered unconditionally)
@@ -429,6 +445,7 @@ three to six times and had already started to drift.
 - `src/fdroid/.../di/AnalyticsModule.kt` — Binds `NoOpAnalyticsManager`; `DonationModule.kt` — Binds `ExternalLinksDonationManager` with `DonationLinks.configured()`
 - `src/fdroid/.../donation/DonationLinks.kt` — The funding URLs. F-Droid source set only (ADR-0014)
 - `src/play/.../analytics/RealAnalyticsManager.kt` + `src/play/.../donation/PlayDonationManager.kt` — The only places referencing Sentry/PostHog/Play Billing
+- `src/play/.../attestation/PlayIntegrityAttestation.kt` — The only place referencing Play Integrity; `di/AttestationModule.kt` in each flavor binds `SyncAttestation`
 - `build.gradle.kts` — `fdroid`/`play` flavors; `verifyFdroidFlavorIsClean` guard
 
 ### Tests
@@ -475,7 +492,10 @@ Core tests under `core/src/test/` (JVM + Robolectric):
 - `BetaDaoTest` (incl. chunked `removeUninstalled`), `BetaStatusParsingTest`,
   `PlayCookieHelperTest`, `PackageNameValidatorTest` (incl. Play link extraction),
   `EncryptedStoreRecoveryTest`, `CookieStoreSessionTest`, `BackendSyncPrivacyTest`,
-  `BackendSyncDeviceDeletionTest`, `DeviceDataDeletionWorkerTest`, `ExternalLinksDonationManagerTest`
+  `BackendSyncDeviceDeletionTest`, `BackendSyncAttestationTest` (token bound to the signed message,
+  once a day, only after an accepted upload, cleared on identity rotation, consent rechecked before
+  the digest leaves and before the upload, the wait capped),
+  `DeviceDataDeletionWorkerTest`, `ExternalLinksDonationManagerTest`
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
 consumption retries, duplicate callbacks, and success reporting.

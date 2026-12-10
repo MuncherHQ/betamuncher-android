@@ -56,7 +56,7 @@ class BackendSyncDeviceDeletionTest {
         every { syncSigningKeyStore.getOrCreateSecret() } returns SIGNING_KEY
         every { deviceIdStore.rotateDeviceId() } returns true
         every { syncSigningKeyStore.rotateSecret() } returns true
-        service = BackendSyncService(okHttpClient, deviceIdStore, syncSigningKeyStore, settings)
+        service = BackendSyncService(okHttpClient, deviceIdStore, syncSigningKeyStore, settings, NoSyncAttestation())
     }
 
     @Test

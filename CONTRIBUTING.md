@@ -36,9 +36,9 @@ These come from accepted ADRs and are enforced in review:
 - **No feature gating.** Never gate a feature on build flavor, payment or subscription. Flavors are
   distribution channels that differ only in which SDKs they link
   ([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
-- **The F-Droid flavor stays clean.** Nothing that links Sentry, PostHog or Play Billing may reach
-  `core/` or the `fdroid` classpath. `./gradlew :app:verifyFdroidFlavorIsClean` checks this,
-  including transitive dependencies.
+- **The F-Droid flavor stays clean.** Nothing that links Sentry, PostHog, Play Billing or Google Play
+  libraries (Play Integrity, Play services) may reach `core/` or the `fdroid` classpath.
+  `./gradlew :app:verifyFdroidFlavorIsClean` checks this, including transitive dependencies.
 - **Privacy by default.** New network calls must be documented and gated on the relevant consent
   flag. Analytics events never carry a package name or any other app identifier. The crowdsource
   upload reads only `BetaDao.getVisibleWithBetas()`.
@@ -122,7 +122,8 @@ These are the same checks CI runs, and all of them are blocking:
 - **Room schema changes** need a version bump, a `MIGRATION_n_n+1` in `AppDatabase.kt`, the
   exported schema in `core/schemas/`, and a case in `AppDatabaseMigrationTest`.
 - **New dependencies:** run `verifyFdroidFlavorIsClean`. It walks the resolved runtime graph, so a
-  transitive pull of Sentry, PostHog or Play Billing fails as loudly as a direct one.
+  transitive pull of Sentry, PostHog, Play Billing or Google Play libraries fails as loudly as a
+  direct one.
 
 ### local.properties
 

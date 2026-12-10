@@ -37,6 +37,7 @@ sentry = "8.68.0"
 sentryGradle = "6.29.0"
 posthog = "4.3.4"
 billing = "9.2.1"
+playIntegrity = "1.6.0"
 
 # Build plugins
 agp = "9.5.3"
@@ -105,6 +106,7 @@ posthog-android = { group = "com.posthog", name = "posthog-android", version.ref
 # `implementation` would put a proprietary dependency on the F-Droid classpath and fail
 # :app:verifyFdroidFlavorIsClean.
 billing-ktx = { group = "com.android.billingclient", name = "billing-ktx", version.ref = "billing" }
+play-integrity = { group = "com.google.android.play", name = "integrity", version.ref = "playIntegrity" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }

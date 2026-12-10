@@ -23,6 +23,10 @@ fun readLocalProperty(key: String): String? {
 fun donationProductIds(): String = secretProperty("DONATION_PRODUCT_IDS")
     .ifBlank { "donate_small,donate_medium,donate_large" }
 
+/** Google Cloud project number linked to the Play Console app; 0 leaves Play Integrity off. */
+fun playIntegrityCloudProjectNumber(): Long = secretProperty("PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER")
+    .toLongOrNull()?.takeIf { it > 0 } ?: 0L
+
 fun secretProperty(key: String): String = findProperty(key)?.toString()?.takeIf { it.isNotBlank() }
     ?: readLocalProperty(key)?.takeIf { it.isNotBlank() }
     ?: ""
@@ -99,6 +103,13 @@ android {
                 "DONATION_PRODUCT_IDS",
                 "\"${donationProductIds()}\"",
             )
+            // Attests crowdsource uploads with Google Play Integrity (core SyncAttestation). Not a
+            // secret: a project number identifies, it does not authorize. 0 leaves it off.
+            buildConfigField(
+                "long",
+                "PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER",
+                "${playIntegrityCloudProjectNumber()}L",
+            )
         }
     }
 
@@ -135,10 +146,12 @@ dependencies {
     // Core module (shared code)
     implementation(project(":core"))
 
-    // Analytics SDKs and Play Billing — play flavor only, so the F-Droid APK never links them.
+    // Analytics SDKs, Play Billing and Play Integrity — play flavor only, so the F-Droid APK never
+    // links them.
     "playImplementation"(libs.sentry.android)
     "playImplementation"(libs.posthog.android)
     "playImplementation"(libs.billing.ktx)
+    "playImplementation"(libs.play.integrity)
 
     // Hilt (needed in app module for @HiltAndroidApp)
     implementation(libs.hilt.android)
@@ -182,7 +195,15 @@ dependencies {
 // It inspects the resolved *runtime* classpath of the free release variant — the exact artifact
 // set that gets dexed into the APK — rather than the text of this build file, so a transitive
 // arrival is caught just as loudly as a direct one.
-val forbiddenFdroidFlavorGroups = listOf("io.sentry", "com.posthog", "com.android.billingclient")
+val forbiddenFdroidFlavorGroups = listOf(
+    "io.sentry",
+    "com.posthog",
+    "com.android.billingclient",
+    // Play Integrity and the Play services libraries it pulls in. Proprietary Google SDKs, which
+    // F-Droid's main repository refuses.
+    "com.google.android.play",
+    "com.google.android.gms",
+)
 
 // `fdroidReleaseRuntimeClasspath` is created by AGP per variant and does not exist while this
 // script is being evaluated, so the variant API is used to reach it rather than
@@ -214,8 +235,8 @@ androidComponents.onVariants(
     val guard = tasks.register("verifyFdroidFlavorIsClean") {
         group = "verification"
         description =
-            "Fails if the F-Droid release runtime classpath contains Sentry, PostHog, or Play " +
-            "Billing. The F-Droid APK must link none of them."
+            "Fails if the F-Droid release runtime classpath contains Sentry, PostHog, Play " +
+            "Billing, or Google Play / Play services libraries. The F-Droid APK must link none of them."
 
         // Recording the classpath as an input makes the task re-run whenever a dependency
         // changes instead of going stale the first time it passes.
