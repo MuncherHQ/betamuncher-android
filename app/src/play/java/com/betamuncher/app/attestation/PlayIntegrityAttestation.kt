@@ -64,9 +64,17 @@ class PlayIntegrityAttestation @Inject constructor(@param:ApplicationContext pri
     }
 }
 
-/** A Play services [Task] as a suspending call, without the coroutines-play-services artifact. */
+/**
+ * A Play services [Task] as a suspending call, without the coroutines-play-services artifact.
+ *
+ * Play cancelling its own task is a failure to get a token, not a cancellation of the caller: it
+ * resumes with [PlayTaskCancelledException], which [PlayIntegrityAttestation.token] turns into
+ * null. Only the caller's own cancellation propagates as a [CancellationException].
+ */
 private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
     addOnSuccessListener { continuation.resume(it) }
     addOnFailureListener { continuation.resumeWithException(it) }
-    addOnCanceledListener { continuation.cancel() }
+    addOnCanceledListener { continuation.resumeWithException(PlayTaskCancelledException()) }
 }
+
+private class PlayTaskCancelledException : IllegalStateException("Play services cancelled the task")

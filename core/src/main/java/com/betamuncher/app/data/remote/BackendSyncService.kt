@@ -1,6 +1,7 @@
 package com.betamuncher.app.data.remote
 
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,6 +40,10 @@ class BackendSyncService @Inject constructor(
     // All uploads and deletion/rotation share this lock. Deletion must wait for an admitted
     // request to finish, otherwise its registration retry could resurrect the retired identity.
     private val identityMutex = Mutex()
+
+    /** See [ATTESTATION_TIMEOUT_MS]; shortened by tests. */
+    @VisibleForTesting
+    internal var attestationTimeoutMs = ATTESTATION_TIMEOUT_MS
 
     /**
      * Send beta results to the backend. Fire-and-forget — failures are logged but not propagated.
@@ -69,6 +75,9 @@ class BackendSyncService @Inject constructor(
             val timestamp = System.currentTimeMillis().toString()
             val signature = signPayload(secret, timestamp, deviceId, json)
             val integrityToken = attestationTokenIfDue(timestamp, deviceId, json)
+            // Asking Play for a token can take up to ATTESTATION_TIMEOUT_MS; the user may have turned
+            // sharing off (or asked for erasure) meanwhile. Nothing has been sent yet: honour it.
+            if (!canUpload()) return
 
             val request = buildSyncRequest(
                 deviceId = deviceId,
@@ -113,7 +122,11 @@ class BackendSyncService @Inject constructor(
         val lastAttestedAt = settingsDataStore.data.first()[PreferencesKeys.SYNC_ATTESTED_AT]
         val sinceLast = lastAttestedAt?.let { System.currentTimeMillis() - it }
         if (sinceLast != null && sinceLast in 0 until ATTESTATION_INTERVAL_MS) return null
-        return attestation.token(SyncAttestation.requestHash(timestamp, deviceId, body))
+        // Bounded: this runs under the identity lock, so an unanswered Play request would otherwise
+        // hold up device-data deletion. Optional evidence is not worth that wait.
+        return withTimeoutOrNull(attestationTimeoutMs) {
+            attestation.token(SyncAttestation.requestHash(timestamp, deviceId, body))
+        }
             ?.takeIf { it.isNotBlank() && it.length <= MAX_INTEGRITY_TOKEN_CHARS }
     }
 
@@ -255,6 +268,9 @@ class BackendSyncService @Inject constructor(
         /** Play Integrity token for this upload; see [SyncAttestation]. */
         internal const val INTEGRITY_TOKEN_HEADER = "X-Play-Integrity"
         internal const val ATTESTATION_INTERVAL_MS = 24L * 60 * 60 * 1000
+
+        /** Longest an upload waits for a token before going out without one. */
+        internal const val ATTESTATION_TIMEOUT_MS = 10_000L
 
         /** Tokens are a few kilobytes; anything far larger is not one, and the server refuses it. */
         internal const val MAX_INTEGRITY_TOKEN_CHARS = 16 * 1024

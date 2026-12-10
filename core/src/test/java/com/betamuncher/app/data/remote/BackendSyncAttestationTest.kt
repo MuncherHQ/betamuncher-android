@@ -6,6 +6,7 @@ import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -168,12 +169,35 @@ class BackendSyncAttestationTest {
         assertNull(settings.data.value[PreferencesKeys.SYNC_ATTESTED_AT])
     }
 
+    @Test
+    fun `turning sharing off while a token is fetched sends nothing`() = runTest {
+        attestation.beforeAnswer = { settings.edit { it[PreferencesKeys.CROWDSOURCE_ENABLED] = false } }
+
+        service.sync(reports(501))
+
+        assertTrue(requests.isEmpty())
+        assertNull(settings.data.value[PreferencesKeys.SYNC_ATTESTED_AT])
+    }
+
+    @Test
+    fun `a token that never arrives does not hold up the upload`() = runTest {
+        service.attestationTimeoutMs = 50
+        attestation.beforeAnswer = { awaitCancellation() }
+
+        service.sync(reports(1))
+
+        assertNull(requests.single().header("X-Play-Integrity"))
+        assertNull(settings.data.value[PreferencesKeys.SYNC_ATTESTED_AT])
+    }
+
     private class RecordingAttestation : SyncAttestation {
         val hashes = mutableListOf<String>()
         var answer: ((String) -> String)? = { hash -> "token-for-$hash" }
+        var beforeAnswer: suspend () -> Unit = {}
 
         override suspend fun token(requestHash: String): String? {
             hashes += requestHash
+            beforeAnswer()
             return answer?.invoke(requestHash)
         }
     }
