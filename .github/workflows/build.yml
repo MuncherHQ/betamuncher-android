@@ -22,7 +22,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       # Both flavors build from this repository alone. Until ADR-0012 the play flavor needed a
       # private sibling repo checked out with a token, which meant fork PRs could never compile
@@ -47,7 +47,7 @@ jobs:
         # successful upload. The artifact is a convenience for inspecting results; losing
         # it costs a re-run, whereas a red check on green work costs trust in the signal.
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fdroid-apks
           path: app/build/outputs/apk/fdroid/**/*.apk
@@ -120,7 +120,7 @@ jobs:
         if: always()
         # An artifact upload failure must not fail a job whose actual work succeeded.
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
           path: '**/build/test-results/**/*.xml'
@@ -134,7 +134,7 @@ jobs:
         if: always()
         # An artifact upload failure must not fail a job whose actual work succeeded.
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-reports
           path: |
@@ -148,7 +148,7 @@ jobs:
         if: always()
         # An artifact upload failure must not fail a job whose actual work succeeded.
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lint-results
           path: '**/build/reports/lint-results-*.*'
@@ -174,7 +174,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Run detekt and ktlint
         run: ./gradlew staticAnalysis
@@ -183,7 +183,7 @@ jobs:
         if: always()
         # An artifact upload failure must not fail a job whose actual work succeeded.
         continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: static-analysis-reports
           path: |

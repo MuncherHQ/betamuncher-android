@@ -5,12 +5,16 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.test.core.app.ApplicationProvider
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.core.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -168,6 +172,31 @@ class NotificationHelperTest {
         helper.showNewBetasNotification(listOf(beta))
 
         assertEquals(R.drawable.ic_notification, manager.activeNotifications.single().notification.smallIcon.resId)
+    }
+
+    @Test
+    fun `tapping an alert opens this app's launcher activity by name`() {
+        val launcher = ComponentName(application.packageName, "com.example.Launcher")
+        shadowOf(application.packageManager).apply {
+            addActivityIfNotPresent(launcher)
+            addIntentFilterForActivity(
+                launcher,
+                IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+            )
+        }
+
+        helper.showNewBetasNotification(listOf(beta))
+
+        val contentIntent = manager.activeNotifications.single().notification.contentIntent
+        assertEquals(launcher, shadowOf(contentIntent).savedIntent.component)
+    }
+
+    @Test
+    fun `without a launcher activity an alert opens nothing rather than an implicit intent`() {
+        // An empty Intent in a PendingIntent could be claimed by any app on the device.
+        assertTrue(helper.showNewBetasNotification(listOf(beta)))
+
+        assertNull(manager.activeNotifications.single().notification.contentIntent)
     }
 
     @Test
