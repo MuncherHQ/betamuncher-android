@@ -12,11 +12,15 @@
 #  - the foojay sed and the gradle-daemon-jvm.properties removal drop the JDK auto-download
 #    toolchain resolver, which F-Droid's scanner rejects ("usual suspect"). The `sudo` block
 #    installs JDK 21 instead (modules still target Java 17 bytecode).
+#  - the releaseSigningConfigured sed repairs what fdroidserver's own signing cleanup breaks: before
+#    prebuild it deletes every line mentioning android.signingConfigs, including the line that
+#    defines that flag, while the Play-release guard still reads it. F-Droid never signs with our
+#    key, so `false` is the right value there.
 #
 # For a new release:
 #  - tag the release commit and set `commit:` to its full hash, not the tag name;
 #  - run `fdroid rewritemeta`, `fdroid lint` and `fdroid scanner` on the recipe; `fdroid build`
-#    needs Linux and also runs in fdroiddata's merge-request CI;
+#    needs Linux and runs in the fdroiddata fork's CI on every push, which is the real test;
 #  - Donate/Liberapay keys stay out until DonationLinks.kt has real handles.
 AntiFeatures:
   NonFreeNet:
@@ -54,6 +58,7 @@ Builds:
       - sed -i -e '/^sentry {/,/^}/d' build.gradle.kts
       - sed -i -e '/foojay-resolver/d' ../settings.gradle.kts
       - rm -f ../gradle/gradle-daemon-jvm.properties
+      - sed -i -e 's/= releaseSigningConfigured$/= false/' build.gradle.kts
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
