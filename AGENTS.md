@@ -1,13 +1,15 @@
 # AGENTS.md
 
-**All agent guidance for this repository lives in [CLAUDE.md](CLAUDE.md).** Read that file.
+**All code and build guidance for this repository lives in [CLAUDE.md](CLAUDE.md).** Read that file.
 
 It is the single authoritative source for build/test commands, the module layout, the
 `fdroid`/`play` flavor and Hilt module-replacement rules, the Google Play auth and beta-check flow,
 the crowdsource sync signing contract, the Room schema, and the commit convention.
 
-This file intentionally contains no copy of that content. Two parallel guides drifted apart once
-already — if you are about to add repo guidance here, add it to `CLAUDE.md` instead.
+This file contains no copy of that content. Two parallel guides drifted apart once already: if you
+are about to add repo guidance here, add it to `CLAUDE.md` instead. The one exception is the
+[Agents](#agents) section below, the working agreement for AI agents. It lives here because every
+agent tool reads `AGENTS.md`; `CLAUDE.md` points to it.
 
 Related documents:
 
@@ -15,3 +17,140 @@ Related documents:
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how to build and what contributions are accepted
 - [SECURITY.md](SECURITY.md) — vulnerability disclosure
 - `../betamuncher-web/docs/sync-protocol.md` — the `/api/sync` wire contract with the backend
+
+## Agents
+
+These rules apply to every AI agent working in this repository, whatever the tool or model, and
+on top of the ground rules in [CONTRIBUTING.md](CONTRIBUTING.md). They keep an agent's work
+visible to the maintainers and to the person the agent works for. "Your human" is the person who
+runs you.
+
+### Working agreement
+
+1. **Start from an issue.** Start an existing issue only when it is labelled `agent-ready`, never
+   when it is `human-only`, `blocked` or still `needs-triage`. If your human hands you work that
+   has no issue, open one with the `needs-triage` label and assign it to them before the first
+   commit; start once a maintainer has labelled it `agent-ready`. The `gh` CLI cannot fill issue
+   forms, so put the form's fields in the body:
+
+   ```bash
+   gh issue create --label needs-triage --assignee <login> \
+     --title "Short outcome" --body-file issue.md   # Problem, Proposed solution, Agent policy
+   ```
+
+   One issue is one reviewable change: split anything that needs more than one PR. Claim the
+   issue before you write code: comment `State: running` with your branch, and do not start one
+   whose latest status is another session's `running`.
+2. **One issue, one branch, one draft PR.** Branch from current `origin/main`, in a worktree
+   outside this checkout when sessions run side by side. Push the branch and open a draft PR whose
+   body says `Fixes #<n>` and fills in `Written by:` from the template when the work reaches a
+   logical conclusion, and at the latest before the session ends. Do not push after every commit:
+   every push starts the full CI run (both flavors, CodeQL). Push a work branch with an explicit
+   destination, `git push -u origin HEAD:refs/heads/<branch>`, without asking; `main` never
+   without a human's explicit go-ahead. `scripts/guard-git-push.mjs` asks in Claude Code and
+   Cursor and blocks in Codex for `main`, force, delete and tag pushes.
+   **NEVER CLOSE WITHOUT COMMENT.** Before closing a pull request, post and verify a comment
+   explaining why it is being closed. If another pull request superseded it, link to that pull
+   request. Include the disclosure line from rule 4.
+3. **Report state when a session ends.** Comment on the issue with these five lines, below the
+   disclosure line from rule 4, also when nothing was finished. Add the `blocked` label when the
+   state is `blocked` or `needs decision`; when work resumes, post `State: running` first, then
+   remove the label.
+
+   ```text
+   > **Posted by an AI agent, not by <account>.** <tool>, model `<model>`, effort `<effort>`, acting on <account>'s behalf.
+
+   State: running | parked | blocked | needs decision | ready for review
+   Done: what is finished and verified, and how
+   Next: the next concrete step
+   Blocked on: who or what, with your recommendation
+   Where: branch, PR, worktree or thread
+   ```
+
+   If your tool cannot write to GitHub, hand the same block to your human to post.
+4. **Say who wrote it.** Every agent commit carries a `Co-Authored-By: <model name> <vendor
+   noreply address>` trailer, for example `Co-Authored-By: Claude Opus 5.5
+   <noreply@anthropic.com>`. Claude Code adds it on its own: the project's `.claude/settings.json`
+   sets `attribution`, which overrides a personal `includeCoAuthoredBy: false`. Other tools add it
+   by hand.
+
+   Agents post through a person's GitHub account, so every post made under that account (an
+   issue, a comment, a pull request body, a review or a review reply) opens with one visible line
+   that says it is an AI agent acting on that person's behalf and not the person, and names the
+   tool, the model and the effort level. Read the model and effort from your own session; never
+   guess them. For example:
+
+   ```text
+   > **Posted by an AI agent, not by Farzad-Haghighat.** Claude Code, model `claude-opus-5-5`, effort `low`, acting on Farzad-Haghighat's behalf.
+   ```
+
+   A script that posts with a person's token says `automated script, not by a person` and names
+   the script. `scripts/lib/post-disclosure.mjs` builds both lines (`agentDisclosure`,
+   `scriptDisclosure`, `withDisclosure`). Commit messages are exempt: the trailer covers them.
+5. **Stop and ask the human you work for** before a merge, a release (a `v*` tag runs
+   `release.yml`), a Play Console or F-Droid upload, a write to production data (the sync backend,
+   the crowdsourced beta data), a Room schema change, or new spend. When an approach has a real
+   downside (cost, noise, lost behavior, privacy, security, upkeep), present it as a choice before
+   building it, not as a footnote afterwards.
+6. **Share what you learn.** A correction from a maintainer that applies to every agent goes into
+   this file or `CLAUDE.md` (and `CONTRIBUTING.md` when contributors need it too), in the same PR.
+   A private memory or rules file reaches one tool on one machine. When a change alters documented
+   behavior, update the living docs in the same PR: grep `README.md`, `CLAUDE.md`, `AGENTS.md`,
+   `CONTRIBUTING.md` and `docs/` for the names you changed. ADRs and the changelog are records; a
+   changed decision gets a new ADR.
+
+### Merging a pull request
+
+A maintainer's go-ahead to merge does not waive CI or unresolved review threads. Agents merge only
+with the guarded command, with the full head SHA they reviewed. Without `--merge` it only checks.
+
+    node scripts/merge-pr.mjs --pr <number> --expected-head <full-sha> --merge
+
+It refuses a draft, a moved head, a base behind `main`, auto-merge, any failing, pending or
+missing check (every check, including third-party ones), and any unresolved review thread, bots
+included. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
+and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-pr-merge.mjs`
+denies those in Claude Code and Codex. When a check or a workflow job is added or renamed, update
+`WORKFLOW_GATES` in `scripts/merge-pr.mjs`; its test fails until you do.
+
+### Hooks are never bypassed
+
+**Never pass `--no-verify` to `git commit` or `git push`, for any reason.** No exception exists:
+not "the failure is unrelated to my change", not "CI will catch it anyway", not "this is a
+docs-only change". If a hook fails, fix the cause or stop and ask. The same ban covers every
+equivalent escape hatch: `--no-gpg-sign`; changing or unsetting `core.hooksPath`, including a
+one-off `git -c core.hooksPath=...`; and deleting or editing `.githooks/*`,
+`scripts/check-commit-msg.sh` or the agent hook registrations (`.claude/settings.json`,
+`.codex/hooks.json`, `.cursor/hooks.json`) to get a green run. The only `core.hooksPath` change an
+agent may make is the documented setup, `git config core.hooksPath .githooks`, when it is unset.
+
+### Commit messages
+
+Follow the commit convention in [CLAUDE.md](CLAUDE.md#commit-convention). `.githooks/commit-msg`
+and the `commit-messages` CI job enforce it with `scripts/check-commit-msg.sh`: a Conventional
+Commits header of at most 72 characters, no `wip` type, and no em dash (U+2014) or en dash
+(U+2013) anywhere in the message (use a colon, a comma, parentheses or a plain hyphen). Commit
+finished steps; do not commit work in progress.
+
+### A check fails outside your diff
+
+It is probably shared. When a check fails on your PR for a reason your change cannot have caused,
+look at `gh pr list` and `git log origin/main` for a fix already in flight before patching it in
+your PR. Patching it again in several PRs at once ends in merge conflicts.
+
+### Which file each tool reads
+
+| Tool                              | Reads                                     | Hook in this repo                              |
+| --------------------------------- | ----------------------------------------- | ---------------------------------------------- |
+| Claude Code (also inside T3 Code) | `CLAUDE.md`, which points to this section | `.claude/settings.json`: merge and push guards |
+| Codex (also inside T3 Code)       | `AGENTS.md`                               | `.codex/hooks.json`: merge and push guards     |
+| Cursor                            | `AGENTS.md`                               | `.cursor/hooks.json`: push guard               |
+| Other tools                       | `AGENTS.md`, if they read it at all       | none                                           |
+
+The push guard stays silent for a plain, non-forced push to one explicit work-branch destination,
+such as `git push -u origin HEAD:refs/heads/fix/foo`. Bare `git push`, `git push origin HEAD`,
+force, delete, tag, mirror and multi-ref pushes, and anything that may reach `main` or `master`,
+need a human: Claude Code and Cursor show an approval prompt, and Codex (whose hooks cannot ask)
+denies, so a human runs that push. Neither guard is a sandbox: a push or merge hidden in a script
+file, a git alias or generated code is not seen. The hooks need Node on `PATH`. Run
+`node --test scripts/*.test.mjs scripts/lib/*.test.mjs` after changing anything under `scripts/`.

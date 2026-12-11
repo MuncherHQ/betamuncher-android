@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('./check-commit-msg.sh', import.meta.url));
+// Outside any repository, so the in-progress merge/revert skip never applies.
+const directory = mkdtempSync(join(tmpdir(), 'check-commit-msg-'));
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+let count = 0;
+function check(message, { strict = false } = {}) {
+  const file = join(directory, 'msg' + ++count);
+  writeFileSync(file, message);
+  const result = spawnSync(
+    'sh',
+    [script, ...(strict ? ['--strict'] : []), file],
+    { cwd: directory, encoding: 'utf8' }
+  );
+  return { code: result.status, stderr: result.stderr };
+}
+
+const EM = '\u2014';
+const EN = '\u2013';
+
+test('conventional headers pass', () => {
+  for (const message of [
+    'fix: treat ineligible play pages as full not open\n',
+    'feat(sync): upload visible betas only\n\nBody text.\n',
+    'build(deps)!: drop the old gradle plugin\n',
+    'ci: check commit messages on pull requests',
+    'docs: explain the setup\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n',
+    'revert: undo the cookie change\n',
+    'Revert "fix: treat ineligible play pages as full not open"\n\nThis reverts commit abc.\n',
+    '\n\nfix: leading blank lines are not the header\n',
+    '\uFEFFfix: a byte order mark is ignored\r\n\r\nWindows line endings.\r\n',
+  ])
+    assert.deepEqual(check(message), { code: 0, stderr: '' }, message);
+});
+
+test('wrong type, missing type and wip are rejected', () => {
+  for (const message of [
+    'wip: half done\n',
+    'WIP\n',
+    'Fix the parser\n',
+    'feature: new thing\n',
+    'fix:missing space\n',
+    'fix(Sync): uppercase scope\n',
+    'fix : space before colon\n',
+    '',
+    '# only a comment\n',
+  ])
+    assert.equal(check(message).code, 1, JSON.stringify(message));
+  assert.match(check('wip: half done\n').stderr, /no wip type/);
+});
+
+test('header length limit is 72 characters', () => {
+  const at = 'fix: ' + 'a'.repeat(67);
+  assert.equal(at.length, 72);
+  assert.equal(check(at + '\n').code, 0);
+  const over = check(at + 'b\n');
+  assert.equal(over.code, 1);
+  assert.match(over.stderr, /73 characters; the limit is 72/);
+});
+
+test('subject case, trailing period and missing blank line are rejected', () => {
+  assert.match(check('fix: Treat pages\n').stderr, /start lowercase/);
+  assert.match(check('fix: treat pages.\n').stderr, /period/);
+  assert.match(check('fix: treat pages\nbody\n').stderr, /blank line/);
+});
+
+test('em and en dashes are rejected anywhere in the message', () => {
+  for (const message of [
+    `fix: a ${EM} b\n`,
+    `fix: a to b\n\nRange 1${EN}2.\n`,
+    `fix: ok\n\nBody ${EM} here.\n`,
+  ]) {
+    const result = check(message);
+    assert.equal(result.code, 1, message);
+    assert.match(result.stderr, /em\/en dashes/);
+  }
+  assert.equal(check('fix: plain - hyphen and -- double\n').code, 0);
+});
+
+test('comment lines and everything below the scissors line are ignored', () => {
+  assert.equal(check(`fix: ok\n# Please enter ${EM} a message\n`).code, 0);
+  assert.equal(
+    check(`fix: ok\n\n# Please enter ${EM} a message\n`).code,
+    0
+  );
+  assert.equal(
+    check(
+      'fix: ok\n\n# ------------------------ >8 ------------------------\n' +
+        `+ added line ${EM} in the verbose diff\nWIP not a header\n`
+    ).code,
+    0
+  );
+});
+
+test('fixup and squash pass locally and fail in strict mode', () => {
+  for (const message of ['fixup! fix: ok\n', 'squash! feat: ok\n']) {
+    assert.equal(check(message).code, 0, message);
+    const strict = check(message, { strict: true });
+    assert.equal(strict.code, 1, message);
+    assert.match(strict.stderr, /autosquash/);
+  }
+  assert.equal(check('fix: ok\n', { strict: true }).code, 0);
+});
+
+test('bad usage exits 2', () => {
+  const result = spawnSync('sh', [script], { encoding: 'utf8' });
+  assert.equal(result.status, 2);
+  const missing = spawnSync('sh', [script, join(directory, 'absent')], {
+    encoding: 'utf8',
+  });
+  assert.equal(missing.status, 2);
+});

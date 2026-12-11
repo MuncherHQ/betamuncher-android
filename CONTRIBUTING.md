@@ -18,6 +18,11 @@ By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
   first. A feature request issue works too; describe the problem before the solution.
 - **Security vulnerabilities.** Do **not** open a public issue. Follow [SECURITY.md](SECURITY.md).
 
+New issues start with the `needs-triage` label. A maintainer then labels each one `agent-ready`
+(an AI agent may implement it), `human-only` (sign-in, secrets, store releases, product judgment
+or a fragile area) or `blocked` (waits on a decision or on something outside the project). The
+**Agent policy** field at the end of each form is for that maintainer; leave it blank when you file.
+
 ## Pull requests
 
 ### Before you start
@@ -55,7 +60,11 @@ These come from accepted ADRs and are enforced in review:
 3. Keep documentation in step: update `README.md`, `CLAUDE.md` or an ADR when behavior they
    describe changes.
 4. Run the checks below.
-5. Open a pull request and fill in the template. Keep each PR to one logical change.
+5. Open a pull request and fill in the template, including the `Written by:` line. Keep each PR
+   to one logical change, and link the issue it resolves.
+
+A maintainer never closes a pull request without a comment explaining why, and links the pull
+request that replaced it if there is one.
 
 CI must pass before a PR is merged. GitHub asks a maintainer to approve workflow runs for
 first-time contributors, so your first CI run may wait a little.
@@ -71,11 +80,32 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
 - Subject in lowercase, imperative, no trailing period, at most 72 characters
 - Example: `fix: treat ineligible play pages as full not open`
+- No `wip` type, and no em dash or en dash anywhere in the message: use a colon, a comma,
+  parentheses or a plain hyphen
+
+A `commit-msg` hook checks this as you commit. Turn it on once per clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+It is plain POSIX `sh` (Git for Windows ships one), so it needs no extra tools. The **Commit
+Policy** check runs the same script, `scripts/check-commit-msg.sh`, on every commit of a pull
+request, so a message the hook would reject also fails CI. Do not skip the hook with
+`--no-verify`; fix the message instead (`git commit --amend`, or `git rebase -i` for older
+commits).
 
 ### AI-assisted contributions
 
 AI coding tools are welcome, and the repository includes [CLAUDE.md](CLAUDE.md) for them. You are
 still the author: understand, test and be ready to explain every line you submit.
+
+- Name the tool and model on the `Written by:` line of the pull request template.
+- Commits an agent wrote carry a `Co-Authored-By:` trailer naming the model (Claude Code adds it
+  on its own).
+- An agent that posts issues, comments or pull requests for you follows the working agreement in
+  [AGENTS.md](AGENTS.md#agents): each post opens with a line saying an AI agent wrote it on your
+  behalf, and agent pull requests are opened as drafts.
 
 ## Building from source
 
