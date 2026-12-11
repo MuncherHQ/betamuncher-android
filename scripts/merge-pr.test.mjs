@@ -1096,15 +1096,22 @@ test('workflow trigger discovery reads every form GitHub accepts', () => {
     );
 });
 
-// The check names a workflow's jobs report: the job's `name:` if it has one,
-// otherwise its id, with `${{ matrix.language }}` expanded per matrix entry.
-function workflowChecks(source) {
-  const jobsSection = source.split(/^jobs:\r?$/m)[1] ?? '';
+// The check names a workflow's jobs report: workflowJobChecks (each job's
+// decoded `name`, or its id), with `${{ matrix.language }}` expanded per
+// matrix entry of that job.
+function workflowChecks(source, workflow = 'workflow') {
+  const jobNames = workflowJobChecks(source, workflow);
+  const jobsSection = (source.split(/^jobs:\s*(?:#.*)?\r?$/m)[1] ?? '').split(
+    /^\S/m
+  )[0];
+  const blocks = jobsSection
+    .split(/^(?= {2}(?:'[A-Za-z_][\w-]*'|"[A-Za-z_][\w-]*"|[A-Za-z_][\w-]*):)/m)
+    .filter(block => /^ {2}[^\s#]/.test(block));
+  assert.equal(blocks.length, jobNames.length, workflow);
   const names = [];
-  for (const block of jobsSection.split(/^(?=  [\w-]+:\r?$)/m)) {
-    const id = /^  ([\w-]+):\r?$/m.exec(block)?.[1];
-    if (!id) continue;
-    const name = /^    name: (.+?)\r?$/m.exec(block)?.[1] ?? id;
+  for (const [index, block] of blocks.entries()) {
+    const id = block.trim().split(':')[0].replace(/^(['"])(.*)\1$/, '$2');
+    const name = jobNames[index];
     if (name.includes('${{ matrix.language }}')) {
       const languages = [...block.matchAll(/^ +- language: (\S+)\r?$/gm)];
       assert.ok(languages.length > 0, 'matrix without languages: ' + id);
@@ -1117,6 +1124,15 @@ function workflowChecks(source) {
   }
   return names;
 }
+
+test('workflow checks decode quoted job names and expand the matrix', () => {
+  assert.deepEqual(
+    workflowChecks(
+      'on: pull_request\njobs:\n  "scan":\n    name: "Analyze (${{ matrix.language }})"\n    strategy:\n      matrix:\n        include:\n          - language: java\n          - language: actions\n  lint:\n    name: \'Lint\'\n'
+    ),
+    ['Analyze (java)', 'Analyze (actions)', 'Lint']
+  );
+});
 
 test('policy covers every PR workflow and matches its jobs and path filters', () => {
   const directory = new URL('../.github/workflows/', import.meta.url);
@@ -1132,7 +1148,9 @@ test('policy covers every PR workflow and matches its jobs and path filters', ()
   for (const gate of WORKFLOW_GATES) {
     const source = readFileSync(new URL(gate.workflow, directory), 'utf8');
     assert.deepEqual(
-      workflowChecks(source).sort((a, b) => a.localeCompare(b)),
+      workflowChecks(source, gate.workflow).sort((a, b) =>
+        a.localeCompare(b)
+      ),
       [...gate.checks].sort((a, b) => a.localeCompare(b)),
       gate.workflow
     );
