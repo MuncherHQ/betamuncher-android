@@ -601,7 +601,21 @@ function workflowEvents(source, name = 'workflow') {
   const strip = line => line.replace(/\s+#.*$/, '').replace(/^#.*$/, '');
   const start = lines.findIndex(line => /^(?:on|"on"|'on'):/.test(line));
   if (start === -1) throw new Error(name + ': no top-level on key');
-  const inline = strip(lines[start].replace(/^[^:]*:/, '')).trim();
+  let inline = strip(lines[start].replace(/^[^:]*:/, '')).trim();
+  // A flow list or map may continue over several lines; read to its close.
+  const depth = text =>
+    [...text].reduce(
+      (sum, char) => sum + '[{'.includes(char) - ']}'.includes(char),
+      0
+    );
+  for (
+    let next = start + 1;
+    /^[[{]/.test(inline) && depth(inline) > 0;
+    next++
+  ) {
+    if (next >= lines.length) throw new Error(name + ': unclosed on value');
+    inline += ' ' + strip(lines[next]).trim();
+  }
   const unquote = value => value.trim().replace(/^(['"])(.*)\1$/, '$2');
   const word = value => {
     if (!/^[a-z_]+$/.test(value))
@@ -612,6 +626,7 @@ function workflowEvents(source, name = 'workflow') {
   if (inline.startsWith('['))
     return inline
       .replace(/^\[|\]$/g, '')
+      .replace(/\s+/g, '')
       .split(',')
       .map(unquote)
       .filter(Boolean)
@@ -648,16 +663,26 @@ function workflowEvents(source, name = 'workflow') {
 const PR_EVENTS = new Set(['pull_request', 'pull_request_target']);
 
 // The text that configures each PR event under `on`, in every form
-// workflowEvents accepts: the inline value (scalar, flow list or flow map) or
-// the block entry of each pull_request/pull_request_target key.
+// workflowEvents accepts: the whole inline value (scalar, flow list or flow
+// map) or the block entry of each pull_request/pull_request_target key.
+// Comment lines are dropped first so they cannot shift the key indentation.
 function prTriggerSections(source) {
-  const lines = source.split(/\r?\n/);
+  const lines = source
+    .split(/\r?\n/)
+    .map(line => line.replace(/\s+#.*$/, ''))
+    .filter(line => !/^\s*#/.test(line));
   const start = lines.findIndex(line => /^(?:on|"on"|'on'):/.test(line));
-  const inline = lines[start]
-    .replace(/^[^:]*:/, '')
-    .replace(/\s+#.*$/, '')
-    .trim();
-  if (inline) return [inline];
+  const inline = lines[start].replace(/^[^:]*:/, '').trim();
+  if (inline) {
+    // A multi-line flow value continues on indented lines.
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex(line => /^\S/.test(line));
+    return [
+      [inline, ...rest.slice(0, end < 0 ? rest.length : end)]
+        .join('\n')
+        .trimEnd(),
+    ];
+  }
   const block = [];
   for (const line of lines.slice(start + 1)) {
     if (/^\S/.test(line)) break;
@@ -671,13 +696,16 @@ function prTriggerSections(source) {
   for (const line of block) {
     const depth = /^ */.exec(line)[0].length;
     if (line.trim() && depth === indent) {
-      const key = /^\s*(['"]?)([^'":]+)\1:/.exec(line)?.[2];
-      current = PR_EVENTS.has(key) ? [line] : null;
+      const key = /^\s*(?:-\s+)?(['"]?)([^'":]+)\1(?::|$)/.exec(line)?.[2];
+      current = PR_EVENTS.has(key?.trim()) ? [line] : null;
       if (current) sections.push(current);
     } else if (current) current.push(line);
   }
-  return sections.map(section => section.join('\n'));
+  return sections.map(section => section.join('\n').trimEnd());
 }
+
+// A path filter key, quoted or not.
+const PATH_FILTER = /(['"]?)paths(?:-ignore)?\1\s*:/;
 
 test('PR trigger sections cover inline, flow and block forms', () => {
   assert.deepEqual(prTriggerSections('on: pull_request\n'), ['pull_request']);
@@ -688,11 +716,30 @@ test('PR trigger sections cover inline, flow and block forms', () => {
     'on:\n  push:\n    paths: [a]\n  pull_request_target:\n    paths-ignore: [b]\njobs: {}\n'
   );
   assert.equal(sections.length, 1);
-  assert.match(sections[0], /paths-ignore:/);
+  assert.match(sections[0], PATH_FILTER);
   assert.match(
     prTriggerSections("on: { pull_request: { paths: ['a'] } }\n")[0],
-    /paths\s*:/
+    PATH_FILTER
   );
+  assert.match(
+    prTriggerSections('on: {\n  pull_request: { paths: [a] } }\njobs: {}\n')[0],
+    PATH_FILTER
+  );
+  // A comment indented differently does not hide the trigger.
+  assert.match(
+    prTriggerSections(
+      'on:\n # comment\n  pull_request:\n    paths: [app/**]\n'
+    )[0],
+    PATH_FILTER
+  );
+  // A quoted key is still a path filter.
+  assert.match(
+    prTriggerSections('on:\n  pull_request:\n    "paths": [app/**]\n')[0],
+    PATH_FILTER
+  );
+  assert.deepEqual(prTriggerSections('on:\n  - push\n  - pull_request\n'), [
+    '  - pull_request',
+  ]);
 });
 
 test('workflow trigger discovery reads every form GitHub accepts', () => {
@@ -701,6 +748,11 @@ test('workflow trigger discovery reads every form GitHub accepts', () => {
     ["on: [push, 'pull_request']\n", ['push', 'pull_request']],
     ['on: { pull_request: {}, push: {} }\n', ['pull_request', 'push']],
     ['"on":\n  - push\n  - pull_request\n', ['push', 'pull_request']],
+    ['on: [push,\n  pull_request]\njobs: {}\n', ['push', 'pull_request']],
+    [
+      'on: {\n  push: {},\n  pull_request: {} }\njobs: {}\n',
+      ['push', 'pull_request'],
+    ],
     [
       'name: x\non:\n  # comment\n  pull_request: {}\n  push:\n    branches: [main]\njobs: {}\n',
       ['pull_request', 'push'],
@@ -715,10 +767,11 @@ test('workflow trigger discovery reads every form GitHub accepts', () => {
     'name: x\n',
     'on: ${{ x }}\n',
     'on:\n  ? pull_request\n',
+    'on: [push,\n',
   ])
     assert.throws(
       () => workflowEvents(source),
-      /cannot read|no top-level/,
+      /cannot read|no top-level|unclosed/,
       source
     );
 });
@@ -768,7 +821,7 @@ test('policy covers every PR workflow and matches its jobs and path filters', ()
     // that never ran.
     assert.equal(gate.paths, null, gate.workflow);
     for (const section of prTriggerSections(source))
-      assert.doesNotMatch(section, /paths(?:-ignore)?\s*:/, gate.workflow);
+      assert.doesNotMatch(section, PATH_FILTER, gate.workflow);
   }
 });
 

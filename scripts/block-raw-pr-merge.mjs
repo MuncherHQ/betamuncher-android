@@ -411,6 +411,8 @@ function isRawShellMerge(source, depth = 0, powershell = false) {
         )
       )
         return true;
+      // A truncated literal stream could hide a merge across the cut.
+      if (input.stdin && hereString < 0 && stdin.incomplete) return true;
       if (
         input.stdin &&
         stdin.some(script =>
@@ -419,10 +421,13 @@ function isRawShellMerge(source, depth = 0, powershell = false) {
       )
         return true;
     }
-    if (['eval', 'invoke-expression', 'iex'].includes(name))
-      return expressionInput(words, powershell, stdin).some(script =>
+    if (['eval', 'invoke-expression', 'iex'].includes(name)) {
+      const scripts = expressionInput(words, powershell, stdin);
+      if (scripts === stdin && stdin.incomplete) return true;
+      return scripts.some(script =>
         isRawShellMerge(script, depth + 1, powershell)
       );
+    }
     let readOnlyApi = false;
     if (name === 'gh') {
       const subcommand = ghSubcommand(words);
@@ -510,13 +515,27 @@ function ghSubcommand(words) {
 // (-f/-F/--field/--raw-field/--input) switches the default to POST. Options
 // are parsed the way gh parses them: a value-taking option consumes its
 // operand (so `--template '-XGET'` is a template, not a method) and short
-// flags may be grouped (`-iX PUT`). Anything unrecognized is not a GET.
+// flags may be grouped (`-iX PUT`, `-iXPUT`). An option the hook does not
+// know, or one missing its operand, leaves the request unknown: not a GET.
 const GH_API_LONG_VALUE = new Set([
-  'method', 'field', 'raw-field', 'header', 'input', 'jq', 'template',
-  'cache', 'hostname', 'preview',
+  'method',
+  'field',
+  'raw-field',
+  'header',
+  'input',
+  'jq',
+  'template',
+  'cache',
+  'hostname',
+  'preview',
 ]);
 const GH_API_LONG_FLAG = new Set([
-  'include', 'paginate', 'silent', 'slurp', 'verbose', 'help',
+  'include',
+  'paginate',
+  'silent',
+  'slurp',
+  'verbose',
+  'help',
 ]);
 const GH_API_SHORT_VALUE = new Set(['X', 'F', 'f', 'H', 'q', 't', 'p']);
 const GH_API_SHORT_FLAG = new Set(['i', 'h']);

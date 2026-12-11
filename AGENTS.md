@@ -113,6 +113,9 @@ and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-
 denies those in Claude Code and Codex. A read of `pulls/<n>/merge` (a `gh api` call with no method
 and no body field, or with `--method GET`, or an MCP API request with an explicit GET) only
 reports whether the PR merged and is allowed; PUT, body fields and unknown methods stay denied.
+The hook reads `gh api` options the way gh does: an option's operand (`--template '-XGET'`) is
+not a method, grouped short flags (`-iX PUT`) count, and an option it does not know makes the call
+a non-GET.
 The guard reads review threads twice, but a thread opened after its final read and before GitHub
 accepts the merge is not seen: the `main` ruleset does not require conversation resolution, and
 only that server-side rule would close the gap. When a check or a workflow job is added or renamed, update
@@ -162,7 +165,15 @@ need a human: Claude Code and Cursor show an approval prompt, and Codex (whose h
 denies, so a human runs that push. The guard also stops `--no-verify` and force flags hidden in a
 short flag group such as `-fo`, honors `--no-follow-tags` and Git's boolean spellings for
 `push.followTags`, and asks for a branch-only refspec when `remote.<name>.push` or
-`push.default=upstream` could map it elsewhere. Cursor runs it for every shell command (no text
+`push.default=upstream` could map it elsewhere. Repeated `-c` overrides count in argument order,
+as Git applies them, and a literal `printf` stream too large to model that feeds a shell or `eval`
+needs intervention. A `cd`, `pushd` or `popd` that may not run (after `&&` or `||`, also across a
+line break) leaves the directory and its stack unknown, and one in a list sent to the background
+with `&` does not move the next command. Both guards read the operands an inline script forwards
+(`sh -c 'gh "$@"' _ pr merge 1`, `pwsh -CommandWithArgs 'gh @args' pr merge 1`) as part of that
+script. Known gap: a `cd`, `pushd` or `popd` inside a shell `if`, `while`, `until` or `for` block or
+a function body is not yet modelled, so the guard may judge a push in the wrong directory; it is
+tracked in [gs-mono#909](https://github.com/game-scrobbler/gs-mono/issues/909). Cursor runs it for every shell command (no text
 prefilter: quoting such as `g"i"t push` would slip past one) and for GitHub MCP writes, where it
 answers `deny` instead of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. Neither guard is a sandbox: a push or merge hidden in a script
 file, a git alias or generated code is not seen. The hooks need Node on `PATH`. Run
