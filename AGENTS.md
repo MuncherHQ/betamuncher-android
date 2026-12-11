@@ -107,8 +107,15 @@ with the guarded command, with the full head SHA they reviewed. Without `--merge
     node scripts/merge-pr.mjs --pr <number> --expected-head <full-sha> --merge
 
 It refuses a draft, a moved head, a base behind `main`, auto-merge, any failing, pending or
-missing check (every check, including third-party ones), and any unresolved review thread, bots
-included. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
+missing check (every check, including third-party ones), any unresolved review thread, bots
+included, and an open change request from a reviewer with write access. When GraphQL is
+unavailable it reads review threads and reviews through the REST API instead, and still fails
+closed on incomplete evidence. The one tolerated failure is a Vercel preview blocked because the
+commit author has no Vercel seat. `--require-cross-model` (or `GS_MERGE_REQUIRE_CROSS_MODEL=true`)
+also demands an approving review of the head commit from a model family other than the author's;
+it is off by default. The script is gs-mono's `scripts/merge-pr.mjs` and
+`scripts/lib/cross-model-review.mjs`, identical except for `REPOSITORY` and `WORKFLOW_GATES`;
+bring fixes over from there rather than diverging. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
 and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-pr-merge.mjs`
 denies those in Claude Code and Codex. A read of `pulls/<n>/merge` (a `gh api` call with no method
 and no body field, or with `--method GET`, or an MCP API request with an explicit GET) only
