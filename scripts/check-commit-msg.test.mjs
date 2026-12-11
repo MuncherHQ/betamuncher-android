@@ -95,6 +95,39 @@ test('header length counts UTF-8 characters, even under LC_ALL=C', () => {
   }
 });
 
+test('the hook counts characters in i18n.commitEncoding; CI counts UTF-8', () => {
+  const config = '[i18n]\n\tcommitEncoding = ISO-8859-1\n';
+  // U+00B5 is the single byte B5 in ISO-8859-1, which a UTF-8 count would
+  // drop as a continuation byte.
+  const latin1 = text => Buffer.from(text, 'latin1');
+  const at = 'fix: ' + '\u00b5'.repeat(67);
+  for (const env of [{}, { LC_ALL: 'C', LANG: 'C' }]) {
+    assert.deepEqual(check(latin1(at + '\n'), { config, env }), {
+      code: 0,
+      stderr: '',
+    });
+    const over = check(latin1(at + '\u00b5\n'), { config, env });
+    assert.equal(over.code, 1);
+    assert.match(over.stderr, /73 characters; the limit is 72/);
+  }
+  // UTF-8 (the default, and any spelling of it) keeps the UTF-8 count.
+  const utf8 = '[i18n]\n\tcommitEncoding = utf8\n';
+  assert.equal(check('fix: ' + '\u00e9'.repeat(67) + '\n', { config: utf8 }).code, 0);
+  // CI checks the stored UTF-8 message, whatever the local setting.
+  const strictOver = check('fix: ' + '\u00b5'.repeat(68) + '\n', {
+    strict: true,
+    config,
+  });
+  assert.equal(strictOver.code, 1);
+  assert.match(strictOver.stderr, /73 characters/);
+  // An encoding iconv does not know fails instead of guessing.
+  const unknown = check('fix: ok\n', {
+    config: '[i18n]\n\tcommitEncoding = no-such-encoding\n',
+  });
+  assert.equal(unknown.code, 1);
+  assert.match(unknown.stderr, /cannot convert it from i18n.commitEncoding/);
+});
+
 test('subject case, trailing period and missing blank line are rejected', () => {
   assert.match(check('fix: Treat pages\n').stderr, /start lowercase/);
   assert.match(check('fix: treat pages.\n').stderr, /period/);

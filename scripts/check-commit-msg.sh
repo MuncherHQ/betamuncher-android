@@ -101,7 +101,26 @@ fi
 # The message as git will store it: drop a UTF-8 BOM and carriage returns,
 # then what the cleanup above removes.
 bom=$(printf '\357\273\277')
-message=$(tr -d '\r' <"$file" | sed "1s/^$bom//" |
+# The hook gets the message in i18n.commitEncoding (default UTF-8). Convert
+# another encoding to UTF-8 first, so the character count and every other
+# check read characters. CI (--strict) checks the stored UTF-8 message as is.
+encoding=
+if [ "$strict" -eq 0 ]; then
+  encoding=$(git config --get i18n.commitEncoding 2>/dev/null)
+  case $(printf '%s' "$encoding" | tr 'A-Z' 'a-z') in
+    '' | utf-8 | utf8) encoding= ;;
+  esac
+fi
+if [ -n "$encoding" ]; then
+  if ! converted=$(iconv -f "$encoding" -t UTF-8 <"$file" 2>/dev/null); then
+    echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
+    exit 1
+  fi
+  read_message() { printf '%s\n' "$converted"; }
+else
+  read_message() { cat "$file"; }
+fi
+message=$(read_message | tr -d '\r' | sed "1s/^$bom//" |
   awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" '
     BEGIN { scissors = c " ------------------------ >8 ------------------------" }
     {
