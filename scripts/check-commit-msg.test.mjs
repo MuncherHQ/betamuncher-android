@@ -182,6 +182,31 @@ test('without an editor the hook keeps what git keeps', () => {
   );
 });
 
+test('with an editor the scissors cut follows the cleanup mode', () => {
+  const message =
+    'fix: ok\n# ------------------------ >8 ------------------------\n' +
+    `bad ${EM} text\n`;
+  for (const mode of ['verbatim', 'whitespace'])
+    assert.equal(
+      check(message, { config: `[commit]\n\tcleanup = ${mode}\n` }).code,
+      1,
+      mode + ' keeps the cut line and the text below'
+    );
+  for (const mode of ['scissors', 'strip', 'default'])
+    assert.equal(
+      check(message, { config: `[commit]\n\tcleanup = ${mode}\n` }).code,
+      0,
+      mode
+    );
+  assert.equal(
+    check(message, {
+      config: '[commit]\n\tcleanup = verbatim\n\tverbose = true\n',
+    }).code,
+    0,
+    'commit.verbose cuts the diff in every mode'
+  );
+});
+
 test('a configured comment character replaces #', () => {
   const config = '[core]\n\tcommentChar = ";"\n';
   assert.equal(check(`fix: ok\n\n; note ${EM}\n`, { config }).code, 0);

@@ -64,6 +64,12 @@ fi
 # is invisible to the hook, so `-m` with `--cleanup=strip` checks more than git
 # stores, never less. core.commentChar and core.commentString are one setting
 # (the last wins); `auto` picks a character per message and prefers `#`.
+# The scissors line only appears when an editor ran. Git cuts there with
+# `--verbose` (in any mode) and in `scissors` mode; `strip` and the default
+# drop the cut line as a comment, and with `git commit -v` (invisible to the
+# hook) the diff below it, so the hook cuts in those modes too. `verbatim` and
+# `whitespace` keep the cut line and the text below unless `commit.verbose` is
+# set, so there the hook checks it.
 strip_comments=0
 cut_at_scissors=0
 comment='#'
@@ -75,7 +81,15 @@ if [ "$strict" -eq 0 ]; then
     strip) strip_comments=1 ;;
     default) strip_comments=$editor_used ;;
   esac
-  cut_at_scissors=$editor_used
+  if [ "$editor_used" -eq 1 ]; then
+    case "${cleanup:-default}" in
+      verbatim | whitespace)
+        verbose=$(git config --type=bool --get commit.verbose 2>/dev/null)
+        [ "$verbose" = "true" ] && cut_at_scissors=1
+        ;;
+      *) cut_at_scissors=1 ;;
+    esac
+  fi
   configured=$(git config --get-regexp '^core\.comment(char|string)$' 2>/dev/null |
     sed -n '$s/^[^ ]* \{0,1\}//p')
   case "$configured" in

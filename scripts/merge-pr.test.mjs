@@ -647,6 +647,54 @@ function workflowEvents(source, name = 'workflow') {
 
 const PR_EVENTS = new Set(['pull_request', 'pull_request_target']);
 
+// The text that configures each PR event under `on`, in every form
+// workflowEvents accepts: the inline value (scalar, flow list or flow map) or
+// the block entry of each pull_request/pull_request_target key.
+function prTriggerSections(source) {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex(line => /^(?:on|"on"|'on'):/.test(line));
+  const inline = lines[start]
+    .replace(/^[^:]*:/, '')
+    .replace(/\s+#.*$/, '')
+    .trim();
+  if (inline) return [inline];
+  const block = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break;
+    block.push(line);
+  }
+  const indent = Math.min(
+    ...block.filter(line => line.trim()).map(line => /^ */.exec(line)[0].length)
+  );
+  const sections = [];
+  let current = null;
+  for (const line of block) {
+    const depth = /^ */.exec(line)[0].length;
+    if (line.trim() && depth === indent) {
+      const key = /^\s*(['"]?)([^'":]+)\1:/.exec(line)?.[2];
+      current = PR_EVENTS.has(key) ? [line] : null;
+      if (current) sections.push(current);
+    } else if (current) current.push(line);
+  }
+  return sections.map(section => section.join('\n'));
+}
+
+test('PR trigger sections cover inline, flow and block forms', () => {
+  assert.deepEqual(prTriggerSections('on: pull_request\n'), ['pull_request']);
+  assert.deepEqual(prTriggerSections('on: [push, pull_request_target]\n'), [
+    '[push, pull_request_target]',
+  ]);
+  const sections = prTriggerSections(
+    'on:\n  push:\n    paths: [a]\n  pull_request_target:\n    paths-ignore: [b]\njobs: {}\n'
+  );
+  assert.equal(sections.length, 1);
+  assert.match(sections[0], /paths-ignore:/);
+  assert.match(
+    prTriggerSections("on: { pull_request: { paths: ['a'] } }\n")[0],
+    /paths\s*:/
+  );
+});
+
 test('workflow trigger discovery reads every form GitHub accepts', () => {
   for (const [source, events] of [
     ['on: pull_request\n', ['pull_request']],
@@ -719,10 +767,8 @@ test('policy covers every PR workflow and matches its jobs and path filters', ()
     // need a `paths` list in WORKFLOW_GATES, or the guard would demand a check
     // that never ran.
     assert.equal(gate.paths, null, gate.workflow);
-    const section = source
-      .split(/^  pull_request:.*\r?$/m)[1]
-      .split(/^(?:  \w|[a-z])/m)[0];
-    assert.doesNotMatch(section, /paths(?:-ignore)?:/, gate.workflow);
+    for (const section of prTriggerSections(source))
+      assert.doesNotMatch(section, /paths(?:-ignore)?\s*:/, gate.workflow);
   }
 });
 

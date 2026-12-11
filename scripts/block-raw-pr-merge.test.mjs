@@ -497,6 +497,10 @@ test('a gh api merge-status GET is allowed; PUT, body fields and unknown methods
     'gh api -XGET repos/o/r/pulls/285/merge',
     'gh --repo o/r api repos/o/r/pulls/285/merge',
     'gh api -X GET repos/o/r/pulls/285/merge -f per_page=1',
+    'gh api -iX GET repos/o/r/pulls/285/merge',
+    'gh api -iXGET repos/o/r/pulls/285/merge',
+    "gh api repos/o/r/pulls/285/merge --jq '.merged' -H 'Accept: x'",
+    "gh api repos/o/r/pulls/285/merge --template '-XPUT'",
   ])
     assert.equal(decide(bash(command)), null, command);
   for (const command of [
@@ -510,6 +514,15 @@ test('a gh api merge-status GET is allowed; PUT, body fields and unknown methods
     'gh api repos/o/r/pulls/285/merge --input body.json',
     'gh api --method "$method" repos/o/r/pulls/285/merge',
     'gh api repos/o/r/pulls/285/merge --method',
+    // Option operands are not flags, and grouped short flags still count.
+    "gh api -X PUT repos/o/r/pulls/285/merge --template '-XGET'",
+    "gh api -X PUT repos/o/r/pulls/285/merge -q '-XGET'",
+    'gh api -iX PUT repos/o/r/pulls/285/merge',
+    'gh api -iXPUT repos/o/r/pulls/285/merge',
+    'gh api -if merge_method=squash repos/o/r/pulls/285/merge',
+    // An option the hook does not know may change the request: not a GET.
+    'gh api --unknown repos/o/r/pulls/285/merge',
+    'gh api -z repos/o/r/pulls/285/merge',
     'curl https://api.github.com/repos/o/r/pulls/285/merge',
     "gh api graphql -X GET -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
   ])
