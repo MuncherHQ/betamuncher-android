@@ -252,12 +252,59 @@ test('a configured comment character replaces #', () => {
     ).code,
     0
   );
+});
+
+test('commentChar auto reads the character Git chose', () => {
+  const config = '[core]\n\tcommentChar = auto\n';
+  const please = c =>
+    `${c} Please enter the commit message for your changes. Lines starting\n`;
+  // Git's template line names the character: its comment lines are dropped.
   assert.equal(
-    check(`fix: ok\n\n# note ${EM}\n`, {
-      config: '[core]\n\tcommentChar = auto\n',
-    }).code,
+    check(`fix: ok\n\n${please('#')}# note ${EM}\n`, { config }).code,
     0
   );
+  // The message starts a line with #, so Git chose ;. The # line is text.
+  assert.equal(
+    check(`fix: ok\n\n# kept ${EM}\n${please(';')}; note ${EM}\n`, {
+      config,
+    }).code,
+    1
+  );
+  assert.equal(
+    check(`fix: ok\n\n# kept\n${please(';')}; note ${EM}\n`, { config })
+      .code,
+    0
+  );
+  // Without the template line, the first of #;@!$%^&|: that starts no line.
+  assert.equal(check(`fix: ok\n\n# note ${EM}\n`, { config }).code, 1);
+  assert.equal(
+    check(`fix: ok\n\n# a\n; b\n@ note ${EM}\n`, { config }).code,
+    1
+  );
+  assert.equal(check(`fix: ok\n\nplain ${EM}\n`, { config }).code, 1);
+  assert.equal(check('fix: ok\n\n# a\n; b\n', { config }).code, 0);
+});
+
+test('the scissors cut and comment strip run before the encoding conversion', () => {
+  // A diff below the scissors line that is not valid in the encoding must
+  // not stop the check: git discards it, so the hook never converts it.
+  const latin = '[i18n]\n\tcommitEncoding = US-ASCII\n';
+  const message = Buffer.concat([
+    Buffer.from('fix: ok\n# ------------------------ >8 ------------------------\n'),
+    Buffer.from([0xff, 0xfe, 0x0a]),
+  ]);
+  assert.deepEqual(check(message, { config: latin }), { code: 0, stderr: '' });
+  const comment = Buffer.concat([
+    Buffer.from('fix: ok\n\n# '),
+    Buffer.from([0xff, 0x0a]),
+  ]);
+  assert.deepEqual(check(comment, { config: latin }), { code: 0, stderr: '' });
+  // Kept text that is not valid in the encoding still fails.
+  const kept = Buffer.concat([
+    Buffer.from('fix: ok\n\nbody '),
+    Buffer.from([0xff, 0x0a]),
+  ]);
+  assert.equal(check(kept, { config: latin }).code, 1);
 });
 
 test('fixup and squash pass locally and fail in strict mode', () => {

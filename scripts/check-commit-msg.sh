@@ -63,7 +63,10 @@ fi
 # an editor ran and `whitespace` when none did; `--cleanup` on the command line
 # is invisible to the hook, so `-m` with `--cleanup=strip` checks more than git
 # stores, never less. core.commentChar and core.commentString are one setting
-# (the last wins); `auto` picks a character per message and prefers `#`.
+# (the last wins). With `auto` Git picks, per message, the first of
+# `#;@!$%^&|:` that starts no line and writes its template comments with it,
+# so the hook reads the character from Git's "Please enter the commit message"
+# line, or else picks it the same way.
 # The scissors line only appears when an editor ran. Git cuts there with
 # `--verbose` (in any mode) and in `scissors` mode; `strip` and the default
 # drop the cut line as a comment, and with `git commit -v` (invisible to the
@@ -93,35 +96,33 @@ if [ "$strict" -eq 0 ]; then
   configured=$(git config --get-regexp '^core\.comment(char|string)$' 2>/dev/null |
     sed -n '$s/^[^ ]* \{0,1\}//p')
   case "$configured" in
-    '' | auto) ;;
+    '') ;;
+    auto)
+      comment=$(tr -d '\r' <"$file" | LC_ALL=C awk '
+        BEGIN { candidates = "#;@!$%^&|:" }
+        { first[substr($0, 1, 1)] = 1 }
+        found == "" && /^. Please enter the commit message/ &&
+          index(candidates, substr($0, 1, 1)) { found = substr($0, 1, 1) }
+        END {
+          if (found != "") { print found; exit }
+          for (i = 1; i <= length(candidates); i++) {
+            c = substr(candidates, i, 1)
+            if (!(c in first)) { print c; exit }
+          }
+          print "#"
+        }')
+      ;;
     *) comment=$configured ;;
   esac
 fi
 
 # The message as git will store it: drop a UTF-8 BOM and carriage returns,
-# then what the cleanup above removes.
+# then what the cleanup above removes. The cut and the strip work on the raw
+# bytes, so text git discards (a diff below the scissors line, say) never
+# reaches the conversion below.
 bom=$(printf '\357\273\277')
-# The hook gets the message in i18n.commitEncoding (default UTF-8). Convert
-# another encoding to UTF-8 first, so the character count and every other
-# check read characters. CI (--strict) checks the stored UTF-8 message as is.
-encoding=
-if [ "$strict" -eq 0 ]; then
-  encoding=$(git config --get i18n.commitEncoding 2>/dev/null)
-  case $(printf '%s' "$encoding" | tr 'A-Z' 'a-z') in
-    '' | utf-8 | utf8) encoding= ;;
-  esac
-fi
-if [ -n "$encoding" ]; then
-  if ! converted=$(iconv -f "$encoding" -t UTF-8 <"$file" 2>/dev/null); then
-    echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
-    exit 1
-  fi
-  read_message() { printf '%s\n' "$converted"; }
-else
-  read_message() { cat "$file"; }
-fi
-message=$(read_message | tr -d '\r' | sed "1s/^$bom//" |
-  awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" '
+kept=$(tr -d '\r' <"$file" | sed "1s/^$bom//" |
+  LC_ALL=C awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" '
     BEGIN { scissors = c " ------------------------ >8 ------------------------" }
     {
       line = $0
@@ -130,6 +131,24 @@ message=$(read_message | tr -d '\r' | sed "1s/^$bom//" |
       if (strip && index($0, c) == 1) next
       print
     }')
+# The hook gets the message in i18n.commitEncoding (default UTF-8). Convert
+# the kept text from another encoding to UTF-8, so the character count and
+# every other check read characters. CI (--strict) checks the stored UTF-8
+# message as is.
+encoding=
+if [ "$strict" -eq 0 ]; then
+  encoding=$(git config --get i18n.commitEncoding 2>/dev/null)
+  case $(printf '%s' "$encoding" | tr 'A-Z' 'a-z') in
+    '' | utf-8 | utf8) encoding= ;;
+  esac
+fi
+message=$kept
+if [ -n "$encoding" ]; then
+  if ! message=$(printf '%s\n' "$kept" | iconv -f "$encoding" -t UTF-8 2>/dev/null); then
+    echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
+    exit 1
+  fi
+fi
 # Leading blank lines are not part of the header.
 message=$(printf '%s\n' "$message" | awk 'NF { started = 1 } started { print }')
 
