@@ -174,13 +174,14 @@ short flag group such as `-fo`, honors `--no-follow-tags` and Git's boolean spel
 `push.followTags`, and asks for a branch-only refspec when `remote.<name>.push` or
 `push.default=upstream` could map it elsewhere. Repeated `-c` overrides count in argument order,
 as Git applies them, and a literal `printf` stream too large to model that feeds a shell or `eval`
-needs intervention. A `cd`, `pushd` or `popd` that may not run (after `&&` or `||`, also across a
+is denied. A `cd`, `pushd` or `popd` that may not run (after `&&` or `||`, also across a
 line break) leaves the directory and its stack unknown, and one in a list sent to the background
-with `&` does not move the next command. Both guards read the operands an inline script forwards
-(`sh -c 'gh "$@"' _ pr merge 1`, `pwsh -CommandWithArgs 'gh @args' pr merge 1`) as part of that
-script. Known gap: a `cd`, `pushd` or `popd` inside a shell `if`, `while`, `until` or `for` block or
-a function body is not yet modelled, so the guard may judge a push in the wrong directory; it is
-tracked in [gs-mono#909](https://github.com/game-scrobbler/gs-mono/issues/909). Cursor runs it for every shell command (no text
+with `&` does not move the next command. Both guards fail closed (`scripts/lib/fail-closed.mjs`): a
+command that mentions push (or, for the merge guard, merge, `gh` or GraphQL) and cannot be resolved
+to literal arguments (variables, command substitution, escapes, `eval`, computed shell or
+interpreter code, `if`/`for`/`while` blocks and function bodies, PowerShell script blocks, cmd.exe
+`&`, `^` and `%`) is denied in every tool, with a message naming the safe form; see
+[gs-mono#909](https://github.com/game-scrobbler/gs-mono/issues/909) for the blocks. Cursor runs it for every shell command (no text
 prefilter: quoting such as `g"i"t push` would slip past one) and for GitHub MCP writes, where it
 answers `deny` instead of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. Neither guard is a sandbox: a push or merge hidden in a script
 file, a git alias or generated code is not seen. The hooks need Node on `PATH`. Run
