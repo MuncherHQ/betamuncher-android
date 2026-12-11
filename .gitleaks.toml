@@ -50,3 +50,20 @@ generated on-device and never enter the repo (see SECURITY.md).
 """
 regexTarget = "match"
 regexes = ['''aay7Hnkv_UkWZjwniD39aljeDAJ91ZnOxaCyVfScyjA=''']
+
+[[allowlists]]
+description = """
+SHA-256 fingerprint of the release signing *certificate*, in the F-Droid recipe's
+`AllowedAPKSigningKeys` line (docs/release/fdroid/com.betamuncher.app.yml).
+
+A certificate fingerprint is public by construction: it is a hash of the public certificate
+embedded in every signed APK, printed by `apksigner verify --print-certs` for anyone who
+downloads a release, and published in fdroiddata so F-Droid can check that a build carries
+the developer's signature. It is not key material and grants no access; the private key
+stays in the keystore and never enters the repo. The generic-api-key rule matches it only
+because the line pairs the word "Keys" with 64 hex characters.
+
+Scoped to the one literal string rather than to the file, so it cannot mask anything else.
+"""
+regexTarget = "match"
+regexes = ['''26da15ef0187c1b002044679b7e926b159cf75e99fdcae484f244455c11b874a''']
