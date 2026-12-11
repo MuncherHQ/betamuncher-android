@@ -116,25 +116,8 @@ if [ "$strict" -eq 0 ]; then
   esac
 fi
 
-# The message as git will store it: drop a UTF-8 BOM and carriage returns,
-# then what the cleanup above removes. The cut and the strip work on the raw
-# bytes, so text git discards (a diff below the scissors line, say) never
-# reaches the conversion below.
-bom=$(printf '\357\273\277')
-kept=$(tr -d '\r' <"$file" | sed "1s/^$bom//" |
-  LC_ALL=C awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" '
-    BEGIN { scissors = c " ------------------------ >8 ------------------------" }
-    {
-      line = $0
-      sub(/[ \t]+$/, "", line)
-      if (cut && line == scissors) exit
-      if (strip && index($0, c) == 1) next
-      print
-    }')
-# The hook gets the message in i18n.commitEncoding (default UTF-8). Convert
-# the kept text from another encoding to UTF-8, so the character count and
-# every other check read characters. CI (--strict) checks the stored UTF-8
-# message as is.
+# The hook gets the message in i18n.commitEncoding (default UTF-8). CI
+# (--strict) checks the stored UTF-8 message as is.
 encoding=
 if [ "$strict" -eq 0 ]; then
   encoding=$(git config --get i18n.commitEncoding 2>/dev/null)
@@ -142,13 +125,41 @@ if [ "$strict" -eq 0 ]; then
     '' | utf-8 | utf8) encoding= ;;
   esac
 fi
+cannot_convert() {
+  echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
+  exit 1
+}
+# The comment prefix and the scissors line in the message's own encoding.
+scissors="$comment ------------------------ >8 ------------------------"
+if [ -n "$encoding" ]; then
+  comment=$(printf '%s' "$comment" | iconv -f UTF-8 -t "$encoding" 2>/dev/null) ||
+    cannot_convert
+  scissors=$(printf '%s' "$scissors" | iconv -f UTF-8 -t "$encoding" 2>/dev/null) ||
+    cannot_convert
+fi
+
+# The message as git will store it: drop carriage returns, then what the
+# cleanup above removes. The cut and the strip work on the raw bytes, so text
+# git discards (a diff below the scissors line, say) never reaches the
+# conversion; only the kept text is converted to UTF-8, so the character count
+# and every other check read characters. A UTF-8 BOM is dropped before the
+# cut and again after the conversion.
+bom=$(printf '\357\273\277')
+kept=$(tr -d '\r' <"$file" | LC_ALL=C sed "1s/^$bom//" |
+  LC_ALL=C awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" -v scissors="$scissors" '
+    {
+      line = $0
+      sub(/[ \t]+$/, "", line)
+      if (cut && line == scissors) exit
+      if (strip && index($0, c) == 1) next
+      print
+    }')
 message=$kept
 if [ -n "$encoding" ]; then
-  if ! message=$(printf '%s\n' "$kept" | iconv -f "$encoding" -t UTF-8 2>/dev/null); then
-    echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
-    exit 1
-  fi
+  message=$(printf '%s\n' "$kept" | iconv -f "$encoding" -t UTF-8 2>/dev/null) ||
+    cannot_convert
 fi
+message=$(printf '%s\n' "$message" | sed "1s/^$bom//")
 # Leading blank lines are not part of the header.
 message=$(printf '%s\n' "$message" | awk 'NF { started = 1 } started { print }')
 

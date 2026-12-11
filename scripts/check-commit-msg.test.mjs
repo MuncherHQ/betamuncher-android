@@ -283,6 +283,14 @@ test('commentChar auto reads the character Git chose', () => {
   );
   assert.equal(check(`fix: ok\n\nplain ${EM}\n`, { config }).code, 1);
   assert.equal(check('fix: ok\n\n# a\n; b\n', { config }).code, 0);
+  // The review's case: with commit.cleanup=strip Git picks ; and keeps the
+  // # line, so the dash in it fails here as it does in CI.
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\nbody\n`, {
+      config: '[core]\n\tcommentChar = auto\n[commit]\n\tcleanup = strip\n',
+    }).code,
+    1
+  );
 });
 
 test('the scissors cut and comment strip run before the encoding conversion', () => {
