@@ -47,8 +47,11 @@ runs you.
    logical conclusion, and at the latest before the session ends. Do not push after every commit:
    every push starts the full CI run (both flavors, CodeQL). Push a work branch with an explicit
    destination, `git push -u origin HEAD:refs/heads/<branch>`, without asking; `main` never
-   without a human's explicit go-ahead. `scripts/guard-git-push.mjs` asks in Claude Code and
-   Cursor and blocks in Codex for `main`, force, delete and tag pushes.
+   without a human's explicit go-ahead. `scripts/guard-git-push.mjs` allows only literal pushes in
+   the allowed forms below, denies force, delete and tag pushes, and asks in Claude Code and
+   Cursor, or blocks in Codex, for `main`. Write git and gh commands literally: write a commit
+   message to a file and run `git commit -F <file>` (or `-m '<subject>' -m '<body>'`), never a
+   here-document.
    **NEVER CLOSE WITHOUT COMMENT.** Before closing a pull request, post and verify a comment
    explaining why it is being closed. If another pull request superseded it, link to that pull
    request. Include the disclosure line from rule 4.
@@ -162,27 +165,44 @@ your PR. Patching it again in several PRs at once ends in merge conflicts.
 | --------------------------------- | ----------------------------------------- | ---------------------------------------------- |
 | Claude Code (also inside T3 Code) | `CLAUDE.md`, which points to this section | `.claude/settings.json`: merge and push guards |
 | Codex (also inside T3 Code)       | `AGENTS.md`                               | `.codex/hooks.json`: merge and push guards     |
-| Cursor                            | `AGENTS.md`                               | `.cursor/hooks.json`: push guard               |
+| Cursor                            | `AGENTS.md`                               | `.cursor/hooks.json`: push guard, also denies merges |
 | Other tools                       | `AGENTS.md`, if they read it at all       | none                                           |
 
-The push guard stays silent for a plain, non-forced push to one explicit work-branch destination,
-such as `git push -u origin HEAD:refs/heads/fix/foo`. Bare `git push`, `git push origin HEAD`,
-force, delete, tag, mirror and multi-ref pushes, and anything that may reach `main` or `master`,
-need a human: Claude Code and Cursor show an approval prompt, and Codex (whose hooks cannot ask)
-denies, so a human runs that push. The guard also stops `--no-verify` and force flags hidden in a
-short flag group such as `-fo`, honors `--no-follow-tags` and Git's boolean spellings for
-`push.followTags`, and asks for a branch-only refspec when `remote.<name>.push` or
-`push.default=upstream` could map it elsewhere. Repeated `-c` overrides count in argument order,
-as Git applies them, and a literal `printf` stream too large to model that feeds a shell or `eval`
-is denied. A `cd`, `pushd` or `popd` that may not run (after `&&` or `||`, also across a
-line break) leaves the directory and its stack unknown, and one in a list sent to the background
-with `&` does not move the next command. Both guards fail closed (`scripts/lib/fail-closed.mjs`): a
-command that mentions push (or, for the merge guard, merge, `gh` or GraphQL) and cannot be resolved
-to literal arguments (variables, command substitution, escapes, `eval`, computed shell or
-interpreter code, `if`/`for`/`while` blocks and function bodies, PowerShell script blocks, cmd.exe
-`&`, `^` and `%`) is denied in every tool, with a message naming the safe form; see
-[gs-mono#909](https://github.com/game-scrobbler/gs-mono/issues/909) for the blocks. Cursor runs it for every shell command (no text
-prefilter: quoting such as `g"i"t push` would slip past one) and for GitHub MCP writes, where it
-answers `deny` instead of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. Neither guard is a sandbox: a push or merge hidden in a script
+Both guards use one strict allowlist (`scripts/lib/command-allowlist.mjs`) that does not interpret
+shell. A command is sensitive when its raw text (also with quote, backslash, backtick and caret
+characters deleted, so `g"i"t` counts) names `git`, `gh` or `hub`; contains `github`, `graphql`,
+`merge` or `push`; names a shell, inline or stdin interpreter code, `eval`, `source`, `xargs`,
+`env`, `sudo`, a downloader or a decoder; or uses `$`, a backtick, parentheses, braces or a lone
+`&`. Anything else passes untouched. A sensitive command must be bare words, single-quoted strings
+and double-quoted strings without `$`, backtick, backslash or `!`, joined only by `&&`, `||`, `;`
+and line breaks (an optional trailing `> file` and `2>&1`), and each command must match an allowed
+form; otherwise it is denied in every tool and the message lists the forms:
+
+- `git push [-u] <remote> HEAD:refs/heads/<branch>` or `git push [-u] <remote> <branch>`: one
+  literal ref, not `main` or `master`, no force, delete, tags, mirror, `--all` or `--no-verify`.
+- Read-only git (`status`, `log`, `diff`, `show`, `fetch`, `branch`, `rev-parse`, `remote -v`,
+  `config --get`, ...) and other local git (`add`, `commit`, `switch`, `rebase` without `--exec`,
+  `tag`, ...; no `commit -n`). Before the subcommand only `-C <dir>` and `--no-pager`. The one
+  config write allowed is the hook setup `git config core.hooksPath .githooks`.
+- gh reads (`pr view/list/checks/diff`, `issue view/list`, `run view/list/watch`, `gh api <path>` as
+  a GET, read-only `gh api graphql -f query=...`) and gh writes that are not merges (`pr
+  create/comment/edit/ready`, `issue create/comment/edit`, `label create`).
+- `node scripts/merge-pr.mjs ...`, `node --test ...`, `node <script file>`, `./gradlew` and
+  `gradlew.bat` tasks, `gitleaks git . ...`, `cd <dir>` and other programs that are not a shell,
+  interpreter, decoder or downloader, when git, gh, merge and push appear in their arguments only
+  inside a file path.
+
+Not allowed: `gh pr merge`, `gh api` with another method or with `-f`, `-F` or `--input`, GraphQL
+mutations, `curl`, shells, `eval`, pipes, here-documents, substitutions, `if`/`for`/`while`, and
+anything that sets the environment or directory for the next command. A `cd <dir>` moves only the
+commands chained after it with `&&`. A literal push in an allowed form then gets the checks that
+do not depend on shell: the destination is not `main` or `master`, the remote is configured, and
+the checkout's configuration cannot widen or redirect it (`push.followTags`, a mirror remote, a
+local tag of the source's name, submodule recursion, and for a branch-only refspec
+`remote.<name>.push` or `push.default=upstream`). When one fails, Claude Code and Cursor show an
+approval prompt and Codex (whose hooks cannot ask) denies, so a human runs that push. Cursor runs
+the push guard for every shell command and for GitHub MCP writes, where it answers `deny` instead
+of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. False positives are
+accepted: a command that only mentions `push` in a message is checked. Neither guard is a sandbox: a push or merge hidden in a script
 file, a git alias or generated code is not seen. The hooks need Node on `PATH`. Run
 `node --test scripts/*.test.mjs scripts/lib/*.test.mjs` after changing anything under `scripts/`.

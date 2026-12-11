@@ -1,0 +1,564 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { evaluate, FORMS_TEXT, isSensitive } from './command-allowlist.mjs';
+
+const allowed = (command, options = {}) => {
+  const result = evaluate(command, options);
+  assert.equal(
+    result.deny,
+    undefined,
+    `${command} should pass: ${result.deny}`
+  );
+  return result;
+};
+const denied = (command, pattern, options = {}) => {
+  const result = evaluate(command, options);
+  assert.ok(result.deny, `${command} should be denied`);
+  if (pattern) assert.match(result.deny, pattern, command);
+  return result;
+};
+
+test('commands that name no verb, shell, interpreter or expansion pass untouched', () => {
+  for (const command of [
+    'ls',
+    'pnpm test',
+    'pnpm lint',
+    'pnpm --filter @gs-mono/backend test:watch',
+    'pnpm env:use-readonly --root C:/checkout',
+    'pnpm prod:read query.sql --timeout 120s',
+    'pnpm test:bombadil --time-limit 10m',
+    'cd apps/backend && pnpm vitest run -t "authentication"',
+    'node scripts/intake.mjs --apply',
+    'node --test scripts/tunnel-probes.test.mjs',
+    'pnpm install --frozen-lockfile',
+    'python scripts/report.py',
+    'ls scripts/x.sh',
+  ])
+    assert.equal(isSensitive(command), false, command);
+});
+
+test('the trigger is broad and survives quoting, escapes and carets', () => {
+  for (const command of [
+    'git status',
+    'GIT status',
+    'gh pr view 1',
+    "g''it push origin main",
+    'g"i"t push origin main',
+    String.raw`g\it p\ush origin main`,
+    'g^it p^ush origin main',
+    'g`it p`ush origin main',
+    'export GIT_DIR=/tmp/x',
+    'curl https://api.github.com/repos/o/r',
+    'echo pushd',
+    'cat x | sh',
+    'cat x | /bin/bash',
+    'node -e "1"',
+    'node --eval=1',
+    'echo x | node',
+    'python3 -c "print(1)"',
+    'node - < x.js',
+    'awk 1 x',
+    'xargs -n1 echo',
+    'env FOO=1 make',
+    'printf x',
+    'base64 -d x',
+    'iex x',
+    'Invoke-Expression x',
+    'pwsh -EncodedCommand x',
+    'cmd /c dir',
+    'echo $HOME',
+    'echo `id`',
+    'echo $(id)',
+    'f() { id; }',
+    'g{i,}t status',
+    '& ("g" + "it") status',
+    'sleep 1 &',
+    '/usr/bin/g?t status',
+    'time /usr/bin/g*t status',
+    '. ./env',
+    'source ./env',
+    'echo merge',
+    'echo graphql',
+  ])
+    assert.equal(isSensitive(command), true, command);
+  assert.equal(isSensitive('echo %X%'), false);
+  assert.equal(isSensitive('echo %X%', { cmd: true }), true);
+});
+
+test('the lexical check refuses everything but literal words and simple lists', () => {
+  for (const [command, pattern] of [
+    ['echo hi | sh', /`\|`/],
+    ['git status | cat', /`\|`/],
+    ['git push origin feature &', /`&`/],
+    ['git push origin feature < x', /`<`/],
+    ["bash <<'EOF'\ngit push origin main\nEOF", /`<`/],
+    ['git push origin 2>x', /numbered redirect/],
+    ['git push origin $BRANCH', /`\$`/],
+    ['git push origin `echo main`', /`\x60`/],
+    ['git push origin ma*n', /`\*`/],
+    ['git push origin {main,x}', /`\{`/],
+    ['git push origin @(main)', /`\(`/],
+    ['git push --% origin main', /--%/],
+    ['git push origin ,main', /comma/],
+    ["git push origin 'ma'in", /joined/],
+    ["git commit -m ''", /empty quoted/],
+    ["git commit -m 'it''s'", /empty quoted string inside a word|joined/],
+    ['git commit -m \u2018x\u2019', /PowerShell reads it as a quote/],
+    ["git commit -m 'a\u2019; git push origin main; \u2018'", /single-quoted/],
+    ['git commit -m "a $b"', /double-quoted/],
+    [String.raw`git commit -m "a \"b"`, /double-quoted/],
+    ['git commit -m "wow!"', /double-quoted/],
+    ['git commit -m "open', /unterminated/],
+    ['git status && && git log', /empty command/],
+    ['; git status', /empty command/],
+    ['git status &&', /ends with/],
+    ['git status > out.txt extra', /words after a redirect/],
+    ['git status >&2', /redirect that is not/],
+  ])
+    denied(command, pattern);
+  allowed("git log -S'needle'");
+  allowed('git status\ngit log -1');
+  allowed('git fetch &&\n git status');
+  allowed('git push origin HEAD:refs/heads/x > push.log 2>&1; echo EXIT=$?');
+  denied('git status $?', /outside an echo/);
+  allowed('gh issue list --assignee @me');
+  denied('gh issue list --assignee @me', /splatting/, { powershell: true });
+  allowed('pnpm --filter @gs-mono/backend test && git status', {
+    powershell: true,
+  });
+});
+
+test('allowlisted push forms are returned for the semantic checks', () => {
+  assert.deepEqual(
+    allowed('git push origin HEAD:refs/heads/feature', { cwd: '/repo/work' })
+      .pushes,
+    [{ dir: '/repo/work', args: ['origin', 'HEAD:refs/heads/feature'] }]
+  );
+  for (const command of [
+    'git push -u origin HEAD:refs/heads/feature',
+    'git push --set-upstream origin HEAD:refs/heads/feature',
+    'git push origin feature',
+    'git push -u origin feature',
+    'git push origin feature:refs/heads/feature',
+    'git push --dry-run origin feature',
+    'git push --no-follow-tags origin HEAD:refs/heads/feature',
+    'git --no-pager push origin feature',
+    'git -C ../work push origin feature',
+    // main is a semantic check (the guard asks), not a form error.
+    'git push origin HEAD:refs/heads/main',
+  ])
+    assert.equal(allowed(command).pushes.length, 1, command);
+});
+
+test('pushes outside the allowlisted forms are denied', () => {
+  for (const command of [
+    'git push',
+    'git push origin',
+    'git push origin HEAD',
+    'git push origin @',
+    'git push origin HEAD:main',
+    'git push origin HEAD:refs/tags/v1',
+    'git push origin refs/tags/v1',
+    'git push origin feature other',
+    'git push --force origin feature',
+    'git push -f origin feature',
+    'git push --force-with-lease origin feature',
+    'git push origin +feature',
+    'git push origin +main',
+    'git push --delete origin feature',
+    'git push origin :feature',
+    'git push --tags origin',
+    'git push --follow-tags origin feature',
+    'git push --all origin',
+    'git push --mirror origin',
+    'git push --no-verify origin feature',
+    'git push -o ci.skip origin feature',
+    'git push --repo=origin feature',
+    'git push --recurse-submodules=on-demand origin feature',
+    'git push https://github.com/o/r HEAD:refs/heads/x',
+    "git push origin 'HEAD:refs/heads/x'",
+    'git push origin HEAD:refs/heads/a..b',
+    'git -c push.followTags=false push origin feature',
+    'git --git-dir=x push origin feature',
+    'GIT_DIR=x git push origin feature',
+    '/usr/bin/git push origin feature',
+  ])
+    denied(command);
+});
+
+test('git subcommands: reads and local work pass, anything that runs code or skips hooks is denied', () => {
+  for (const command of [
+    'git status',
+    'git log --oneline -5',
+    'git log --format=%H -1',
+    'git diff --cached --name-only',
+    'git show HEAD:scripts/merge-pr.mjs',
+    'git fetch --prune origin',
+    'git branch -dr origin/feature',
+    'git rev-parse HEAD',
+    'git remote -v',
+    'git remote get-url origin',
+    'git config --get push.default',
+    'git config --global --get user.name',
+    'git config get push.default',
+    'git add scripts/guard-git-push.mjs',
+    "git commit -m 'fix(scripts): guard'",
+    'git commit -m "fix: a b" -m "body"',
+    'git commit -F commit.txt',
+    'git commit -- scripts/x.mjs',
+    'git switch --detach origin/main',
+    'git worktree add --detach ../gs-mono-task origin/main',
+    'git stash list',
+    'git restore scripts/x.mjs',
+    'git rebase origin/main',
+    'git merge origin/main',
+    'git merge-base --is-ancestor abc def',
+    'git ls-remote origin',
+    'git grep -n push',
+    'MSYS_NO_PATHCONV=1 git show HEAD:scripts/x.mjs',
+  ])
+    allowed(command);
+  for (const [command, pattern] of [
+    ['git -c core.hooksPath=/dev/null commit -m x', /git option -c/],
+    ['git config push.default matching', /config other than a read/],
+    ['git config --unset push.default', /config other than a read/],
+    ['git config alias.p push', /config other than a read/],
+    ['git remote add evil https://example.com/x', /remote other than/],
+    ['git remote set-url origin x', /remote other than/],
+    ['git rebase --exec "true" origin/main', /rebase --exec/],
+    ['git rebase -x true origin/main', /rebase --exec/],
+    ['git bisect run make', /bisect run/],
+    ['git submodule foreach true', /submodule foreach/],
+    ['git commit --no-verify -m x', /no-verify/],
+    ['git commit -nm x', /commit -n/],
+    ['git fetch --upload-pack=x origin', /upload-pack/],
+    ['git clone -c core.fsmonitor=x repo', /git clone/],
+    ['git p origin main', /not an allowlisted subcommand/],
+    ['git send-pack origin main', /not an allowlisted subcommand/],
+    ['FOO=1 git status', /environment assignment FOO/],
+  ])
+    denied(command, pattern);
+});
+
+test('gh: reads and documented writes pass; merges, write calls and mutations are denied', () => {
+  for (const command of [
+    'gh pr view 285',
+    'gh pr view 285 --json number,title,headRefOid',
+    "gh pr view 285 --json reviews --jq '.reviews[] | .state'",
+    'gh pr list --state all --search users',
+    'gh pr checks 285',
+    'gh pr diff 285',
+    'gh pr status',
+    'gh pr create --draft --title "fix: x" --body-file body.md',
+    'gh pr comment 285 --body-file comment.md',
+    'gh pr edit 285 --add-label triage',
+    'gh pr ready 285',
+    'gh issue view 909',
+    'gh issue list --assignee @me',
+    'gh issue create --label triage --title "x" --body-file b.md',
+    'gh issue comment 909 --body-file c.md',
+    'gh run view 123 --log-failed',
+    'gh run list --branch feature',
+    'gh run watch 123',
+    'gh repo view',
+    'gh auth status',
+    'gh label create intake',
+    'gh -R MuncherHQ/betamuncher-android pr view 1',
+    'gh pr view 1 --repo MuncherHQ/betamuncher-android',
+    'gh api repos/o/r/pulls/285',
+    'gh api repos/o/r/pulls/285/merge',
+    'gh api -X GET repos/o/r/pulls/285/merge',
+    'gh api -XGET repos/o/r/pulls/285/merge',
+    'gh api -X=GET repos/o/r/pulls/285/merge',
+    'gh api --method=GET repos/o/r/pulls/285/merge',
+    "gh api 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --paginate",
+    "gh api repos/game-scrobbler/gs-playnite/releases --paginate --jq '.[] | [.tag_name, .published_at] | @tsv'",
+    'gh api -H "Accept: application/vnd.github.raw" repos/o/r/contents/x',
+    "gh api graphql -f query='query { viewer { login } }'",
+    "gh api graphql -F owner=o -f query='query($owner: String!) { repositoryOwner(login: $owner) { id } }'",
+  ])
+    allowed(command);
+  for (const [command, pattern] of [
+    ['gh pr merge 285', /merge-pr\.mjs/],
+    ['gh pr merge 285 --auto --squash', /merge-pr\.mjs/],
+    ['gh -R o/r pr merge 285', /merge-pr\.mjs/],
+    ['gh pr review 285 --approve', /not an allowlisted gh/],
+    ['gh pr close 285', /not an allowlisted gh/],
+    ['gh alias set m "pr merge"', /not an allowlisted gh/],
+    ['gh m 285', /not an allowlisted gh/],
+    ['gh api -X PUT repos/o/r/pulls/285/merge', /merge-pr\.mjs/],
+    ['gh api --method PUT repos/o/r/pulls/285/merge', /merge-pr\.mjs/],
+    ['gh api -iX PUT repos/o/r/pulls/285/merge', /merge-pr\.mjs/],
+    ['gh api repos/o/r/pulls/285/merge -f merge_method=squash', /write/],
+    ['gh api repos/o/r/pulls/285/merge -F x=1', /write/],
+    ['gh api repos/o/r/pulls/285/merge --input body.json', /write/],
+    ["gh api --template '-XGET' -X PUT repos/o/r/pulls/1/merge", /merge-pr/],
+    [
+      'gh api -H "X-HTTP-Method-Override: PUT" repos/o/r/pulls/1/merge',
+      /header/,
+    ],
+    ['gh api https://api.github.com/repos/o/r/pulls/1/merge', /endpoint/],
+    [
+      'gh api graphql -f query=\'mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }\'',
+      /mutation/,
+    ],
+    [
+      "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
+      /mutation/,
+    ],
+    ['gh api graphql -F query=@merge.graphql', /from a file|query=/],
+    ['gh api graphql --input merge.json', /query=|--input/],
+    ['gh api -X DELETE repos/o/r/git/refs/heads/main', /only GET/],
+    ['gh api -X DELETE repos/o/r/git/refs/heads/feature', /only GET/],
+    ['gh api -X DELETE repos/o/r/git/refs/tags/v1', /only GET/],
+    // gs-mono's team digest commands are not documented here.
+    ['gh variable set TEAM_DIGEST_MENTIONS --body x', /gh variable set/],
+    ['gh workflow run team-digest.yml', /gh workflow run/],
+    ['gh --hostname x pr view 1', /hostname/],
+  ])
+    denied(command, pattern);
+});
+
+test('node: script files, node --test and merge-pr pass; inline code and stdin are denied', () => {
+  for (const command of [
+    'node scripts/merge-pr.mjs --pr 285 --expected-head ' +
+      'a'.repeat(40) +
+      ' --merge',
+    'node scripts/merge-train.mjs --apply && git status',
+    'node --test scripts/guard-git-push.test.mjs scripts/block-raw-pr-merge.test.mjs',
+    'node --test --test-name-pattern=push scripts/guard-git-push.test.mjs',
+    'node --disable-warning=ExperimentalWarning .claude/skills/statechart/scripts/statechart.ts && git status',
+    'node --env-file=packages/database/.env --import tsx .claude/skills/business-audit/pulse-db.mts && git status',
+    'node -p "require.resolve(\'turbo/package.json\')"',
+    'npx tsx scripts/report.ts && git status',
+    'pnpm test -- scripts/merge-pr.test.mjs',
+    'pnpm --filter @gs-mono/backend test && git push origin HEAD:refs/heads/x',
+  ])
+    allowed(command);
+  for (const command of [
+    "node -e \"require('child_process').execSync('git push origin main')\"",
+    'node -p 1 && git status',
+    'node --eval=1 && git status',
+    'node - && git status',
+    'node && git status',
+    'node --test -e 1',
+    'node scripts/x.mjs git push origin main',
+    'python -c "import os" && git status',
+    'pnpm exec node -e 1',
+    'npx tsx -e 1 && git status',
+    'pnpm exec gh pr merge 1',
+    'pnpm exec sh -c x',
+    'npm exec -c "gh pr merge 1"',
+  ])
+    denied(command);
+});
+
+test('programs that run, decode or fetch code are denied in a sensitive command', () => {
+  for (const command of [
+    'bash -c "git push origin main"',
+    'sh -c \'git push origin "$1"\' _ main',
+    'eval git push origin main',
+    'source ./x && git status',
+    '. ./x && git status',
+    'xargs git push origin',
+    'env git push origin main',
+    'sudo git push origin main',
+    'awk "BEGIN { system(1) }" && git status',
+    'sed -n 1p x && git status',
+    'printf x && git status',
+    'curl -X PUT https://api.github.com/repos/o/r/pulls/1/merge',
+    'wget https://api.github.com/x',
+    'Invoke-RestMethod -Method Put https://api.github.com/repos/o/r/pulls/1/merge',
+    'iwr https://api.github.com/x',
+    'pwsh -c "gh pr merge 1"',
+    'powershell -EncodedCommand eAA=',
+    'cmd /c gh pr merge 1',
+    'export HOME=/tmp/x && git push origin feature',
+    'Set-Location ../other; git push origin feature',
+    'pushd ../other && git push origin feature',
+    'chmod +x x && git status',
+    'ln -s /usr/bin/git g',
+    'which git',
+    'rg --pre sh push',
+  ])
+    denied(command);
+});
+
+test('data programs and file paths that name a verb pass', () => {
+  for (const command of [
+    'echo git push origin main',
+    'rg -n merge scripts',
+    'grep -rn "git push" docs',
+    'cat .github/workflows/code-quality.yml',
+    'cat scripts/merge-pr.mjs && git status',
+    'ls .git && git status',
+    'cp scripts/merge-pr.mjs /tmp/merge-pr.mjs',
+  ])
+    allowed(command);
+  denied('cp scripts/x push', /push may appear only inside a file path/);
+});
+
+test('a cd moves only the commands chained after it with &&', () => {
+  const dirs = command =>
+    allowed(command, { cwd: '/repo/start' }).pushes.map(push => push.dir);
+  assert.equal(dirs('git push origin feature')[0], '/repo/start');
+  assert.match(dirs('cd /repo/work && git push origin feature')[0], /work$/);
+  assert.equal(dirs('cd /repo/work; git push origin feature')[0], null);
+  assert.equal(dirs('cd /repo/work\ngit push origin feature')[0], null);
+  assert.equal(
+    dirs('true || cd /repo/work && git push origin feature')[0],
+    null
+  );
+  assert.equal(
+    dirs('cd /repo/work && true || git push origin feature')[0],
+    null
+  );
+  assert.equal(
+    dirs('cd /repo/work && git status; git push origin feature')[0],
+    null
+  );
+  assert.match(dirs('git -C /repo/work push origin feature')[0], /work$/);
+});
+
+test('cmd.exe reading: ; is not a separator, single quotes are literal, ^ and % are cmd syntax', () => {
+  const cmd = { cmd: true };
+  allowed('git push origin HEAD:refs/heads/x', cmd);
+  denied(
+    'git push origin HEAD:refs/heads/x ; git show main:refs/heads/main',
+    /one remote and one ref/,
+    cmd
+  );
+  denied("gh pr comment 1 --body 'a & gh pr merge 1'", /cmd\.exe/, cmd);
+  denied('git push origin ma^in', null, cmd);
+  denied('git push origin %BRANCH%', null, cmd);
+  denied('git commit -m "50%"', /cmd\.exe/, cmd);
+  allowed('git commit -m "50%"');
+});
+
+test('the denial lists every allowed form', () => {
+  for (const word of [
+    'git push',
+    'HEAD:refs/heads/<branch>',
+    'gh api',
+    'merge-pr.mjs',
+    'node --test',
+  ])
+    assert.ok(FORMS_TEXT.includes(word), word);
+});
+
+// Commands AGENTS.md, CLAUDE.md, TEAM_WORKFLOW.md, TESTING.md, scripts/README.md
+// and the skills tell agents to run. Each must still pass.
+test('every documented agent command passes', () => {
+  const sha = 'a'.repeat(40);
+  for (const command of [
+    'git push origin HEAD:refs/heads/feature',
+    'git push origin HEAD:refs/heads/feature > push.log 2>&1; echo EXIT=$?',
+    'git ls-remote origin',
+    'git log -1',
+    'git log origin/main --since=7.days -- scripts',
+    'git log --grep=users',
+    "git log -S'x'",
+    'git diff --cached --name-only',
+    'git commit -- scripts/x.mjs',
+    'git commit -m "fix(scripts): x"',
+    'git show HEAD:scripts/x.mjs',
+    'MSYS_NO_PATHCONV=1 git show HEAD:scripts/x.mjs',
+    'git switch --detach origin/main',
+    'git worktree add --detach ../gs-mono-task origin/main',
+    'git worktree add --detach ../gs-mono-task ' + sha,
+    'git merge-base --is-ancestor abc def',
+    'git branch -dr origin/feature',
+    'git fetch --prune',
+    'git grep -n merge',
+    'git stash push',
+    'git stash pop',
+    'git stash apply',
+    'git stash drop',
+    'git -C ../devtools fetch origin main',
+    'gh pr list',
+    'gh pr list --draft',
+    'gh pr list --state all --search users',
+    'gh issue list --assignee @me',
+    'gh issue list --label blocked',
+    'gh issue list --state open',
+    'gh issue create --label triage --assignee owner --title "x" --body-file b.md',
+    'gh label create intake',
+    'gh label create source:jobs',
+    'gh api repos/game-scrobbler/gs-playnite/releases --paginate --jq \'.[] | [.tag_name, .published_at, ([.assets[]|select(.name|endswith(".pext"))|.download_count]|add // 0)] | @tsv\'',
+    'gh api repos/game-scrobbler/gs-playnite/contents/manifest.yaml',
+    `node scripts/merge-pr.mjs --pr 285 --expected-head ${sha} --merge`,
+    'node scripts/agent-claim.mjs --issue=123 --tool=Codex --model=gpt --effort=high',
+    'node scripts/check-no-dashes.mjs --staged',
+    'node scripts/format-check-changed.mjs --include-worktree',
+    // The doc's placeholders are SOURCE KEY EXPECTED EVIDENCE; real values are
+    // lowercase names and ids (an uppercase SOURCE would read as `source`).
+    'node scripts/intake.mjs --release-verified-reservation jobs key-1 expected-1 evidence-1',
+    'node scripts/merge-train.mjs --apply',
+    'node scripts/sync-devtools-profile.mjs --check',
+    'node scripts/sync-devtools-profile.mjs --update ../devtools ' + sha,
+    'node --test packages/database/scripts/verify-library-io-recovery.test.mjs',
+    'node -p "require.resolve(\'turbo/package.json\')"',
+    'node --disable-warning=ExperimentalWarning .claude/skills/statechart/scripts/statechart.ts spec.json',
+    'node --env-file=packages/database/.env --import tsx .claude/skills/business-audit/pulse-db.mts',
+    'node node_modules/vitest/vitest.mjs run src/x.test.ts --maxWorkers=1',
+    'npx tsx scripts/report.ts',
+    'pnpm generate:mocks && pnpm generate:api-types && git diff --exit-code',
+    'pnpm exec commitlint --edit commit.txt',
+    'pnpm exec oxlint --type-aware --max-warnings=0 scripts/guard-git-push.mjs',
+    'pnpm dedupe --check',
+    'pnpm tunnel --only postgres --pg-port auto --wait --json',
+    'cd C:/x/gs-mono && git status',
+  ])
+    allowed(command);
+});
+
+// betamuncher-android: the commands AGENTS.md, CLAUDE.md, CONTRIBUTING.md,
+// README.md, the PR template, docs/release and scripts/store-screenshots tell
+// agents to run. Each must pass.
+test('every documented betamuncher-android command passes', () => {
+  for (const command of [
+    './gradlew assembleFdroidDebug',
+    './gradlew assembleFdroidRelease',
+    './gradlew assemblePlayDebug',
+    './gradlew assemblePlayRelease',
+    './gradlew assembleFdroidDebug assembleFdroidRelease assemblePlayDebug',
+    './gradlew :app:verifyFdroidFlavorIsClean',
+    './gradlew :core:testDebugUnitTest',
+    './gradlew :core:testDebugUnitTest --tests "com.betamuncher.app.data.remote.*"',
+    './gradlew :core:testDebugUnitTest --tests "*.BetaHtmlParserTest"',
+    './gradlew :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest',
+    './gradlew :core:testDebugUnitTest :app:testFdroidDebugUnitTest :app:testPlayDebugUnitTest',
+    './gradlew coverage',
+    './gradlew lint',
+    './gradlew staticAnalysis',
+    './gradlew staticAnalysis lint',
+    '.\\gradlew.bat bundlePlayRelease',
+    'git clone https://github.com/MuncherHQ/betamuncher-android.git',
+    'cd betamuncher-android',
+    'git config core.hooksPath .githooks',
+    'gitleaks git . --config .gitleaks.toml --redact',
+    'gitleaks dir . --config .gitleaks.toml --redact',
+    'keytool -genkey -v -keystore betamuncher-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias betamuncher',
+    'git tag -s v0.1.0 -m "v0.1.0"',
+    'gh issue create --label needs-triage --assignee owner --title "Short outcome" --body-file issue.md',
+    'git push -u origin HEAD:refs/heads/fix/foo',
+    'git log origin/main',
+    'gh pr list',
+    'git commit -F commit.txt',
+    'node --test scripts/*.test.mjs scripts/lib/*.test.mjs',
+    'node scripts/merge-pr.mjs --pr 4 --expected-head ' + 'a'.repeat(40),
+    'python fetch_icons.py work/icons',
+    'python make_stubs.py work/stubs',
+    'python compose.py work/raw work/final',
+  ])
+    assert.ok(!evaluate(command).deny, command);
+  // The two port exceptions stay narrow.
+  for (const command of [
+    'git config core.hooksPath /tmp/hooks',
+    'git config --global core.hooksPath .githooks',
+    'git config --unset core.hooksPath',
+    'gitleaks git push',
+  ])
+    denied(command);
+});
