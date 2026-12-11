@@ -17,6 +17,17 @@
 #    defines that flag, while the Play-release guard still reads it. F-Droid never signs with our
 #    key, so `false` is the right value there.
 #
+# Reproducible builds: F-Droid builds from source, then ships the APK only if the signature from the
+# `Binaries` asset on the GitHub release fits its own build, so F-Droid users get the developer
+# signature (`AllowedAPKSigningKeys` is the release certificate's SHA-256). The asset must be this
+# recipe's build, signed in place:
+#   - check out the tag, apply the prebuild steps below, `./gradlew :app:assembleFdroidRelease` with
+#     no RELEASE_* signing configured (Gradle's own signing lays the APK out differently);
+#   - `apksigner sign --v1-signing-enabled false --alignment-preserved true ...` on the unsigned APK.
+#     Without --alignment-preserved apksigner moves entries and the signature no longer fits;
+#   - upload it as `betamuncher-v<version>-fdroid-signed.apk`.
+# The asset must exist before F-Droid builds the tag, or that version is not published.
+#
 # For a new release:
 #  - tag the release commit and set `commit:` to its full hash, not the tag name;
 #  - run `fdroid rewritemeta`, `fdroid lint` and `fdroid scanner` on the recipe; `fdroid build`
@@ -40,6 +51,8 @@ AutoName: BetaMuncher
 
 RepoType: git
 Repo: https://github.com/MuncherHQ/betamuncher-android.git
+Binaries: 
+  https://github.com/MuncherHQ/betamuncher-android/releases/download/v%v/betamuncher-v%v-fdroid-signed.apk
 
 Builds:
   - versionName: 0.1.0
@@ -59,6 +72,8 @@ Builds:
       - sed -i -e '/foojay-resolver/d' ../settings.gradle.kts
       - rm -f ../gradle/gradle-daemon-jvm.properties
       - sed -i -e 's/= releaseSigningConfigured$/= false/' build.gradle.kts
+
+AllowedAPKSigningKeys: 26da15ef0187c1b002044679b7e926b159cf75e99fdcae484f244455c11b874a
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
