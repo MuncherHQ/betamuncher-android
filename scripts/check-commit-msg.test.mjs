@@ -11,14 +11,32 @@ const script = fileURLToPath(new URL('./check-commit-msg.sh', import.meta.url));
 const directory = mkdtempSync(join(tmpdir(), 'check-commit-msg-'));
 after(() => rmSync(directory, { recursive: true, force: true }));
 
+// Git settings come only from the file each test writes here: inherited GIT_*
+// variables (a hook's GIT_EDITOR=: among them) and user or system
+// configuration would change what the script strips.
+const baseEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
+);
+
 let count = 0;
-function check(message, { strict = false } = {}) {
+function check(message, { strict = false, env = {}, config = '' } = {}) {
   const file = join(directory, 'msg' + ++count);
   writeFileSync(file, message);
+  const gitConfig = join(directory, 'config' + count);
+  writeFileSync(gitConfig, config);
   const result = spawnSync(
     'sh',
     [script, ...(strict ? ['--strict'] : []), file],
-    { cwd: directory, encoding: 'utf8' }
+    {
+      cwd: directory,
+      encoding: 'utf8',
+      env: {
+        ...baseEnv,
+        GIT_CONFIG_GLOBAL: gitConfig,
+        GIT_CONFIG_NOSYSTEM: '1',
+        ...env,
+      },
+    }
   );
   return { code: result.status, stderr: result.stderr };
 }
@@ -66,6 +84,17 @@ test('header length limit is 72 characters', () => {
   assert.match(over.stderr, /73 characters; the limit is 72/);
 });
 
+test('header length counts UTF-8 characters, even under LC_ALL=C', () => {
+  const at = 'fix: ' + '\u00e9'.repeat(67);
+  assert.equal([...at].length, 72);
+  for (const env of [{}, { LC_ALL: 'C', LANG: 'C' }]) {
+    assert.deepEqual(check(at + '\n', { env }), { code: 0, stderr: '' });
+    const over = check(at + '\u00e9\n', { env });
+    assert.equal(over.code, 1);
+    assert.match(over.stderr, /73 characters; the limit is 72/);
+  }
+});
+
 test('subject case, trailing period and missing blank line are rejected', () => {
   assert.match(check('fix: Treat pages\n').stderr, /start lowercase/);
   assert.match(check('fix: treat pages.\n').stderr, /period/);
@@ -96,6 +125,79 @@ test('comment lines and everything below the scissors line are ignored', () => {
       'fix: ok\n\n# ------------------------ >8 ------------------------\n' +
         `+ added line ${EM} in the verbose diff\nWIP not a header\n`
     ).code,
+    0
+  );
+});
+
+test('strict mode checks the stored message as is', () => {
+  // `git commit -m` stores these lines verbatim; none of them is dropped.
+  const header = check('# arbitrary title\n\nfix: valid\n', { strict: true });
+  assert.equal(header.code, 1);
+  assert.match(header.stderr, /header must be/);
+  assert.match(
+    check(`fix: ok\n\n# note ${EM} here\n`, { strict: true }).stderr,
+    /em\/en dashes/
+  );
+  assert.match(
+    check(
+      'fix: ok\n\n# ------------------------ >8 ------------------------\n' +
+        `below ${EN} the line\n`,
+      { strict: true }
+    ).stderr,
+    /em\/en dashes/
+  );
+});
+
+test('without an editor the hook keeps what git keeps', () => {
+  const noEditor = { GIT_EDITOR: ':' };
+  // Default cleanup without an editor is `whitespace`: `#` lines and the
+  // scissors line stay in the stored message.
+  assert.equal(check('# title\n\nfix: ok\n', { env: noEditor }).code, 1);
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\n`, { env: noEditor }).code,
+    1
+  );
+  assert.equal(
+    check(
+      'fix: ok\n\n# ------------------------ >8 ------------------------\n' +
+        `below ${EN}\n`,
+      { env: noEditor }
+    ).code,
+    1
+  );
+  // commit.cleanup=strip drops comment lines even without an editor.
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\n`, {
+      env: noEditor,
+      config: '[commit]\n\tcleanup = strip\n',
+    }).code,
+    0
+  );
+  // commit.cleanup=verbatim keeps them even with an editor.
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\n`, {
+      config: '[commit]\n\tcleanup = verbatim\n',
+    }).code,
+    1
+  );
+});
+
+test('a configured comment character replaces #', () => {
+  const config = '[core]\n\tcommentChar = ";"\n';
+  assert.equal(check(`fix: ok\n\n; note ${EM}\n`, { config }).code, 0);
+  assert.equal(check(`fix: ok\n\n# note ${EM}\n`, { config }).code, 1);
+  assert.equal(
+    check(
+      'fix: ok\n\n; ------------------------ >8 ------------------------\n' +
+        `below ${EN}\n`,
+      { config }
+    ).code,
+    0
+  );
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\n`, {
+      config: '[core]\n\tcommentChar = auto\n',
+    }).code,
     0
   );
 });

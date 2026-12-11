@@ -15,8 +15,13 @@
 #   - no em dash (U+2014) or en dash (U+2013) anywhere in the message. Use a
 #     colon, a comma, parentheses or a plain hyphen.
 #
-# Lines starting with `#` and everything below git's scissors line are ignored,
-# as git strips them. A merge, cherry-pick or revert in progress is skipped:
+# The hook checks only what git will drop, nothing more: comment lines when git
+# strips them, and the scissors line with everything below it when an editor
+# ran (the `--verbose` diff). Git runs the hook with GIT_EDITOR=: when no
+# editor opened (`-m`, `-F`, `--no-edit`); its default cleanup is then
+# `whitespace`, which keeps a `#` line, so the hook checks that line too.
+# --strict (CI) reads a message git already stored, so it drops nothing.
+# A merge, cherry-pick or revert in progress is skipped:
 # that message is someone else's text. Git's own `Revert "..."` headers pass.
 # `fixup!` and `squash!` commits pass locally so `git rebase --autosquash`
 # works; --strict (CI) rejects them, so they are squashed before merge.
@@ -54,11 +59,44 @@ if [ "$strict" -eq 0 ]; then
   fi
 fi
 
+# Which parts of the file git will drop. The default cleanup is `strip` when
+# an editor ran and `whitespace` when none did; `--cleanup` on the command line
+# is invisible to the hook, so `-m` with `--cleanup=strip` checks more than git
+# stores, never less. core.commentChar and core.commentString are one setting
+# (the last wins); `auto` picks a character per message and prefers `#`.
+strip_comments=0
+cut_at_scissors=0
+comment='#'
+if [ "$strict" -eq 0 ]; then
+  editor_used=1
+  [ "${GIT_EDITOR-}" = ":" ] && editor_used=0
+  cleanup=$(git config --get commit.cleanup 2>/dev/null | tr 'A-Z' 'a-z')
+  case "${cleanup:-default}" in
+    strip) strip_comments=1 ;;
+    default) strip_comments=$editor_used ;;
+  esac
+  cut_at_scissors=$editor_used
+  configured=$(git config --get-regexp '^core\.comment(char|string)$' 2>/dev/null |
+    sed -n '$s/^[^ ]* \{0,1\}//p')
+  case "$configured" in
+    '' | auto) ;;
+    *) comment=$configured ;;
+  esac
+fi
+
 # The message as git will store it: drop a UTF-8 BOM and carriage returns,
-# stop at the scissors line, drop comment lines.
+# then what the cleanup above removes.
 bom=$(printf '\357\273\277')
 message=$(tr -d '\r' <"$file" | sed "1s/^$bom//" |
-  awk '/^# -+ >8 -+$/ { exit } /^#/ { next } { print }')
+  awk -v strip="$strip_comments" -v cut="$cut_at_scissors" -v c="$comment" '
+    BEGIN { scissors = c " ------------------------ >8 ------------------------" }
+    {
+      line = $0
+      sub(/[ \t]+$/, "", line)
+      if (cut && line == scissors) exit
+      if (strip && index($0, c) == 1) next
+      print
+    }')
 # Leading blank lines are not part of the header.
 message=$(printf '%s\n' "$message" | awk 'NF { started = 1 } started { print }')
 
@@ -100,7 +138,10 @@ else
           *.) fail "subject must not end with a period" ;;
         esac
       fi
-      length=$(printf '%s' "$header" | awk '{ print length($0) }')
+      # Characters, not bytes, whatever the caller's locale: count every byte
+      # except UTF-8 continuation bytes (0x80 to 0xBF).
+      length=$(printf '%s' "$header" | LC_ALL=C tr -d '\200-\277' | wc -c)
+      length=$((length))
       if [ "$length" -gt "$MAX_HEADER" ]; then
         fail "header is $length characters; the limit is $MAX_HEADER"
       fi

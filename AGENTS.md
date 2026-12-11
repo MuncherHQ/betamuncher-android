@@ -110,7 +110,12 @@ It refuses a draft, a moved head, a base behind `main`, auto-merge, any failing,
 missing check (every check, including third-party ones), and any unresolved review thread, bots
 included. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
 and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-pr-merge.mjs`
-denies those in Claude Code and Codex. When a check or a workflow job is added or renamed, update
+denies those in Claude Code and Codex. A read of `pulls/<n>/merge` (a `gh api` call with no method
+and no body field, or with `--method GET`, or an MCP API request with an explicit GET) only
+reports whether the PR merged and is allowed; PUT, body fields and unknown methods stay denied.
+The guard reads review threads twice, but a thread opened after its final read and before GitHub
+accepts the merge is not seen: the `main` ruleset does not require conversation resolution, and
+only that server-side rule would close the gap. When a check or a workflow job is added or renamed, update
 `WORKFLOW_GATES` in `scripts/merge-pr.mjs`; its test fails until you do.
 
 ### Hooks are never bypassed
@@ -129,8 +134,11 @@ agent may make is the documented setup, `git config core.hooksPath .githooks`, w
 Follow the commit convention in [CLAUDE.md](CLAUDE.md#commit-convention). `.githooks/commit-msg`
 and the `commit-messages` CI job enforce it with `scripts/check-commit-msg.sh`: a Conventional
 Commits header of at most 72 characters, no `wip` type, and no em dash (U+2014) or en dash
-(U+2013) anywhere in the message (use a colon, a comma, parentheses or a plain hyphen). Commit
-finished steps; do not commit work in progress.
+(U+2013) anywhere in the message (use a colon, a comma, parentheses or a plain hyphen). The hook
+skips only what git will drop: `#` comment lines (or the `core.commentChar` you set) and the
+`--verbose` diff below the scissors line when the editor ran, but not with `git commit -m` or `-F`,
+whose default cleanup keeps both. CI (`--strict`) checks the stored message as is, so a `#` line
+there is checked too. Commit finished steps; do not commit work in progress.
 
 ### A check fails outside your diff
 
@@ -151,6 +159,11 @@ The push guard stays silent for a plain, non-forced push to one explicit work-br
 such as `git push -u origin HEAD:refs/heads/fix/foo`. Bare `git push`, `git push origin HEAD`,
 force, delete, tag, mirror and multi-ref pushes, and anything that may reach `main` or `master`,
 need a human: Claude Code and Cursor show an approval prompt, and Codex (whose hooks cannot ask)
-denies, so a human runs that push. Neither guard is a sandbox: a push or merge hidden in a script
+denies, so a human runs that push. The guard also stops `--no-verify` and force flags hidden in a
+short flag group such as `-fo`, honors `--no-follow-tags` and Git's boolean spellings for
+`push.followTags`, and asks for a branch-only refspec when `remote.<name>.push` or
+`push.default=upstream` could map it elsewhere. Cursor runs it for every shell command (no text
+prefilter: quoting such as `g"i"t push` would slip past one) and for GitHub MCP writes, where it
+answers `deny` instead of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. Neither guard is a sandbox: a push or merge hidden in a script
 file, a git alias or generated code is not seen. The hooks need Node on `PATH`. Run
 `node --test scripts/*.test.mjs scripts/lib/*.test.mjs` after changing anything under `scripts/`.
