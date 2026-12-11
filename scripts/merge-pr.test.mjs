@@ -12,6 +12,7 @@ import {
 } from './lib/cross-model-review.mjs';
 import {
   assertReady,
+  CROSS_MODEL_NEEDS_GRAPHQL,
   ghApiArgs,
   matchesWorkflowPath,
   parseArgs,
@@ -169,6 +170,14 @@ function fixture(
     }
     if (endpoint.endsWith('/pulls/273/reviews?per_page=100'))
       return state.rest.reviews;
+    const permission = /\/collaborators\/([^/]+)\/permission$/.exec(endpoint);
+    if (permission) {
+      const login = decodeURIComponent(permission[1]);
+      const value = state.rest.permissions?.[login];
+      if (value === undefined || value instanceof Error)
+        throw value ?? new Error('No permission for ' + login);
+      return value;
+    }
     if (endpoint.endsWith('/pulls/273/comments?per_page=100'))
       return state.rest.comments;
     if (endpoint.includes('/files?')) return [state.files];
@@ -337,6 +346,15 @@ test('a blocked Vercel preview does not block; any other Vercel failure does', (
     description: 'Deployment was blocked',
   });
   assert.doesNotThrow(() => assertReady(blocked, head));
+  // GitHub reports this PR as unstable, not clean.
+  blocked.pull.mergeable_state = 'unstable';
+  assert.doesNotThrow(() => assertReady(blocked, head));
+  // Without the blocked preview, unstable still refuses, as does blocked.
+  const unstable = green();
+  unstable.pull.mergeable_state = 'unstable';
+  assert.throws(() => assertReady(unstable, head), /merge state/);
+  blocked.pull.mergeable_state = 'blocked';
+  assert.throws(() => assertReady(blocked, head), /merge state/);
 
   for (const change of [
     { description: 'Deployment has failed' },
@@ -739,6 +757,31 @@ test('an unconfirmed merge response is not reported as merged', async () => {
 // GitHub accepts: a scalar, a flow list, a flow map or a block map or list.
 // Anything else throws, so a workflow the test cannot read fails the policy
 // test instead of dropping out of it.
+// Split a flow collection's body at commas outside nested values and quotes.
+function topLevelEntries(text) {
+  const entries = [];
+  let depth = 0;
+  let quote = null;
+  let current = '';
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === "'" || char === '"') quote = char;
+    else if ('[{'.includes(char)) depth++;
+    else if (']}'.includes(char)) depth--;
+    else if (char === ',' && depth === 0) {
+      entries.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  entries.push(current.trim());
+  return entries.filter(Boolean);
+}
+
+const unquoteYaml = value => value.trim().replace(/^(['"])(.*)\1$/, '$2');
+
 function workflowEvents(source, name = 'workflow') {
   const lines = source.split(/\r?\n/);
   const strip = line => line.replace(/\s+#.*$/, '').replace(/^#.*$/, '');
@@ -767,17 +810,12 @@ function workflowEvents(source, name = 'workflow') {
   };
   if (inline === '{}') return [];
   if (inline.startsWith('['))
-    return inline
-      .replace(/^\[|\]$/g, '')
-      .replace(/\s+/g, '')
-      .split(',')
+    return topLevelEntries(inline.replace(/^\[|\]$/g, ''))
       .map(unquote)
       .filter(Boolean)
       .map(word);
   if (inline.startsWith('{'))
-    return inline
-      .replace(/^\{|\}$/g, '')
-      .split(',')
+    return topLevelEntries(inline.replace(/^\{|\}$/g, ''))
       .map(entry => unquote(entry.split(':')[0]))
       .filter(Boolean)
       .map(word);
@@ -820,11 +858,16 @@ function prTriggerSections(source) {
     // A multi-line flow value continues on indented lines.
     const rest = lines.slice(start + 1);
     const end = rest.findIndex(line => /^\S/.test(line));
-    return [
-      [inline, ...rest.slice(0, end < 0 ? rest.length : end)]
-        .join('\n')
-        .trimEnd(),
-    ];
+    const value = [inline, ...rest.slice(0, end < 0 ? rest.length : end)]
+      .join('\n')
+      .trimEnd();
+    // A flow map configures each event in its own entry: return only the PR
+    // events', so another event's filter is not read as theirs.
+    if (value.startsWith('{'))
+      return topLevelEntries(value.replace(/^\{|\}$/g, '')).filter(entry =>
+        PR_EVENTS.has(unquoteYaml(entry.split(':')[0]))
+      );
+    return [value];
   }
   const block = [];
   for (const line of lines.slice(start + 1)) {
@@ -849,6 +892,120 @@ function prTriggerSections(source) {
 
 // A path filter key, quoted or not.
 const PATH_FILTER = /(['"]?)paths(?:-ignore)?\1\s*:/;
+
+// The patterns of a trigger's list filter (`branches`, `paths`, ...), in flow
+// or block list form; null when the trigger has no such filter. A filter in
+// any other form throws, so the policy test cannot skip it.
+function listFilter(section, key) {
+  const name = `(['"]?)${key}\\1\\s*:`;
+  const flow = new RegExp(name + '\\s*\\[([^\\]]*)\\]').exec(section);
+  if (flow) return topLevelEntries(flow[2]).map(unquoteYaml);
+  const block = new RegExp(
+    name + '[ \\t]*\\n((?:[ \\t]+-[ \\t]+.*(?:\\n|$))+)'
+  ).exec(section);
+  if (block)
+    return [...block[2].matchAll(/-[ \t]+(.+)/g)].map(match =>
+      unquoteYaml(match[1])
+    );
+  if (new RegExp(name).test(section))
+    throw new Error('cannot read the ' + key + ' filter: ' + section);
+  return null;
+}
+
+// Whether a PR trigger starts for a PR that targets main. The guard demands
+// every gate's checks on main PRs, so a gate whose workflow skips them would
+// refuse every such PR.
+function runsForMain(section) {
+  const matches = patterns =>
+    patterns.some(pattern => matchesWorkflowPath('main', pattern));
+  const branches = listFilter(section, 'branches');
+  const ignored = listFilter(section, 'branches-ignore');
+  return (
+    (branches === null || matches(branches)) &&
+    (ignored === null || !matches(ignored))
+  );
+}
+
+// The check names of a workflow's jobs: each job's `name`, or its id when it
+// has none, as GitHub names the check. Every job key, quoted or not, counts;
+// an entry under `jobs` the test cannot read throws.
+function workflowJobChecks(source, name = 'workflow') {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex(line => /^jobs:\s*(?:#.*)?$/.test(line));
+  if (start === -1) throw new Error(name + ': no block jobs key');
+  const jobs = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    if (/^\S/.test(line)) break;
+    const indent = /^ */.exec(line)[0].length;
+    if (indent === 2) {
+      const key = /^ {2}(['"]?)([A-Za-z_][\w-]*)\1:\s*(?:#.*)?$/.exec(line);
+      if (!key) throw new Error(name + ': cannot read job ' + line.trim());
+      jobs.push({ id: key[2], name: null });
+    } else if (indent === 4 && jobs.length) {
+      const named = /^ {4}(['"]?)name\1:\s*(.+?)\s*$/.exec(line);
+      if (named) jobs.at(-1).name = unquoteYaml(named[2]);
+    } else if (indent < 2 || !jobs.length)
+      throw new Error(name + ': cannot read jobs entry ' + line.trim());
+  }
+  return jobs.map(job => job.name ?? job.id);
+}
+
+test('job discovery counts every job key, quoted or unnamed', () => {
+  assert.deepEqual(
+    workflowJobChecks(
+      'on: pull_request\njobs:\n  # note\n  build:\n    name: Build & Test\n    steps:\n      - name: step\n  "validate-metadata":\n    runs-on: x\n  \'lint\':\n    name: "Lint"\n'
+    ),
+    ['Build & Test', 'validate-metadata', 'Lint']
+  );
+  assert.throws(() => workflowJobChecks('jobs:\n  ? odd\n'), /cannot read job/);
+  assert.throws(() => workflowJobChecks('jobs: {}\n'), /no block jobs key/);
+});
+
+test('a PR trigger must run for PRs that target main', () => {
+  for (const [section, runs] of [
+    ['  pull_request:', true],
+    ['  pull_request:\n    paths:\n      - a/**', true],
+    ['  pull_request:\n    branches: [main, master]', true],
+    [
+      "  pull_request:\n    branches:\n      - 'release/**'\n      - main",
+      true,
+    ],
+    ['  pull_request:\n    branches: ["**"]', true],
+    ['  pull_request:\n    branches: [master]', false],
+    ['  pull_request:\n    branches:\n      - master', false],
+    ['  pull_request:\n    branches-ignore: [main]', false],
+    ['  pull_request:\n    branches-ignore: [release/**]', true],
+    ['pull_request: { branches: [master] }', false],
+  ])
+    assert.equal(runsForMain(section), runs, section);
+  assert.throws(
+    () => runsForMain('  pull_request:\n    branches: main'),
+    /cannot read the branches filter/
+  );
+});
+
+test('a path filter reads the same in flow and block list form', () => {
+  for (const section of [
+    "  pull_request:\n    paths: [docs/**, 'apps/a/**']",
+    "  pull_request:\n    paths:\n      - docs/**\n      - 'apps/a/**'",
+    "pull_request: { paths: [docs/**, 'apps/a/**'] }",
+  ])
+    assert.deepEqual(
+      listFilter(section, 'paths'),
+      ['docs/**', 'apps/a/**'],
+      section
+    );
+  assert.equal(listFilter('  pull_request:', 'paths'), null);
+  assert.equal(
+    listFilter('  pull_request:\n    paths-ignore: [a]', 'paths'),
+    null
+  );
+  assert.deepEqual(
+    listFilter('  pull_request:\n    paths-ignore: [a]', 'paths-ignore'),
+    ['a']
+  );
+});
 
 test('PR trigger sections cover inline, flow and block forms', () => {
   assert.deepEqual(prTriggerSections('on: pull_request\n'), ['pull_request']);
@@ -883,6 +1040,17 @@ test('PR trigger sections cover inline, flow and block forms', () => {
   assert.deepEqual(prTriggerSections('on:\n  - push\n  - pull_request\n'), [
     '  - pull_request',
   ]);
+  // Another event's filter in a flow map is not the PR event's.
+  assert.deepEqual(
+    prTriggerSections('on: { push: { paths: [docs/**] }, pull_request: {} }\n'),
+    ['pull_request: {}']
+  );
+  assert.deepEqual(
+    prTriggerSections(
+      'on: { push: { branches: [main, master] }, pull_request: { branches: [main, master] } }\n'
+    ),
+    ['pull_request: { branches: [main, master] }']
+  );
 });
 
 test('workflow trigger discovery reads every form GitHub accepts', () => {
@@ -903,6 +1071,15 @@ test('workflow trigger discovery reads every form GitHub accepts', () => {
     [
       'on:\n    pull_request_target:\n      types: [opened]\n',
       ['pull_request_target'],
+    ],
+    // Commas inside nested values or quotes do not split events.
+    [
+      'on: { push: { branches: [main, master] }, pull_request: { branches: [main, master] } }\n',
+      ['push', 'pull_request'],
+    ],
+    [
+      "on: { pull_request: { paths: ['a,b'] }, push: {} }\n",
+      ['pull_request', 'push'],
     ],
   ])
     assert.deepEqual(workflowEvents(source), events, source);
@@ -963,8 +1140,24 @@ test('policy covers every PR workflow and matches its jobs and path filters', ()
     // need a `paths` list in WORKFLOW_GATES, or the guard would demand a check
     // that never ran.
     assert.equal(gate.paths, null, gate.workflow);
-    for (const section of prTriggerSections(source))
-      assert.doesNotMatch(section, PATH_FILTER, gate.workflow);
+    // Only the pull_request trigger may carry the gate's path filter; any
+    // other PR trigger (pull_request_target, or a scalar or flow form) with
+    // a filter would leave the guard demanding a check that never ran.
+    const sections = prTriggerSections(source);
+    assert.ok(sections.length, gate.workflow);
+    for (const section of sections)
+      assert.ok(runsForMain(section), gate.workflow + ' must run for main PRs');
+    for (const section of sections)
+      if (!/^\s*['"]?pull_request['"]?:\s*(?:\{\})?\s*(?:\n|$)/.test(section))
+        assert.doesNotMatch(section, PATH_FILTER, gate.workflow);
+    // The pull_request path filter, in flow or block list form, must be the
+    // gate's paths exactly; paths-ignore would skip runs the guard requires.
+    const pullRequest = sections.find(section =>
+      /^\s*['"]?pull_request['"]?\s*:/.test(section)
+    );
+    assert.ok(pullRequest, gate.workflow + ' needs a pull_request trigger');
+    assert.equal(listFilter(pullRequest, 'paths-ignore'), null, gate.workflow);
+    assert.deepEqual(listFilter(pullRequest, 'paths'), gate.paths);
   }
 });
 
@@ -1244,6 +1437,84 @@ test('a REST change request clears only after a strictly later approval from the
   }
 });
 
+test('a REST change request blocks only when its reviewer has write access', async () => {
+  const request = {
+    id: 2,
+    state: 'CHANGES_REQUESTED',
+    user: { id: 8, login: 'reader' },
+    submitted_at: '2026-12-01T00:00:00Z',
+  };
+  const permission = (value, id = 8) => [
+    { permission: value, user: { id, login: 'reader' } },
+  ];
+  for (const [permissions, outcome] of [
+    // A confirmed nonwriter matches the GraphQL writersOnly scope.
+    [{ reader: permission('read') }, 'merges'],
+    [{ reader: permission('none') }, 'merges'],
+    [{ reader: permission('write') }, /requested changes/i],
+    [{ reader: permission('admin') }, /requested changes/i],
+    // Unestablished access refuses and says why.
+    [{}, /could not confirm whether reader.*write access/i],
+    [{ reader: new Error('403') }, /could not confirm whether reader/i],
+    [{ reader: permission('read', 9) }, /could not confirm whether reader/i],
+    [{ reader: permission('custom') }, /could not confirm whether reader/i],
+  ]) {
+    const state = restState([], []);
+    state.rest.reviews = [[request]];
+    state.rest.permissions = permissions;
+    const { api, writes } = fixture([state]);
+    const merge = runGuard({
+      api,
+      number: '273',
+      expectedHead: head,
+      merge: true,
+    });
+    if (outcome === 'merges') assert.equal((await merge).merged, true);
+    else await assert.rejects(merge, outcome);
+    assert.equal(writes.length, outcome === 'merges' ? 1 : 0);
+  }
+  // Without a login the reviewer's access cannot be checked: still blocks.
+  const state = restState([], []);
+  state.rest.reviews = [[{ ...request, user: { id: 8 } }]];
+  state.rest.permissions = { reader: permission('read') };
+  const { api, writes } = fixture([state]);
+  await assert.rejects(
+    runGuard({ api, number: '273', expectedHead: head, merge: true }),
+    /requested changes/i
+  );
+  assert.equal(writes.length, 0);
+});
+
+test('cross-model mode without GraphQL refuses and names the dependency', async () => {
+  const state = restState([], []);
+  state.pull = { ...state.pull, commits: 1 };
+  const { api, writes } = fixture([state]);
+  await assert.rejects(
+    runGuard({
+      api,
+      number: '273',
+      expectedHead: head,
+      merge: true,
+      requireCrossModel: true,
+    }),
+    error => error.message === CROSS_MODEL_NEEDS_GRAPHQL
+  );
+  assert.equal(writes.length, 0);
+  // The same REST evidence passes in default mode.
+  const fallback = fixture([restState([], [])]);
+  assert.equal(
+    (
+      await runGuard({
+        api: fallback.api,
+        number: '273',
+        expectedHead: head,
+        merge: true,
+      })
+    ).merged,
+    true
+  );
+});
+
 test('incomplete, duplicated, malformed or failed REST thread evidence fails closed', async () => {
   const resolved = ids => restThread(ids, { resolved: true });
   for (const [threads, comments] of [
@@ -1267,16 +1538,21 @@ test('incomplete, duplicated, malformed or failed REST thread evidence fails clo
     );
     assert.equal(writes.length, 0);
   }
-  for (const rest of [
-    { threads: new Error('REST unavailable'), comments: [[]] },
-    { threads: null, comments: [[]] },
-    { threads: [[]], comments: [{}] },
+  // Valid review evidence, so only the thread evidence can cause the refusal.
+  for (const [rest, error] of [
+    [
+      { threads: new Error('REST unavailable'), comments: [[]] },
+      /REST unavailable/,
+    ],
+    [{ threads: null, comments: [[]] }, /Malformed REST review threads/],
+    [{ threads: [[]], comments: [{}] }, /Malformed REST review threads/],
   ]) {
     const state = green();
-    state.rest = rest;
+    state.rest = { ...rest, reviews: [[]] };
     const { api, writes } = fixture([state]);
     await assert.rejects(
-      runGuard({ api, number: '273', expectedHead: head, merge: true })
+      runGuard({ api, number: '273', expectedHead: head, merge: true }),
+      error
     );
     assert.equal(writes.length, 0);
   }
@@ -2253,6 +2529,64 @@ test('cross-model review: second round of review-thread regressions from PR #475
   assert.equal(copilotResult.satisfied, false);
 });
 
+test('an unclosed body fence does not hide a footer trailer', () => {
+  const trailer = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+  // Git appends the trailer after a body whose fence never closes.
+  assert.deepEqual(
+    parseTrailers('fix: x\n\nExample:\n```js\nconst a = 1;\n\n' + trailer),
+    [{ name: 'Claude Opus 5.5', email: 'noreply@anthropic.com' }]
+  );
+  // A trailer-like line inside a closed fence is still an example.
+  assert.deepEqual(
+    parseTrailers('fix: x\n\n```\nexample\n\n' + trailer + '\n```'),
+    []
+  );
+  assert.deepEqual(parseTrailers('fix: x\n\n```\n' + trailer + '\n```'), []);
+});
+
+test('a cherry-pick annotation in its own paragraph keeps the trailer above it', () => {
+  const trailer = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+  const annotation = '(cherry picked from commit ' + 'a'.repeat(40) + ')';
+  assert.deepEqual(
+    parseTrailers('fix: x\n\nBody.\n\n' + trailer + '\n\n' + annotation),
+    [{ name: 'Claude Opus 5.5', email: 'noreply@anthropic.com' }]
+  );
+  // Prose after the trailer still ends the footer, and a quoted example stays one.
+  assert.deepEqual(
+    parseTrailers('fix: x\n\n' + trailer + '\n\nMore prose.'),
+    []
+  );
+  assert.deepEqual(
+    parseTrailers('fix: x\n\n> ' + trailer + '\n\n' + annotation),
+    []
+  );
+});
+
+test('a variable-family agent name with a product qualifier stays an agent', () => {
+  assert.deepEqual(
+    trailerFamilies({
+      name: 'Windsurf Cascade',
+      email: 'noreply@windsurf.com',
+    }),
+    [FAMILY_UNKNOWN]
+  );
+  assert.equal(
+    evaluateCrossModelReview({
+      commitMessages: [
+        'fix: x\n\nCo-Authored-By: Windsurf Cascade <noreply@windsurf.com>',
+      ],
+      reviews: [],
+      prAuthorLogin: 'farzad',
+      expectedHead: head,
+    }).satisfied,
+    false
+  );
+  assert.deepEqual(
+    trailerFamilies({ name: 'Claude Martin', email: 'cm@example.com' }),
+    []
+  );
+});
+
 test('cross-model review enforces independent family, self-approval with agent cross-check, and unknown-family human rule', () => {
   const claudeCommit = {
     sha: head,
@@ -2289,26 +2623,28 @@ test('cross-model review enforces independent family, self-approval with agent c
     /Missing cross-model review/
   );
 
-  // Author self-approval alone is refused.
+  // Author self-approval alone is refused, even from a trusted role, while the
+  // same approval from another account passes: only authorship differs.
+  const approvalBy = login => ({
+    ...green(),
+    pull: { ...green().pull, user: { login: 'farzad' }, commits: 1 },
+    commits: [claudeCommit],
+    reviews: [
+      {
+        state: 'APPROVED',
+        commit_id: head,
+        user: { login, type: 'User' },
+        author_association: 'OWNER',
+      },
+    ],
+  });
   assert.throws(
-    () =>
-      assertReady(
-        {
-          ...green(),
-          pull: { ...green().pull, user: { login: 'farzad' }, commits: 1 },
-          commits: [claudeCommit],
-          reviews: [
-            {
-              state: 'APPROVED',
-              commit_id: head,
-              user: { login: 'farzad', type: 'User' },
-            },
-          ],
-        },
-        head,
-        { requireCrossModel: true }
-      ),
+    () => assertReady(approvalBy('farzad'), head, { requireCrossModel: true }),
     /Missing cross-model review/
+  );
+  assert.equal(
+    assertReady(approvalBy('mehrad77'), head, { requireCrossModel: true }).head,
+    head
   );
 
   // Author self-approval + independent cross-model agent review on expectedHead passes (#427).
@@ -2377,6 +2713,28 @@ test('cross-model review enforces independent family, self-approval with agent c
     }).requireCrossModel,
     true
   );
+});
+
+test('an invalid GS_MERGE_REQUIRE_CROSS_MODEL value is refused, not ignored', () => {
+  const args = ['--pr', '10', '--expected-head', head];
+  for (const [value, expected] of [
+    [undefined, false],
+    ['', false],
+    ['false', false],
+    ['true', true],
+  ])
+    assert.equal(
+      parseArgs(args, { GS_MERGE_REQUIRE_CROSS_MODEL: value })
+        .requireCrossModel,
+      expected,
+      String(value)
+    );
+  for (const value of ['True', 'TRUE', '1', 'yes', ' true'])
+    assert.throws(
+      () => parseArgs(args, { GS_MERGE_REQUIRE_CROSS_MODEL: value }),
+      /GS_MERGE_REQUIRE_CROSS_MODEL must be true or false/,
+      value
+    );
 });
 
 test('cross-model review: third round of review-thread regressions from PR #475', async () => {
