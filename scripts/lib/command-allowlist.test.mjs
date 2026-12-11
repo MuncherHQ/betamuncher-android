@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { evaluate, FORMS_TEXT, isSensitive } from './command-allowlist.mjs';
@@ -482,7 +484,7 @@ test('every documented agent command passes', () => {
     'gh issue list --assignee @me',
     'gh issue list --label blocked',
     'gh issue list --state open',
-    'gh issue create --label triage --assignee owner --title "x" --body-file b.md',
+    'gh issue create --label triage --assignee owner-login --title "[feat] Short outcome" --body-file issue.md',
     'gh label create intake',
     'gh label create source:jobs',
     'gh api repos/game-scrobbler/gs-playnite/releases --paginate --jq \'.[] | [.tag_name, .published_at, ([.assets[]|select(.name|endswith(".pext"))|.download_count]|add // 0)] | @tsv\'',
@@ -614,4 +616,61 @@ test('every documented betamuncher-android command passes', () => {
     'gitleaks git push',
   ])
     denied(command);
+});
+
+// Port adaptation of gs-mono's TEAM_WORKFLOW.md check: every git and gh line
+// in a code block of this repo's agent and contributor docs passes as
+// written (the guards refuse comments and line continuations, so each
+// documented command is one plain line).
+test('every git and gh line in a documented code block passes as written', () => {
+  const lines = [
+    'AGENTS.md',
+    'CLAUDE.md',
+    'CONTRIBUTING.md',
+    'README.md',
+    'docs/release/RELEASING.md',
+  ]
+    .map(name => readFileSync(new URL('../../' + name, import.meta.url), 'utf8'))
+    .flatMap(doc => [...doc.replace(/\r\n/g, '\n').matchAll(/```[a-z]*\n([\s\S]*?)```/g)])
+    .flatMap(block => block[1].split('\n').map(line => line.trim()))
+    .filter(line => /^(?:gh|git) /.test(line));
+  assert.ok(lines.length >= 5, String(lines.length));
+  // Placeholders such as <login> become the word a reader types.
+  for (const line of lines) allowed(line.replace(/<([a-z-]+)>/g, '$1'));
+});
+
+test('--no-verify is refused as a hook-skipping option, not as a search operand', () => {
+  for (const command of [
+    'git commit --no-verify -m x',
+    'git commit --no-verif -m x',
+    'git commit -a --no-veri -m x',
+    'git merge --no-verify feature',
+    'git pull --no-verify origin feature',
+    'git rebase --no-verify main',
+    'git am --no-verify x.patch',
+    'git push --no-verify origin feature',
+  ])
+    denied(command, /no-veri/);
+  for (const command of [
+    'git grep --no-index -n -e --no-verify',
+    'git grep -n -- --no-verify',
+    'git log --grep=--no-verify',
+    'git log -S--no-verify',
+    'git commit -m --no-verify',
+    'git commit -F msg.txt -- --no-verify',
+    'git show HEAD -- --no-verify',
+  ])
+    allowed(command);
+});
+
+test('a git -C path with .. that does not resolve is an unknown directory', () => {
+  const dir = command =>
+    evaluate(command, { cwd: process.cwd() }).pushes[0].dir;
+  const missing = 'git -C no-such-dir-x9/link/.. push origin feature';
+  if (process.platform === 'win32')
+    // Windows resolves .. textually, as Git there does.
+    assert.equal(dir(missing), join(process.cwd(), 'no-such-dir-x9'));
+  else assert.equal(dir(missing), null);
+  // Without .. the textual path is the one Git uses.
+  assert.notEqual(dir('git -C some/dir push origin feature'), null);
 });

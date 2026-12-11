@@ -31,11 +31,12 @@ runs you.
    when it is `human-only`, `blocked` or still `needs-triage`. If your human hands you work that
    has no issue, open one with the `needs-triage` label and assign it to them before the first
    commit; start once a maintainer has labelled it `agent-ready`. The `gh` CLI cannot fill issue
-   forms, so put the form's fields in the body:
+   forms, so write the Problem, Proposed solution and Agent policy sections in `issue.md`, then
+   run the command as one line (the guards refuse comments and line continuations in a git or
+   `gh` command):
 
    ```bash
-   gh issue create --label needs-triage --assignee <login> \
-     --title "Short outcome" --body-file issue.md   # Problem, Proposed solution, Agent policy
+   gh issue create --label needs-triage --assignee <login> --title "Short outcome" --body-file issue.md
    ```
 
    One issue is one reviewable change: split anything that needs more than one PR. Claim the
@@ -205,9 +206,16 @@ read the checkout before the command runs, so a push chained after a git command
 tag or switch, move or rename a branch (`tag`, `branch`, `checkout`, `switch`, `reset`, `fetch`,
 `pull`, `stash` and similar) also needs intervention: run the push as its own command (committing
 first in the same command is fine). A carriage return, or whitespace other than spaces, tabs and
-line feeds outside quotes, is denied. Both hooks fail closed: the decision runs in a worker thread
-(`scripts/lib/hook-runner.mjs`), and unreadable input, an exception or no answer within 10 seconds
-prints a denial instead of letting the command through. Cursor runs
+line feeds outside quotes, is denied. A `git -C` path with `..` is resolved through the filesystem the way Git resolves it, and
+`--no-verify` is refused only as an option of a command that runs hooks, not as a search pattern.
+Both hooks fail closed (`scripts/lib/hook-runner.mjs`): one 10-second deadline covers reading the
+input and deciding, the decision runs in a child process that is killed at the deadline, and
+unreadable input, an exception, a malformed result or no answer in time prints a denial. When node
+itself cannot start, Claude Code blocks through `"onFailure": "block"` and a 30-second timeout on
+both hooks (Claude Code v2.1.295 or later), and the Codex registrations end in `|| exit 2`, which
+Codex reads as a block. Two gaps remain: an older Claude Code ignores `onFailure`, and Cursor lets
+the command run when the hook cannot start, crashes or times out (Cursor's `failClosed` would also
+block on the empty output that means no objection). Cursor runs
 the push guard for every shell command and for GitHub MCP writes, where it answers `deny` instead
 of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. False positives are
 accepted: a command that only mentions `push` in a message is checked. Neither guard is a sandbox: a push or merge hidden in a script
