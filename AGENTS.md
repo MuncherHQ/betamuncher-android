@@ -200,7 +200,14 @@ do not depend on shell: the destination is not `main` or `master`, the remote is
 the checkout's configuration cannot widen or redirect it (`push.followTags`, a mirror remote, a
 local tag of the source's name, submodule recursion, and for a branch-only refspec
 `remote.<name>.push` or `push.default=upstream`). When one fails, Claude Code and Cursor show an
-approval prompt and Codex (whose hooks cannot ask) denies, so a human runs that push. Cursor runs
+approval prompt and Codex (whose hooks cannot ask) denies, so a human runs that push. The checks
+read the checkout before the command runs, so a push chained after a git command that can create a
+tag or switch, move or rename a branch (`tag`, `branch`, `checkout`, `switch`, `reset`, `fetch`,
+`pull`, `stash` and similar) also needs intervention: run the push as its own command (committing
+first in the same command is fine). A carriage return, or whitespace other than spaces, tabs and
+line feeds outside quotes, is denied. Both hooks fail closed: the decision runs in a worker thread
+(`scripts/lib/hook-runner.mjs`), and unreadable input, an exception or no answer within 10 seconds
+prints a denial instead of letting the command through. Cursor runs
 the push guard for every shell command and for GitHub MCP writes, where it answers `deny` instead
 of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. False positives are
 accepted: a command that only mentions `push` in a message is checked. Neither guard is a sandbox: a push or merge hidden in a script
