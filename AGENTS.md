@@ -209,7 +209,8 @@ first in the same command is fine). A carriage return, or whitespace other than 
 line feeds outside quotes, is denied. A `git -C` path with `..` is resolved through the filesystem the way Git resolves it, and
 `--no-verify` is refused only as an option of a command that runs hooks, not as a search pattern.
 Both hooks fail closed (`scripts/lib/hook-runner.mjs`): one 10-second deadline covers reading the
-input and deciding, the decision runs in a child process that is killed at the deadline, and
+input and deciding, the decision runs in a child process that is killed at the deadline together
+with the Git processes it started, its answer counts only when it exits with code 0, and
 unreadable input, an exception, a malformed result or no answer in time prints a denial. When node
 itself cannot start, Claude Code blocks through `"onFailure": "block"` and a 30-second timeout on
 both hooks (Claude Code v2.1.295 or later), and the Codex registrations end in `|| exit 2`, which
