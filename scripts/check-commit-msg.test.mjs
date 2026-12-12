@@ -275,21 +275,44 @@ test('commentChar auto reads the character Git chose', () => {
       .code,
     0
   );
-  // Without the template line, the first of #;@!$%^&|: that starts no line.
-  assert.equal(check(`fix: ok\n\n# note ${EM}\n`, { config }).code, 1);
-  assert.equal(
-    check(`fix: ok\n\n# a\n; b\n@ note ${EM}\n`, { config }).code,
-    1
-  );
-  assert.equal(check(`fix: ok\n\nplain ${EM}\n`, { config }).code, 1);
-  assert.equal(check('fix: ok\n\n# a\n; b\n', { config }).code, 0);
+  // Without an editor (git commit -F or -m) the file is the buffer Git
+  // scanned: the first of #;@!$%^&|: that starts no line. Git's help line is
+  // not looked for, since it would be message text there.
+  const noEditor = { GIT_EDITOR: ':' };
+  const strip = config + '[commit]\n\tcleanup = strip\n';
+  const plain = (message, options = {}) =>
+    check(message, { config: strip, env: noEditor, ...options }).code;
+  assert.equal(plain(`fix: ok\n\n# note ${EM}\n`), 1);
+  assert.equal(plain(`fix: ok\n\n# a\n; b\n@ note ${EM}\n`), 1);
+  assert.equal(plain(`fix: ok\n\nplain ${EM}\n`), 1);
+  assert.equal(plain('fix: ok\n\n# a\n; b\n'), 0);
+  assert.equal(plain(`fix: ok\n\n# a\n; b\n@ c ${EM}\n! d\n`), 1);
   // The review's case: with commit.cleanup=strip Git picks ; and keeps the
   // # line, so the dash in it fails here as it does in CI.
+  assert.equal(plain(`fix: ok\n\n# note ${EM}\nbody\n`), 1);
+  // A help line typed into a -F message is text, not Git's template.
   assert.equal(
-    check(`fix: ok\n\n# note ${EM}\nbody\n`, {
-      config: '[core]\n\tcommentChar = auto\n[commit]\n\tcleanup = strip\n',
-    }).code,
+    plain(`fix: ok\n\n${please(';')}; bad ${EM} line\nbody\n`),
     1
+  );
+  // With an editor and no help line, Git scanned its own template (or
+  // commit.template), not the edited text: # for the default template.
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\nbody\n`, { config: strip }).code,
+    0
+  );
+  assert.equal(check(`fix: ok\n\n# note ${EM}\n`, { config }).code, 0);
+  const template = join(directory, 'template.txt');
+  writeFileSync(template, '# hint\n');
+  const withTemplate =
+    config + `[commit]\n\ttemplate = ${template.replace(/\\/g, '/')}\n`;
+  assert.equal(
+    check(`fix: ok\n\n# note ${EM}\n`, { config: withTemplate }).code,
+    1
+  );
+  assert.equal(
+    check(`fix: ok\n\n; note ${EM}\n`, { config: withTemplate }).code,
+    0
   );
 });
 
@@ -302,6 +325,20 @@ test('the scissors cut and comment strip run before the encoding conversion', ()
     Buffer.from([0xff, 0xfe, 0x0a]),
   ]);
   assert.deepEqual(check(message, { config: latin }), { code: 0, stderr: '' });
+  // Git writes a non-ASCII comment prefix as its literal bytes: the filter
+  // compares those bytes, without converting the prefix first.
+  assert.deepEqual(
+    check('fix: ok\n', {
+      config: latin + '[core]\n\tcommentString = \u00e9\n',
+    }),
+    { code: 0, stderr: '' }
+  );
+  assert.deepEqual(
+    check(`fix: ok\n\n\u00e9 note ${EM}\n`, {
+      config: '[core]\n\tcommentString = \u00e9\n',
+    }),
+    { code: 0, stderr: '' }
+  );
   const comment = Buffer.concat([
     Buffer.from('fix: ok\n\n# '),
     Buffer.from([0xff, 0x0a]),

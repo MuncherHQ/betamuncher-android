@@ -63,10 +63,12 @@ fi
 # an editor ran and `whitespace` when none did; `--cleanup` on the command line
 # is invisible to the hook, so `-m` with `--cleanup=strip` checks more than git
 # stores, never less. core.commentChar and core.commentString are one setting
-# (the last wins). With `auto` Git picks, per message, the first of
-# `#;@!$%^&|:` that starts no line and writes its template comments with it,
-# so the hook reads the character from Git's "Please enter the commit message"
-# line, or else picks it the same way.
+# (the last wins). With `auto` Git picks the first of `#;@!$%^&|:` that starts
+# no line of the buffer before editing and writes its template comments with
+# it. When the editor ran, the hook reads the character from Git's "Please
+# enter the commit message" line; without one it scans commit.template if set
+# (else Git's own template, which takes `#`), never the edited text. Without an
+# editor the message is the buffer, so the hook scans the message.
 # The scissors line only appears when an editor ran. Git cuts there with
 # `--verbose` (in any mode) and in `scissors` mode; `strip` and the default
 # drop the cut line as a comment, and with `git commit -v` (invisible to the
@@ -98,19 +100,33 @@ if [ "$strict" -eq 0 ]; then
   case "$configured" in
     '') ;;
     auto)
-      comment=$(tr -d '\r' <"$file" | LC_ALL=C awk '
+      candidates_scan='
         BEGIN { candidates = "#;@!$%^&|:" }
         { first[substr($0, 1, 1)] = 1 }
-        found == "" && /^. Please enter the commit message/ &&
+        help && found == "" && /^. Please enter the commit message/ &&
           index(candidates, substr($0, 1, 1)) { found = substr($0, 1, 1) }
         END {
           if (found != "") { print found; exit }
+          if (help) { print ""; exit }
           for (i = 1; i <= length(candidates); i++) {
             c = substr(candidates, i, 1)
             if (!(c in first)) { print c; exit }
           }
           print "#"
-        }')
+        }'
+      if [ "$editor_used" -eq 1 ]; then
+        comment=$(tr -d '\r' <"$file" | LC_ALL=C awk -v help=1 "$candidates_scan")
+        if [ -z "$comment" ]; then
+          template=$(git config --path --get commit.template 2>/dev/null)
+          if [ -n "$template" ] && [ -r "$template" ]; then
+            comment=$(tr -d '\r' <"$template" | LC_ALL=C awk -v help=0 "$candidates_scan")
+          else
+            comment='#'
+          fi
+        fi
+      else
+        comment=$(tr -d '\r' <"$file" | LC_ALL=C awk -v help=0 "$candidates_scan")
+      fi
       ;;
     *) comment=$configured ;;
   esac
@@ -129,14 +145,10 @@ cannot_convert() {
   echo "Commit message: cannot convert it from i18n.commitEncoding $encoding to UTF-8." >&2
   exit 1
 }
-# The comment prefix and the scissors line in the message's own encoding.
+# Git writes the configured comment prefix as its literal bytes and the
+# scissors text is ASCII, so the raw-byte filter below compares them as they
+# are; only the kept message is converted.
 scissors="$comment ------------------------ >8 ------------------------"
-if [ -n "$encoding" ]; then
-  comment=$(printf '%s' "$comment" | iconv -f UTF-8 -t "$encoding" 2>/dev/null) ||
-    cannot_convert
-  scissors=$(printf '%s' "$scissors" | iconv -f UTF-8 -t "$encoding" 2>/dev/null) ||
-    cannot_convert
-fi
 
 # The message as git will store it: drop carriage returns, then what the
 # cleanup above removes. The cut and the strip work on the raw bytes, so text

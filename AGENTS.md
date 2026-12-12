@@ -110,8 +110,9 @@ with the guarded command, with the full head SHA they reviewed. Without `--merge
 
     node scripts/merge-pr.mjs --pr <number> --expected-head <full-sha> --merge
 
-It refuses a draft, a moved head, a base behind `main`, auto-merge, any failing, pending or
-missing check (every check, including third-party ones), any unresolved review thread, bots
+It refuses a draft, a moved head, a base behind `main`, auto-merge, any failing or pending check
+GitHub reports, and a missing required job listed in `WORKFLOW_GATES` (a third-party check is seen
+only once GitHub reports it; one that never reports is not detected), any unresolved review thread, bots
 included, and an open change request from a reviewer with write access. When GraphQL is
 unavailable it reads review threads and reviews through the REST API instead, and still fails
 closed on incomplete evidence. The one tolerated failure is a Vercel preview blocked because the
@@ -151,7 +152,10 @@ Commits header of at most 72 characters, no `wip` type, and no em dash (U+2014) 
 (U+2013) anywhere in the message (use a colon, a comma, parentheses or a plain hyphen). The hook
 skips only what git will drop: `#` comment lines (or the `core.commentChar` you set) and the
 `--verbose` diff below the scissors line when the editor ran, but not with `git commit -m` or `-F`,
-whose default cleanup keeps both. CI (`--strict`) checks the stored message as is, so a `#` line
+whose default cleanup keeps both. With `commit.cleanup=verbatim` or `whitespace`, the hook cuts the
+`--verbose` diff only when `commit.verbose` is set, because it cannot see a `-v` flag; so
+`git commit -v` in those modes can be rejected for a dash in the diff that Git drops. Set
+`git config commit.verbose true` instead of passing `-v`, or leave `-v` out. CI (`--strict`) checks the stored message as is, so a `#` line
 there is checked too. Commit finished steps; do not commit work in progress.
 
 ### A check fails outside your diff
@@ -184,7 +188,8 @@ form; otherwise it is denied in every tool and the message lists the forms:
 - Read-only git (`status`, `log`, `diff`, `show`, `fetch`, `branch`, `rev-parse`, `remote -v`,
   `config --get`, ...) and other local git (`add`, `commit`, `switch`, `rebase` without `--exec`,
   `tag`, ...; no `commit -n`). Before the subcommand only `-C <dir>` and `--no-pager`. The one
-  config write allowed is the hook setup `git config core.hooksPath .githooks`.
+  config write allowed is the hook setup `git config core.hooksPath .githooks`,
+  and the push guard allows it only while `core.hooksPath` is unset.
 - gh reads (`pr view/list/checks/diff`, `issue view/list`, `run view/list/watch`, `gh api <path>` as
   a GET, read-only `gh api graphql -f query=...`) and gh writes that are not merges (`pr
   create/comment/edit/ready`, `issue create/comment/edit`, `label create`).
@@ -196,7 +201,8 @@ form; otherwise it is denied in every tool and the message lists the forms:
 Not allowed: `gh pr merge`, `gh api` with another method or with `-f`, `-F` or `--input`, GraphQL
 mutations, `curl`, shells, `eval`, pipes, here-documents, substitutions, `if`/`for`/`while`, and
 anything that sets the environment or directory for the next command. A `cd <dir>` moves only the
-commands chained after it with `&&`. A literal push in an allowed form then gets the checks that
+commands chained after it with `&&`, and a bare relative target (`cd work`, which Bash may resolve
+through `CDPATH`) leaves the directory unknown; write `cd ./work` or an absolute path. A literal push in an allowed form then gets the checks that
 do not depend on shell: the destination is not `main` or `master`, the remote is configured, and
 the checkout's configuration cannot widen or redirect it (`push.followTags`, a mirror remote, a
 local tag of the source's name, submodule recursion, and for a branch-only refspec
@@ -213,8 +219,9 @@ input and deciding, the decision runs in a child process that is killed at the d
 with the Git processes it started, its answer counts only when it exits with code 0, and
 unreadable input, an exception, a malformed result or no answer in time prints a denial. When node
 itself cannot start, Claude Code blocks through `"onFailure": "block"` and a 30-second timeout on
-both hooks (Claude Code v2.1.295 or later), and the Codex registrations end in `|| exit 2`, which
-Codex reads as a block. Two gaps remain: an older Claude Code ignores `onFailure`, and Cursor lets
+both hooks (Claude Code v2.1.295 or later), and the Codex registrations print a reason on stderr and exit 2,
+which Codex reads as a block (`command` with `||` for POSIX shells, `commandWindows` with `$?` and
+`$LASTEXITCODE` for Windows PowerShell 5.1). Two gaps remain: an older Claude Code ignores `onFailure`, and Cursor lets
 the command run when the hook cannot start, crashes or times out (Cursor's `failClosed` would also
 block on the empty output that means no objection). Cursor runs
 the push guard for every shell command and for GitHub MCP writes, where it answers `deny` instead

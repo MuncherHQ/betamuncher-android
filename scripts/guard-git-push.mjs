@@ -88,7 +88,9 @@ const remoteKey = (rawKey, variable) => {
   return match && match[2].toLowerCase() === variable ? match[1] : null;
 };
 
-const isHeadAlias = ref => /^(?:head|@)$/i.test(ref);
+// Exactly HEAD or @: Git reads a differently cased `head` as a ref name (a
+// local tag called head on a case-sensitive filesystem), so it is looked up.
+const isHeadAlias = ref => ref === 'HEAD' || ref === '@';
 
 // remote.<name>.mirror as Git reads it: the last value in config order
 // (local overrides global), and any value Git would reject keeps the push
@@ -168,6 +170,28 @@ function pushReason({ dir, args, afterRefChange }, deps) {
     return 'push.default=upstream maps the source to its upstream branch; name the destination explicitly (for example feature:refs/heads/feature)';
   return null;
 }
+
+/**
+ * Port adaptation: whether core.hooksPath is unset in dir, as Git reads it.
+ * 'unset' only when `git config --get` exits 1; a value, another status or a
+ * timeout is not proof that the setup is the documented first one.
+ */
+export function realHooksPath(dir) {
+  try {
+    execFileSync('git', ['-C', dir, 'config', '--get', 'core.hooksPath'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+      windowsHide: true,
+    });
+    return 'set';
+  } catch (error) {
+    return error.status === 1 ? 'unset' : 'unreadable';
+  }
+}
+
+const HOOKS_PATH_SET =
+  'core.hooksPath is already set (or unreadable); AGENTS.md allows the setup `git config core.hooksPath .githooks` only when it is unset';
 
 /** The checkout's remotes, branch and the config that can widen a push. */
 export function realPushTarget(dir, { remote, sources = [] } = {}) {
@@ -360,6 +384,13 @@ const cwdOf = input =>
 function shellVerdict(command, { cwd, cmd, powershell = false }, deps) {
   const result = evaluate(command, { cwd, cmd, powershell });
   if (result.deny) return { deny: result.deny };
+  // Port adaptation: the hook setup runs only where core.hooksPath is unset.
+  for (const dir of result.hooksPathSetups ?? []) {
+    if (dir === null)
+      return { deny: `${HOOKS_PATH_SET} (the directory is unknown)` };
+    if ((deps.hooksPathOf ?? realHooksPath)(dir) !== 'unset')
+      return { deny: HOOKS_PATH_SET };
+  }
   const seen = new Set();
   for (const push of result.pushes ?? []) {
     const key = JSON.stringify(push);
@@ -379,13 +410,17 @@ function shellVerdict(command, { cwd, cmd, powershell = false }, deps) {
  */
 export function decide(input, options = {}) {
   const codex = options.codex ?? input?.turn_id !== undefined;
-  const deps = { pushTargetOf: options.pushTargetOf ?? realPushTarget };
+  const deps = {
+    pushTargetOf: options.pushTargetOf ?? realPushTarget,
+    hooksPathOf: options.hooksPathOf ?? realHooksPath,
+  };
   const tool = input?.tool_name;
   const mcpReason = mcpWriteReason(tool, input?.tool_input);
   if (mcpReason) return intervention(mcpReason, codex);
   if (!SHELL_TOOLS.has(tool)) return null;
+  // A missing or null command is malformed shell input, refused like any
+  // other command that is not text.
   const command = input?.tool_input?.command;
-  if (command === undefined || command === null) return null;
   if (typeof command !== 'string')
     return allowlistDenial('the command is not text');
   const verdict = shellVerdict(
@@ -442,7 +477,10 @@ export function decideCursor(input, options = {}) {
     input?.tool_name !== undefined
   )
     return decideCursorMcp(input);
-  const deps = { pushTargetOf: options.pushTargetOf ?? realPushTarget };
+  const deps = {
+    pushTargetOf: options.pushTargetOf ?? realPushTarget,
+    hooksPathOf: options.hooksPathOf ?? realHooksPath,
+  };
   const platform = options.platform ?? process.platform;
   const command = input?.command;
   if (command === undefined || command === null) return null;
