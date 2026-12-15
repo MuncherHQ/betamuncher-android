@@ -1,50 +1,80 @@
-# Draft recipe for a merge request to https://gitlab.com/fdroid/fdroiddata (metadata/com.betamuncher.app.yml).
+# Recipe for the merge request to https://gitlab.com/fdroid/fdroiddata (metadata/com.betamuncher.app.yml).
 # Not consumed by this repository's build. Listing text, icon and screenshots come from
 # fastlane/metadata/android/ in this repo, which F-Droid reads automatically.
 #
-# Before submitting:
-#  - tag the release commit v0.1.0 and replace `commit:` if a different tag is used;
-#  - run `fdroid build -v -l com.betamuncher.app` and `fdroid lint` in a fdroidserver checkout;
-#  - fill in DonationLinks.kt or drop the Donate/Liberapay keys.
+# Everything below this header is in `fdroid rewritemeta` layout, which fdroiddata's CI enforces
+# and which keeps no comments. Copy it without the header.
+#
+# Why each prebuild step exists:
+#  - the three Sentry seds keep the Sentry Gradle plugin off the F-Droid build. The fdroid flavor
+#    never links the Sentry SDK (:app:verifyFdroidFlavorIsClean); only the plugin application and
+#    its config block go;
+#  - the foojay sed and the gradle-daemon-jvm.properties removal drop the JDK auto-download
+#    toolchain resolver, which F-Droid's scanner rejects ("usual suspect"). The `sudo` block
+#    installs JDK 21 instead (modules still target Java 17 bytecode).
+#  - the releaseSigningConfigured sed repairs what fdroidserver's own signing cleanup breaks: before
+#    prebuild it deletes every line mentioning android.signingConfigs, including the line that
+#    defines that flag, while the Play-release guard still reads it. F-Droid never signs with our
+#    key, so `false` is the right value there.
+#
+# Reproducible builds: F-Droid builds from source, then ships the APK only if the signature from the
+# `Binaries` asset on the GitHub release fits its own build, so F-Droid users get the developer
+# signature (`AllowedAPKSigningKeys` is the release certificate's SHA-256). The asset must be this
+# recipe's build, signed in place:
+#   - check out the tag, apply the prebuild steps below, `./gradlew :app:assembleFdroidRelease` with
+#     no RELEASE_* signing configured (Gradle's own signing lays the APK out differently);
+#   - `apksigner sign --v1-signing-enabled false --alignment-preserved true ...` on the unsigned APK.
+#     Without --alignment-preserved apksigner moves entries and the signature no longer fits;
+#   - upload it as `betamuncher-v<version>-fdroid-signed.apk`.
+# The asset must exist before F-Droid builds the tag, or that version is not published.
+#
+# For a new release:
+#  - tag the release commit and set `commit:` to its full hash, not the tag name;
+#  - run `fdroid rewritemeta`, `fdroid lint` and `fdroid scanner` on the recipe; `fdroid build`
+#    needs Linux and runs in the fdroiddata fork's CI on every push, which is the real test;
+#  - Donate/Liberapay keys stay out until DonationLinks.kt has real handles.
+AntiFeatures:
+  NonFreeNet:
+    en-US: Checks beta status on Google Play's website using your Google session,
+      and can optionally share results with betamuncher.com, whose server code is
+      not published.
 Categories:
   - System
 License: GPL-3.0-or-later
 AuthorName: MuncherHQ
+AuthorEmail: support@betamuncher.com
 WebSite: https://betamuncher.com
 SourceCode: https://github.com/MuncherHQ/betamuncher-android
 IssueTracker: https://github.com/MuncherHQ/betamuncher-android/issues
 Changelog: https://github.com/MuncherHQ/betamuncher-android/releases
 
-# Status checks and enrollment talk to Google Play's web service; the optional crowdsourced
-# directory talks to betamuncher.com, whose backend is not open source.
-AntiFeatures:
-  NonFreeNet:
-    en-US: Checks beta status on Google Play's website using your Google session, and can optionally share results with betamuncher.com, whose server code is not published.
-
 AutoName: BetaMuncher
 
 RepoType: git
 Repo: https://github.com/MuncherHQ/betamuncher-android.git
+Binaries: 
+  https://github.com/MuncherHQ/betamuncher-android/releases/download/v%v/betamuncher-v%v-fdroid-signed.apk
 
 Builds:
   - versionName: 0.1.0
     versionCode: 100
-    commit: v0.1.0
+    commit: e3b6cf07a1e28625f9506ea57872d3435c53623e
     subdir: app
     sudo:
-      # The build needs JDK 21 to run Gradle (modules still target Java 17 bytecode).
       - apt-get update
       - apt-get install -y -t stable openjdk-21-jdk-headless
       - update-alternatives --auto java
     gradle:
       - fdroid
     prebuild:
-      # The Sentry Gradle plugin is build-time only and inert without credentials, but keep it off
-      # the F-Droid build entirely. The fdroid flavor never links the Sentry SDK
-      # (:app:verifyFdroidFlavorIsClean); only the plugin application and its config block go.
       - sed -i -e '/io.sentry.android.gradle/d' build.gradle.kts
       - sed -i -e '/libs.plugins.sentry/d' ../build.gradle.kts
       - sed -i -e '/^sentry {/,/^}/d' build.gradle.kts
+      - sed -i -e '/foojay-resolver/d' ../settings.gradle.kts
+      - rm -f ../gradle/gradle-daemon-jvm.properties
+      - sed -i -e 's/= releaseSigningConfigured$/= false/' build.gradle.kts
+
+AllowedAPKSigningKeys: 26da15ef0187c1b002044679b7e926b159cf75e99fdcae484f244455c11b874a
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
