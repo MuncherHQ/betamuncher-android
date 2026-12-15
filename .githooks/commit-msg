@@ -1,0 +1,4 @@
+#!/bin/sh
+# Commit message check (Conventional Commits, header <= 72, no em/en dashes).
+# One-time setup per clone: git config core.hooksPath .githooks
+exec sh "$(git rev-parse --show-toplevel)/scripts/check-commit-msg.sh" "$1"

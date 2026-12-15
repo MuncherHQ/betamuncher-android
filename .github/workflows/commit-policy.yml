@@ -1,0 +1,64 @@
+name: Commit Policy
+
+# Outside contributors do not install the local commit-msg hook, so every commit a
+# pull request adds is checked here with the same script (scripts/check-commit-msg.sh).
+# The agent tooling under scripts/ (push guard, merge guard) is tested here too.
+# scripts/merge-pr.mjs lists these job names in WORKFLOW_GATES; keep them in step.
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  commit-messages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Dependabot writes its own headers (often past 72 characters) and is configured
+      # in .github/dependabot.yml, not by a person, so its pull requests are exempt.
+      - name: Check every commit message in the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          failed=0
+          msg=$(mktemp)
+          for sha in $(git rev-list --no-merges --reverse "${BASE_SHA}..${HEAD_SHA}"); do
+            git log -1 --format=%B "${sha}" > "${msg}"
+            echo "::group::$(git log -1 --format='%h %s' "${sha}")"
+            if ! sh scripts/check-commit-msg.sh --strict "${msg}"; then
+              echo "::error::Commit ${sha} does not follow the commit convention (CONTRIBUTING.md, Commit messages)."
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${failed}" -ne 0 ]; then
+            echo "Reword the commits (git rebase -i) and force-push your branch."
+            exit 1
+          fi
+
+  agent-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Test the agent hooks, merge guard and commit message check
+        run: node --test scripts/*.test.mjs scripts/lib/*.test.mjs

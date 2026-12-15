@@ -2,8 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **This is the single authoritative agent guide for this repo.** `AGENTS.md` is a pointer to this
-> file — do not duplicate content there.
+> **This is the single authoritative guide to the code for this repo.** `AGENTS.md` points to this
+> file; do not duplicate content there. The one thing `AGENTS.md` holds is the
+> [working agreement for agents](AGENTS.md#agents) (issues, branches, draft PRs, status comments,
+> disclosure, merging, hooks). Read and follow it before you start work.
 
 Architectural decisions and their rationale live in [`docs/adr/`](docs/adr/README.md). This file
 describes *how the code works today*; the ADRs record *why it was built that way* and what each
@@ -513,6 +515,11 @@ Conventional commits:
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
 - Subject: lowercase, no period, max 72 chars
 - Example: `fix: treat ineligible play pages as full not open`
+- No `wip` type, and no em dash (U+2014) or en dash (U+2013) anywhere in the message
+- Enforced by `scripts/check-commit-msg.sh`, run by `.githooks/commit-msg` (one-time setup:
+  `git config core.hooksPath .githooks`) and by the `commit-messages` job on every pull request
+- Agent commits also carry a `Co-Authored-By` trailer and never skip hooks
+  ([AGENTS.md](AGENTS.md#agents))
 
 ## Deployment
 

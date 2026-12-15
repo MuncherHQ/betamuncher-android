@@ -40,10 +40,12 @@ HANDOFF-*.md
 .DS_Store
 nul
 
-# AI tools
-.claude/
+# AI tools (personal state stays ignored; the shared hook registrations are tracked)
+.claude/*
+!.claude/settings.json
 .agents/
-.cursor/
+.cursor/*
+!.cursor/hooks.json
 .taskmaster/
 
 # Env files
