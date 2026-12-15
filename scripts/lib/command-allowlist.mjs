@@ -1154,6 +1154,9 @@ const LISTING_LONG =
 const LISTING_VALUE =
   /^--(?:contains|no-contains|merged|no-merged|points-at|sort|format)$/;
 function changesRefs(sub, args) {
+  // A bisect step checks out another commit; these only report.
+  if (sub === 'bisect')
+    return !['log', 'terms', 'view', 'visualize'].includes(args[0]);
   if (['branch', 'tag'].includes(sub)) {
     // Any write option counts, wherever it is: `git tag -m --list v1`
     // creates v1, whatever `--list` looks like.

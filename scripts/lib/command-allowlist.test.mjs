@@ -564,6 +564,8 @@ test('a push after a command that can change refs is marked', () => {
     marked('git commit -F m.txt && git push origin HEAD:refs/heads/x'),
     [false]
   );
+  assert.deepEqual(marked('git bisect good && git push origin x'), [true]);
+  assert.deepEqual(marked('git bisect log && git push origin x'), [false]);
   assert.deepEqual(marked('git tag --list && git push origin x'), [false]);
   assert.deepEqual(marked('git push origin x && git tag v1'), [false]);
 });
