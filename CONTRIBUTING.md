@@ -83,7 +83,13 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 - No `wip` type, and no em dash or en dash anywhere in the message: use a colon, a comma,
   parentheses or a plain hyphen
 
-A `commit-msg` hook checks this as you commit. Turn it on once per clone:
+A local `commit-msg` hook can check this as you commit. It is optional, because CI runs the same check.
+
+Before you install it, run `git config --show-origin core.hooksPath`:
+
+- It prints nothing: install the hook as below, unless the clone already has its own `commit-msg` hook.
+- It prints `.githooks`: remove that setting from the file it names, then install the hook.
+- It prints any other folder: skip the hook. The copy would overwrite a hook your other projects use.
 
 ```bash
 cp scripts/check-commit-msg.sh "$(git rev-parse --git-path hooks)/commit-msg"
@@ -92,8 +98,7 @@ chmod +x "$(git rev-parse --git-path hooks)/commit-msg"
 
 Run it from `main`, in a POSIX shell (Git Bash on Windows), and again when the script changes. It is
 a copy on purpose: do not point `core.hooksPath` at a folder in the repository, because Git would
-then run the hooks of whichever branch you check out. If `git config core.hooksPath` prints
-`.githooks`, run `git config --unset core.hooksPath` before the copy.
+then run the hooks of whichever branch you check out.
 
 It is plain POSIX `sh` (Git for Windows ships one), so it needs no extra tools. The **Commit
 Policy** check runs the same script, `scripts/check-commit-msg.sh`, on every commit of a pull
