@@ -903,3 +903,15 @@ test('a drive-only cd leaves the directory unknown', () => {
       );
     }
 });
+
+const onWindows = process.platform === 'win32';
+test('cmd.exe stays on its drive after a cd to another one', { skip: !onWindows }, () => {
+  const dirs = (target, options) =>
+    evaluate('cd ' + target + ' && git push origin HEAD:refs/heads/x', {
+      cwd: 'C:/repo',
+      ...options,
+    }).pushes.map((push) => push.dir);
+  assert.ok(dirs('D:/other', { cmd: true }).includes(null));
+  assert.ok(!dirs('C:/other', { cmd: true }).includes(null));
+  assert.ok(!dirs('D:/other', {}).includes(null));
+});

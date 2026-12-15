@@ -664,8 +664,14 @@ function cdTarget(token, base, mode) {
   // shell, and `cd D:work` is relative to it. Neither target is known here.
   if (/^[A-Za-z]:(?![/\\])/.test(value)) return null;
   if (!/^(?:[/\\~]|[A-Za-z]:|\.\.?(?:[/\\]|$))/.test(value)) return null;
-  return targetDir(token, base, mode);
+  const target = targetDir(token, base, mode);
+  // Without /d, cmd.exe remembers a directory on another drive but stays on
+  // the active one, so the next command does not run in the target.
+  if (mode.cmd && driveOf(target) !== driveOf(base)) return null;
+  return target;
 }
+
+const driveOf = (path) => /^[A-Za-z]:/.exec(path ?? '')?.[0].toLowerCase();
 
 const hasParentStep = path => /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(path);
 
