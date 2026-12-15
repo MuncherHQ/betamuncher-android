@@ -51,3 +51,6 @@ nul
 # Env files
 .env*
 !.env.example
+
+# Test dependencies of scripts/
+node_modules/

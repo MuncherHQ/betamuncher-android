@@ -178,11 +178,12 @@ across the **whole git history**, not just the diff. A credential that was commi
 a later commit is still in the history and still compromised, so removing it from the working tree
 does not clear the check.
 
-To run the same scan locally:
+To run the same scan locally, first over the committed history, then over the working tree
+(including untracked files):
 
 ```bash
-gitleaks git . --config .gitleaks.toml --redact    # committed history
-gitleaks dir . --config .gitleaks.toml --redact    # working tree, including untracked files
+gitleaks git . --config .gitleaks.toml --redact
+gitleaks dir . --config .gitleaks.toml --redact
 ```
 
 If it flags something that genuinely cannot be a live credential (test vectors, sample data), add
