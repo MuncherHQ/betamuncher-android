@@ -513,7 +513,7 @@ consumption retries, duplicate callbacks, and success reporting.
 Conventional commits:
 
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- Subject: lowercase, no period, max 72 chars
+- Subject: lowercase, no period; the whole header, type and scope included, is max 72 chars
 - Example: `fix: treat ineligible play pages as full not open`
 - No `wip` type, and no em dash (U+2014) or en dash (U+2013) anywhere in the message
 - Enforced by `scripts/check-commit-msg.sh`, run by the local `commit-msg` hook (one-time

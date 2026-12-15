@@ -78,18 +78,16 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 ```
 
 - Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
-- Subject in lowercase, imperative, no trailing period, at most 72 characters
+- Subject in lowercase, imperative, no trailing period
+- The whole first line, type and scope included, is at most 72 characters
 - Example: `fix: treat ineligible play pages as full not open`
 - No `wip` type, and no em dash or en dash anywhere in the message: use a colon, a comma,
   parentheses or a plain hyphen
 
 A local `commit-msg` hook can check this as you commit. It is optional, because CI runs the same check.
 
-Before you install it, run `git config --show-origin core.hooksPath`:
-
-- It prints nothing: install the hook as below, unless the clone already has its own `commit-msg` hook.
-- It prints `.githooks`: remove that setting from the file it names, then install the hook.
-- It prints any other folder: skip the hook. The copy would overwrite a hook your other projects use.
+Skip it if `git config core.hooksPath` prints anything or the clone already has its own `commit-msg`
+hook, because the copy could overwrite that hook. Otherwise, install it once per clone:
 
 ```bash
 cp scripts/check-commit-msg.sh "$(git rev-parse --git-path hooks)/commit-msg"
