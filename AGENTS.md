@@ -32,8 +32,7 @@ runs you.
    has no issue, open one with the `needs-triage` label and assign it to them before the first
    commit; start once a maintainer has labelled it `agent-ready`. The `gh` CLI cannot fill issue
    forms, so write the Problem, Proposed solution and Agent policy sections in `issue.md`, then
-   run the command as one line (the guards refuse comments and line continuations in a git or
-   `gh` command):
+   run:
 
    ```bash
    gh issue create --label needs-triage --assignee <login> --title "Short outcome" --body-file issue.md
@@ -48,11 +47,8 @@ runs you.
    logical conclusion, and at the latest before the session ends. Do not push after every commit:
    every push starts the full CI run (both flavors, CodeQL). Push a work branch with an explicit
    destination, `git push -u origin HEAD:refs/heads/<branch>`, without asking; `main` never
-   without a human's explicit go-ahead. `scripts/guard-git-push.mjs` allows only literal pushes in
-   the allowed forms below, denies force, delete and tag pushes, and asks in Claude Code and
-   Cursor, or blocks in Codex, for `main`. Write git and gh commands literally: write a commit
-   message to a file and run `git commit -F <file>` (or `-m '<subject>' -m '<body>'`), never a
-   here-document.
+   without a human's explicit go-ahead, and never a force, delete or tag push. Write a commit
+   message to a file and run `git commit -F <file>` (or `-m '<subject>' -m '<body>'`).
    **NEVER CLOSE WITHOUT COMMENT.** Before closing a pull request, post and verify a comment
    explaining why it is being closed. If another pull request superseded it, link to that pull
    request. Include the disclosure line from rule 4.
@@ -107,6 +103,7 @@ runs you.
 
 A maintainer's go-ahead to merge does not waive CI or unresolved review threads. Agents merge only
 with the guarded command, with the full head SHA they reviewed. Without `--merge` it only checks.
+Run it from a checkout of `main`, never from a contributor's branch, which can carry its own copy.
 
     node scripts/merge-pr.mjs --pr <number> --expected-head <full-sha> --merge
 
@@ -118,13 +115,9 @@ unavailable it reads review threads and reviews through the REST API instead, an
 closed on incomplete evidence. The one tolerated failure is a Vercel preview blocked because the
 commit author has no Vercel seat.
 Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
-and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-pr-merge.mjs`
-denies those in Claude Code and Codex. A read of `pulls/<n>/merge` (a `gh api` call with no method
-and no body field, or with `--method GET`, or an MCP API request with an explicit GET) only
-reports whether the PR merged and is allowed; PUT, body fields and unknown methods stay denied.
-The hook reads `gh api` options the way gh does: an option's operand (`--template '-XGET'`) is
-not a method, grouped short flags (`-iX PUT`) count, and an option it does not know makes the call
-a non-GET.
+and no direct push to `main`.
+No hook enforces this: the repository is public, and a hook registered here would run the script of
+whichever branch is checked out, so a contributor's branch could run code in a maintainer's session.
 The guard reads review threads twice, but a thread opened after its final read and before GitHub
 accepts the merge is not seen: the `main` ruleset does not require conversation resolution, and
 only that server-side rule would close the gap. When a check or a workflow job is added or renamed, update
@@ -135,16 +128,16 @@ only that server-side rule would close the gap. When a check or a workflow job i
 **Never pass `--no-verify` to `git commit` or `git push`, for any reason.** No exception exists:
 not "the failure is unrelated to my change", not "CI will catch it anyway", not "this is a
 docs-only change". If a hook fails, fix the cause or stop and ask. The same ban covers every
-equivalent escape hatch: `--no-gpg-sign`; changing or unsetting `core.hooksPath`, including a
-one-off `git -c core.hooksPath=...`; and deleting or editing `.githooks/*`,
-`scripts/check-commit-msg.sh` or the agent hook registrations (`.claude/settings.json`,
-`.codex/hooks.json`, `.cursor/hooks.json`) to get a green run. The only `core.hooksPath` change an
-agent may make is the documented setup, `git config core.hooksPath .githooks`, when it is unset.
+equivalent escape hatch: `--no-gpg-sign`; setting `core.hooksPath`, including a one-off
+`git -c core.hooksPath=...`; and deleting or editing the installed `commit-msg` hook or
+`scripts/check-commit-msg.sh` to get a green run. Never point `core.hooksPath` at a folder in this
+repository: Git would then run the hooks of whichever branch is checked out.
 
 ### Commit messages
 
-Follow the commit convention in [CLAUDE.md](CLAUDE.md#commit-convention). `.githooks/commit-msg`
-and the `commit-messages` CI job enforce it with `scripts/check-commit-msg.sh`: a Conventional
+Follow the commit convention in [CLAUDE.md](CLAUDE.md#commit-convention). The
+local `commit-msg` hook ([setup](CONTRIBUTING.md#commit-messages)) and the `commit-messages` CI job
+enforce it with `scripts/check-commit-msg.sh`: a Conventional
 Commits header of at most 72 characters, no `wip` type, and no em dash (U+2014) or en dash
 (U+2013) anywhere in the message (use a colon, a comma, parentheses or a plain hyphen). The hook
 skips only what git will drop: `#` comment lines (or the `core.commentChar` you set) and the
@@ -152,7 +145,7 @@ skips only what git will drop: `#` comment lines (or the `core.commentChar` you 
 whose default cleanup keeps both. With `commit.cleanup=verbatim` or `whitespace`, the hook cuts the
 `--verbose` diff only when `commit.verbose` is set, because it cannot see a `-v` flag; so
 `git commit -v` in those modes can be rejected for a dash in the diff that Git drops.
-Leave `-v` out in those modes (a human can set `commit.verbose`; the agent hooks refuse config writes). CI (`--strict`) checks the stored message as is, so a `#` line
+Leave `-v` out in those modes. CI (`--strict`) checks the stored message as is, so a `#` line
 there is checked too. Commit finished steps; do not commit work in progress.
 
 ### A check fails outside your diff
@@ -163,68 +156,12 @@ your PR. Patching it again in several PRs at once ends in merge conflicts.
 
 ### Which file each tool reads
 
-| Tool                              | Reads                                     | Hook in this repo                              |
-| --------------------------------- | ----------------------------------------- | ---------------------------------------------- |
-| Claude Code (also inside T3 Code) | `CLAUDE.md`, which points to this section | `.claude/settings.json`: merge and push guards |
-| Codex (also inside T3 Code)       | `AGENTS.md`                               | `.codex/hooks.json`: merge and push guards     |
-| Cursor                            | `AGENTS.md`                               | `.cursor/hooks.json`: push guard, also denies merges |
-| Other tools                       | `AGENTS.md`, if they read it at all       | none                                           |
+| Tool                              | Reads                                     |
+| --------------------------------- | ----------------------------------------- |
+| Claude Code (also inside T3 Code) | `CLAUDE.md`, which points to this section |
+| Codex (also inside T3 Code)       | `AGENTS.md`                               |
+| Cursor                            | `AGENTS.md`                               |
+| Other tools                       | `AGENTS.md`, if they read it at all       |
 
-Both guards use one strict allowlist (`scripts/lib/command-allowlist.mjs`) that does not interpret
-shell. A command is sensitive when its raw text (also with quote, backslash, backtick and caret
-characters deleted, so `g"i"t` counts) names `git`, `gh` or `hub`; contains `github`, `graphql`,
-`merge` or `push`; names a shell, inline or stdin interpreter code, `eval`, `source`, `xargs`,
-`env`, `sudo`, a downloader or a decoder; or uses `$`, a backtick, parentheses, braces or a lone
-`&`. Anything else passes untouched. A sensitive command must be bare words, single-quoted strings
-and double-quoted strings without `$`, backtick, backslash or `!`, joined only by `&&`, `||`, `;`
-and line breaks (an optional trailing `> file` and `2>&1`), and each command must match an allowed
-form; otherwise it is denied in every tool and the message lists the forms:
-
-- `git push [-u] <remote> HEAD:refs/heads/<branch>` or `git push [-u] <remote> <branch>`: one
-  literal ref, not `main` or `master`, no force, delete, tags, mirror, `--all` or `--no-verify`.
-- Read-only git (`status`, `log`, `diff`, `show`, `fetch`, `branch`, `rev-parse`, `remote -v`,
-  `config --get`, ...) and other local git (`add`, `commit`, `switch`, `rebase` without `--exec`,
-  `tag`, ...; no `commit -n`). Before the subcommand only `-C <dir>` and `--no-pager`. The one
-  config write allowed is the hook setup `git config core.hooksPath .githooks`,
-  and the push guard allows it only while `core.hooksPath` is unset.
-- gh reads (`pr view/list/checks/diff`, `issue view/list`, `run view/list/watch`, `gh api <path>` as
-  a GET, read-only `gh api graphql -f query=...`) and gh writes that are not merges (`pr
-  create/comment/edit/ready`, `issue create/comment/edit`, `label create`).
-- `node scripts/merge-pr.mjs ...`, `node --test ...`, `node <script file>`, `./gradlew` and
-  `gradlew.bat` tasks, `gitleaks git . ...`, `cd <dir>` and other programs that are not a shell,
-  interpreter, decoder or downloader, when git, gh, merge and push appear in their arguments only
-  inside a file path.
-
-Not allowed: `gh pr merge`, a REST `gh api` call with another method or with `-f`, `-F` or `--input`,
-GraphQL mutations, a `data:` URL or other inline module for `node --import`, `curl`, shells, `eval`, pipes, here-documents, substitutions, `if`/`for`/`while`, and
-anything that sets the environment or directory for the next command. A `cd <dir>` moves only the
-commands chained after it with `&&`, and a bare relative target (`cd work`, which Bash may resolve
-through `CDPATH`) leaves the directory unknown; write `cd ./work` or an absolute path. So does a drive-only target (`cd D:`). A literal push in an allowed form then gets the checks that
-do not depend on shell: the destination is not `main` or `master`, the remote is configured, and
-the checkout's configuration cannot widen or redirect it (`push.followTags`, a mirror remote, a
-local tag of the source's name, submodule recursion, and for a branch-only refspec
-`remote.<name>.push` or `push.default=upstream`). When one fails, Claude Code and Cursor show an
-approval prompt and Codex (whose hooks cannot ask) denies, so a human runs that push. The checks
-read the checkout before the command runs, so a push chained after a git command that can create a
-tag or switch, move or rename a branch (`tag`, `branch`, `checkout`, `switch`, `reset`, `fetch`,
-`pull`, `stash` and similar) also needs intervention: run the push as its own command (committing
-first in the same command is fine). A carriage return, or whitespace other than spaces, tabs and
-line feeds outside quotes, is denied. A `git -C` path with `..` is resolved through the filesystem the way Git resolves it, and
-`--no-verify` is refused only as an option of a command that runs hooks, not as a search pattern.
-Both hooks fail closed (`scripts/lib/hook-runner.mjs`): one 10-second deadline covers reading the
-input and deciding, the decision runs in a child process that is killed at the deadline together
-with the Git processes it started, its answer counts only when it exits with code 0, and
-unreadable input, an exception, a malformed result or no answer in time prints a denial. When node
-itself cannot start, Claude Code blocks through `"onFailure": "block"` and a 30-second timeout on
-both hooks (Claude Code v2.1.295 or later). Codex runs project hooks only after a human trusts the
-checkout and then each hook with `/hooks`; a new or changed hook is skipped until it is trusted
-again, so check `/hooks` after a pull that changes `.codex/hooks.json`. The Codex registrations print a reason on stderr and exit 2,
-which Codex reads as a block (`command` with `||` for POSIX shells, `commandWindows` with `$?` and
-`$LASTEXITCODE` for Windows PowerShell 5.1). Two gaps remain: an older Claude Code ignores `onFailure`, and Cursor lets
-the command run when the hook cannot start, crashes or times out (Cursor's `failClosed` would also
-block on the empty output that means no objection). Cursor runs
-the push guard for every shell command and for GitHub MCP writes, where it answers `deny` instead
-of asking, because Cursor's `beforeMCPExecution` does not honor `ask`. False positives are
-accepted: a command that only mentions `push` in a message is checked. Neither guard is a sandbox: a push or merge hidden in a script
-file, a git alias or generated code is not seen. The hooks need Node on `PATH`. The tests also need
+The repository registers no agent hooks. The tests of the scripts need
 `npm ci --prefix scripts` once. Run `node --test scripts/*.test.mjs scripts/lib/*.test.mjs` after changing anything under `scripts/`.

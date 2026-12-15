@@ -86,8 +86,13 @@ We use [Conventional Commits](https://www.conventionalcommits.org/):
 A `commit-msg` hook checks this as you commit. Turn it on once per clone:
 
 ```bash
-git config core.hooksPath .githooks
+cp scripts/check-commit-msg.sh "$(git rev-parse --git-path hooks)/commit-msg"
+chmod +x "$(git rev-parse --git-path hooks)/commit-msg"
 ```
+
+Run it from `main`, in a POSIX shell (Git Bash on Windows), and again when the script changes. It is
+a copy on purpose: do not point `core.hooksPath` at a folder in the repository, because Git would
+then run the hooks of whichever branch you check out.
 
 It is plain POSIX `sh` (Git for Windows ships one), so it needs no extra tools. The **Commit
 Policy** check runs the same script, `scripts/check-commit-msg.sh`, on every commit of a pull

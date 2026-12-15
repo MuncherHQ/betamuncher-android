@@ -2,7 +2,7 @@ name: Commit Policy
 
 # Outside contributors do not install the local commit-msg hook, so every commit a
 # pull request adds is checked here with the same script (scripts/check-commit-msg.sh).
-# The agent tooling under scripts/ (push guard, merge guard) is tested here too.
+# The agent tooling under scripts/ (the guarded merge) is tested here too.
 # scripts/merge-pr.mjs lists these job names in WORKFLOW_GATES; keep them in step.
 
 on:
@@ -63,5 +63,5 @@ jobs:
       - name: Install the test dependency
         run: npm ci --prefix scripts --ignore-scripts --no-audit --no-fund
 
-      - name: Test the agent hooks, merge guard and commit message check
+      - name: Test the merge guard and the commit message check
         run: node --test scripts/*.test.mjs scripts/lib/*.test.mjs
