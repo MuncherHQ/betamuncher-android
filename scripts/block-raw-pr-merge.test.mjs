@@ -312,8 +312,8 @@ test('round 7: the shell-modelling findings are now denied by the allowlist', ()
   );
 });
 
-// The bypasses reported on issue #909 against the shell-modelling merge guard.
-test('issue #909: the reported merge bypasses are denied', () => {
+// The bypasses reported against the earlier shell-modelling merge guard.
+test('the reported merge bypasses are denied', () => {
   for (const command of [
     "gh api --template ''# -X PUT repos/o/r/pulls/285/merge",
     "opts='-X PUT'; gh api repos/o/r/pulls/285/merge $opts",

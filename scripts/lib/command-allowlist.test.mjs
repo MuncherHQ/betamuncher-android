@@ -26,11 +26,11 @@ test('commands that name no verb, shell, interpreter or expansion pass untouched
     'ls',
     'pnpm test',
     'pnpm lint',
-    'pnpm --filter @gs-mono/backend test:watch',
-    'pnpm env:use-readonly --root C:/checkout',
-    'pnpm prod:read query.sql --timeout 120s',
-    'pnpm test:bombadil --time-limit 10m',
-    'cd apps/backend && pnpm vitest run -t "authentication"',
+    'pnpm --filter @example/backend test:watch',
+    'pnpm run setup --root C:/checkout',
+    'pnpm run query query.sql --timeout 120s',
+    'pnpm test:e2e --time-limit 10m',
+    'cd tools && pnpm vitest run -t "authentication"',
     'node scripts/intake.mjs --apply',
     'node --test scripts/tunnel-probes.test.mjs',
     'pnpm install --frozen-lockfile',
@@ -126,7 +126,7 @@ test('the lexical check refuses everything but literal words and simple lists', 
   denied('git status $?', /outside an echo/);
   allowed('gh issue list --assignee @me');
   denied('gh issue list --assignee @me', /splatting/, { powershell: true });
-  allowed('pnpm --filter @gs-mono/backend test && git status', {
+  allowed('pnpm --filter @example/backend test && git status', {
     powershell: true,
   });
 });
@@ -210,7 +210,7 @@ test('git subcommands: reads and local work pass, anything that runs code or ski
     'git commit -F commit.txt',
     'git commit -- scripts/x.mjs',
     'git switch --detach origin/main',
-    'git worktree add --detach ../gs-mono-task origin/main',
+    'git worktree add --detach ../other-task origin/main',
     'git stash list',
     'git restore scripts/x.mjs',
     'git rebase origin/main',
@@ -314,7 +314,7 @@ test('gh: reads and documented writes pass; merges, write calls and mutations ar
     ['gh api -X DELETE repos/o/r/git/refs/heads/main', /only GET/],
     ['gh api -X DELETE repos/o/r/git/refs/heads/feature', /only GET/],
     ['gh api -X DELETE repos/o/r/git/refs/tags/v1', /only GET/],
-    // gs-mono's team digest commands are not documented here.
+    // These gh writes are not documented here.
     ['gh variable set TEAM_DIGEST_MENTIONS --body x', /gh variable set/],
     ['gh workflow run team-digest.yml', /gh workflow run/],
     ['gh --hostname x pr view 1', /hostname/],
@@ -335,7 +335,7 @@ test('node: script files, node --test and merge-pr pass; inline code and stdin a
     'node -p "require.resolve(\'turbo/package.json\')"',
     'npx tsx scripts/report.ts && git status',
     'pnpm test -- scripts/merge-pr.test.mjs',
-    'pnpm --filter @gs-mono/backend test && git push origin HEAD:refs/heads/x',
+    'pnpm --filter @example/backend test && git push origin HEAD:refs/heads/x',
   ])
     allowed(command);
   for (const command of [
@@ -467,8 +467,8 @@ test('every documented agent command passes', () => {
     'git show HEAD:scripts/x.mjs',
     'MSYS_NO_PATHCONV=1 git show HEAD:scripts/x.mjs',
     'git switch --detach origin/main',
-    'git worktree add --detach ../gs-mono-task origin/main',
-    'git worktree add --detach ../gs-mono-task ' + sha,
+    'git worktree add --detach ../other-task origin/main',
+    'git worktree add --detach ../other-task ' + sha,
     'git merge-base --is-ancestor abc def',
     'git branch -dr origin/feature',
     'git fetch --prune',
@@ -510,7 +510,7 @@ test('every documented agent command passes', () => {
     'pnpm exec oxlint --type-aware --max-warnings=0 scripts/guard-git-push.mjs',
     'pnpm dedupe --check',
     'pnpm tunnel --only postgres --pg-port auto --wait --json',
-    'cd C:/x/gs-mono && git status',
+    'cd C:/x/other-repo && git status',
   ])
     allowed(command);
 });
@@ -677,7 +677,7 @@ test('code fences are paired line by line, so a labeled fence hides nothing', ()
   ]);
 });
 
-// Port adaptation of gs-mono's TEAM_WORKFLOW.md check: every git and gh line
+// Every git and gh line
 // in a shell code block of this repo's agent and contributor docs passes as
 // written (the guards refuse comments and line continuations, so each
 // documented command is one plain line).

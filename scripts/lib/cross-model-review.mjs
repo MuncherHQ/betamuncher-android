@@ -1,7 +1,7 @@
 /**
  * Cross-model review evaluation for the repository merge guard (`scripts/merge-pr.mjs`).
  *
- * Enforces the #427 and #412 review invariants:
+ * Enforces these review invariants:
  * - Unidentified / null / deleted review authors NEVER count as human (fail closed).
  * - Approvals are bound to the exact reviewed head commit (`expectedHead`); a push
  *   invalidates earlier approvals.
@@ -402,7 +402,7 @@ export function authorFamilies(messages) {
  * Classifies a GitHub review actor from REST (`user: { login, type }`) or
  * GraphQL (`author: { login, __typename }`).
  *
- * Security invariant (#412): a missing, null, or empty login ALWAYS returns
+ * Security invariant: a missing, null, or empty login ALWAYS returns
  * `{ identified: false, human: false, bot: false, family: FAMILY_UNKNOWN }`
  * and NEVER counts as a human reviewer.
  */

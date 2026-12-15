@@ -3031,7 +3031,7 @@ test('an incomplete or shifting review or commit traversal refuses the merge', a
 });
 
 test('cross-model review fails closed on unidentified review authors and stale commit SHAs', () => {
-  // #412 regression: null/deleted/missing-type reviewer must NEVER count as human.
+  // Regression: null/deleted/missing-type reviewer must NEVER count as human.
   for (const actor of [
     null,
     undefined,
@@ -3123,7 +3123,7 @@ test('cross-model review fails closed on unidentified review authors and stale c
   );
 });
 
-test('cross-model review: review-thread regressions from PR #475', () => {
+test('cross-model review: review-thread regressions', () => {
   const claude =
     'feat: change\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
   const olderHead = '9'.repeat(40);
@@ -3256,7 +3256,7 @@ test('cross-model review: review-thread regressions from PR #475', () => {
   }
 });
 
-test('cross-model review: second round of review-thread regressions from PR #475', () => {
+test('cross-model review: second round of review-thread regressions', () => {
   const claude =
     'feat: change\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
   const codexOnHead = {
@@ -4086,7 +4086,7 @@ test('cross-model review enforces independent family, self-approval with agent c
     head
   );
 
-  // Author self-approval + independent cross-model agent review on expectedHead passes (#427).
+  // Author self-approval + independent cross-model agent review on expectedHead passes.
   const ok = assertReady(
     {
       ...green(),
@@ -4176,7 +4176,7 @@ test('an invalid GS_MERGE_REQUIRE_CROSS_MODEL value is refused, not ignored', ()
     );
 });
 
-test('cross-model review: third round of review-thread regressions from PR #475', async () => {
+test('cross-model review: third round of review-thread regressions', async () => {
   const claude =
     'feat: change\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
   const codexOnHead = {

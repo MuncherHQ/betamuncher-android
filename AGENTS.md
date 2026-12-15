@@ -118,9 +118,9 @@ unavailable it reads review threads and reviews through the REST API instead, an
 closed on incomplete evidence. The one tolerated failure is a Vercel preview blocked because the
 commit author has no Vercel seat. `--require-cross-model` (or `GS_MERGE_REQUIRE_CROSS_MODEL=true`)
 also demands an approving review of the head commit from a model family other than the author's;
-it is off by default. The script is gs-mono's `scripts/merge-pr.mjs` and
-`scripts/lib/cross-model-review.mjs`, identical except for `REPOSITORY` and `WORKFLOW_GATES`;
-bring fixes over from there rather than diverging. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
+it is off by default. The script and
+`scripts/lib/cross-model-review.mjs` are shared with the team's other repositories, identical except for `REPOSITORY` and `WORKFLOW_GATES`;
+keep the copies in step rather than diverging. Never bypass it: no `gh pr merge`, no merge API call or MCP merge tool, no auto-merge
 and no direct push to `main`, even where hooks are inactive. `scripts/block-raw-pr-merge.mjs`
 denies those in Claude Code and Codex. A read of `pulls/<n>/merge` (a `gh api` call with no method
 and no body field, or with `--method GET`, or an MCP API request with an explicit GET) only

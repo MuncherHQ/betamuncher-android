@@ -907,8 +907,7 @@ export async function snapshot(
 // Vercel builds a preview only for commits whose git author has a seat on
 // the Vercel project. For anyone else it reports exactly this status and
 // builds nothing. That is "no preview was attempted", not a failed build,
-// so it does not block: the owner decided on 2026-11-23 not to buy seats
-// (issue 427). The match is exact on purpose. A real Vercel build failure
+// so it does not block. The match is exact on purpose. A real Vercel build failure
 // has another description and still blocks, as does this description
 // under any other context.
 export function isBlockedVercelPreview(status) {

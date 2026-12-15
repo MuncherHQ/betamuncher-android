@@ -30,7 +30,7 @@ const SCRIPT = fileURLToPath(new URL('./guard-git-push.mjs', import.meta.url));
 // Git exports GIT_DIR, GIT_INDEX_FILE and similar variables to its hooks, and
 // they win over `git -C <dir>`. If a hook runs this suite, the temporary
 // fixtures below would commit to the checkout's branch, tag it and write
-// config into the real repository (a ported copy did, game-scrobbler/gs-mono#899). Drop them
+// config into the real repository (a ported copy once did). Drop them
 // before any test spawns Git. Windows keeps a variable's casing (Git_Dir).
 for (const key of Object.keys(process.env))
   if (key.toUpperCase().startsWith('GIT_')) delete process.env[key];
@@ -1024,8 +1024,8 @@ test('round 7: the parallel shell-model fixes are denied or ask', () => {
     assertAsk(bash(command, '/repo/mirror'), /working directory/, command);
 });
 
-// The bypasses reported on issue #909 against the shell-modelling guards.
-test('issue #909: the reported push bypasses are denied', () => {
+// The bypasses reported against the earlier shell-modelling guards.
+test('the reported push bypasses are denied', () => {
   for (const command of [
     String.raw`printf 'git push origin mai\x6e\n' | sh`,
     "printf 'git push origin main\\n' |& sh",
