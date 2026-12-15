@@ -40,8 +40,9 @@ HANDOFF-*.md
 .DS_Store
 nul
 
-# AI tools
-.claude/
+# AI tools (personal state stays ignored; the shared attribution settings are tracked)
+.claude/*
+!.claude/settings.json
 .agents/
 .cursor/
 .taskmaster/
@@ -49,3 +50,6 @@ nul
 # Env files
 .env*
 !.env.example
+
+# Test dependencies of scripts/
+node_modules/

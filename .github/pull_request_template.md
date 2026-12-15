@@ -4,6 +4,8 @@
 
 Closes #
 
+Written by: <!-- your name, or for a PR an AI agent wrote, its tool and model (for example: Claude Code, Opus 5.5) -->
+
 ## Flavor impact
 
 <!-- The flavor axis is the distribution channel, not a feature tier: `fdroid` (F-Droid/sideload)

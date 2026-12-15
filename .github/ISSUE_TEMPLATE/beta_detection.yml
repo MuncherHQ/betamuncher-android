@@ -51,3 +51,16 @@ body:
       label: Play Store language / country
       description: Non-English pages use different wording.
       placeholder: "English (US)"
+
+  - type: dropdown
+    id: agent-policy
+    attributes:
+      label: Agent policy (maintainers only)
+      description: >-
+        Leave this blank when you file. A maintainer sets it during triage, then replaces
+        `needs-triage` with the matching label.
+      options:
+        - agent-ready (an AI agent may implement it and open a draft PR)
+        - human-only (secrets, sign-in, store releases, product judgment or a fragile area)
+    validations:
+      required: false
