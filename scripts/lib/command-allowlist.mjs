@@ -199,6 +199,9 @@ const EXPANSION = /[$`(){}]|(?<!&)&(?!&)/;
 // Blanks after a separator stop at a line break, so a run of blank lines is
 // scanned once, not once per line.
 const DOT_SOURCE = /(?:^|[\r\n;&|(])[^\S\r\n]*\.\s/;
+// A data: URL carries code in the command itself, possibly encoded, so the
+// words git or push need not appear (`node --import 'data:text/javascript,...'`).
+const INLINE_MODULE = /(?<![A-Za-z0-9])data:[^,]*,/i;
 const CMD_VARIABLE = /%[^%\s]+%|![^!\s]+!/;
 const WRAPPERS_FOR_POSITION = new Set([
   'time',
@@ -260,6 +263,7 @@ export function isSensitive(text, options = {}) {
         (EVAL_FLAG.test(form) || INTERPRETER_STDIN.test(form))) ||
       EXPANSION.test(form) ||
       DOT_SOURCE.test(form) ||
+      INLINE_MODULE.test(form) ||
       globInCommandPosition(form) ||
       (options.cmd && CMD_VARIABLE.test(form))
   );
@@ -656,6 +660,9 @@ function targetDir(token, base, mode) {
 // an absolute path, ~, or a path starting with ./ or ../ has a known target.
 function cdTarget(token, base, mode) {
   const value = token.value;
+  // `cd D:` prints or enters D:'s own current directory, depending on the
+  // shell, and `cd D:work` is relative to it. Neither target is known here.
+  if (/^[A-Za-z]:(?![/\\])/.test(value)) return null;
   if (!/^(?:[/\\~]|[A-Za-z]:|\.\.?(?:[/\\]|$))/.test(value)) return null;
   return targetDir(token, base, mode);
 }
@@ -886,6 +893,8 @@ function classify(tokens, dir, mode = {}) {
 function genericArguments(tokens, from, label) {
   for (let index = from; index < tokens.length; index++) {
     const token = tokens[index];
+    if (INLINE_MODULE.test(token.value))
+      return deny(`${label} is given a data: URL (inline code)`);
     if (interpreterToken(token)) {
       const next = tokens[index + 1];
       if (!next || next.value.startsWith('-') || !pathLike(next))
@@ -915,6 +924,11 @@ function genericArguments(tokens, from, label) {
 
 const NODE_EVAL =
   /^(?:-[A-Za-z]*[ep][A-Za-z]*|--(?:eval|print|input-type)(?:=.*)?|-)$/;
+// Options that load a module before the script. The module must be a file or
+// a package name: a URL (data:, https:) is code the guard cannot read.
+const NODE_MODULE_OPTION =
+  /^(?:--(?:import|require|loader|experimental-loader)|-r)(?:=([\s\S]*))?$/;
+const URL_SCHEME = /^(?!(?:file|node):|[A-Za-z]:)[A-Za-z][A-Za-z0-9+.-]*:/i;
 const NODE_VALUE_OPTIONS =
   /^(?:--(?:import|require|loader|experimental-loader|env-file|env-file-if-exists|conditions|disable-warning|test-name-pattern|test-skip-pattern|test-reporter|test-reporter-destination|test-concurrency|test-timeout|test-shard|max-old-space-size|stack-size)|-r|-C)$/;
 const NODE_SAFE_OPTION =
@@ -942,6 +956,11 @@ function classifyInterpreter(tokens, name) {
           `${tokens[0].value} ${option} (inline code, stdin or an option the guard does not allow)`
         );
     }
+    const module = NODE_MODULE_OPTION.exec(option);
+    if (module && URL_SCHEME.test(module[1] ?? args[index + 1]?.value ?? ''))
+      return deny(
+        `${tokens[0].value} ${option.split('=')[0]} with a URL (inline or remote code)`
+      );
     if (option === '--test') test = true;
     index += NODE_VALUE_OPTIONS.test(option) && !option.includes('=') ? 2 : 1;
   }

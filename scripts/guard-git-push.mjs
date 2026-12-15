@@ -195,8 +195,14 @@ const HOOKS_PATH_SET =
 
 /** The checkout's remotes, branch and the config that can widen a push. */
 export function realPushTarget(dir, { remote, sources = [] } = {}) {
+  // `git config` reads the file GIT_CONFIG names, but `git push` ignores that
+  // variable, so drop it: the check must read the config the push will use.
+  const env = { ...process.env };
+  for (const key of Object.keys(env))
+    if (key.toUpperCase() === 'GIT_CONFIG') delete env[key];
   const git = (...args) =>
     execFileSync('git', ['-C', dir, ...args], {
+      env,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: 5000,
