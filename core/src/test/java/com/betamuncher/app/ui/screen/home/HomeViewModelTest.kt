@@ -661,7 +661,7 @@ class HomeViewModelTest {
         vm.recheckApp("com.joined")
         advanceUntilIdle()
 
-        assertEquals(listOf(UiMessage.Resource(R.string.home_message_enrolled)), messages)
+        assertEquals(listOf(UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("com.joined"))), messages)
         assertEquals(emptySet<String>(), vm.enrollingPackages.value)
     }
 

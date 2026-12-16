@@ -353,7 +353,7 @@ class HomeViewModel @Inject constructor(
             _enrollingPackages.update { it + packageName }
             try {
                 if (betaRepository.recheck(packageName) == BetaStatus.ENROLLED) {
-                    _messages.send(UiMessage.Resource(R.string.home_message_enrolled))
+                    _messages.send(UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(displayName(packageName))))
                 }
             } catch (_: AuthenticationRequiredException) {
                 authenticationRequired()
