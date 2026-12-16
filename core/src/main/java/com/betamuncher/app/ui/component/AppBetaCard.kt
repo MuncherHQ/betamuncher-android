@@ -117,17 +117,18 @@ fun AppBetaCard(
                         }
 
                         BetaStatus.ENROLLED -> {
-                            val leaveAction = onLeave ?: onOpenBetaPage
-                            OutlinedButton(
-                                onClick = leaveAction,
-                                shapes = ButtonDefaults.shapes(),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_leave),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                            if (onLeave != null) {
+                                OutlinedButton(
+                                    onClick = onLeave,
+                                    shapes = ButtonDefaults.shapes(),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_leave),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
 
                         BetaStatus.FULL -> {

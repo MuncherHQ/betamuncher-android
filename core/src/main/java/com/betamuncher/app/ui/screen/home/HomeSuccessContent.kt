@@ -285,19 +285,23 @@ private fun appActions(
                 }
             }
         },
-        onLeave = if (app.status == BetaStatus.ENROLLED && inAppEnrollmentEnabled) {
-            {
-                onConfirm(
-                    ConfirmAction(
-                        title = leaveTitle,
-                        message = leaveMessage,
-                        confirmLabel = leaveLabel,
-                        onConfirm = { viewModel.leaveApp(app.packageName) },
-                    ),
-                )
+        onLeave = when {
+            app.status != BetaStatus.ENROLLED -> null
+
+            !inAppEnrollmentEnabled -> onOpenBetaPage
+
+            else -> {
+                {
+                    onConfirm(
+                        ConfirmAction(
+                            title = leaveTitle,
+                            message = leaveMessage,
+                            confirmLabel = leaveLabel,
+                            onConfirm = { viewModel.leaveApp(app.packageName) },
+                        ),
+                    )
+                }
             }
-        } else {
-            null
         },
         onViewChangelog = if (app.currentVersion != null) {
             { onNavigateToChangelog(app.packageName, app.appName) }
