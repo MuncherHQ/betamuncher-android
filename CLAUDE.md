@@ -294,8 +294,11 @@ status via `recordEnrollmentStatus` and is recorded in `EnrollmentHistoryStore` 
 never triggers a rescan — Room updates the row.
 `enrollAll` derives its inter-package delay from `BetaEnrollmentService.MIN_ACTION_SPACING_MS` and
 retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008). "Enroll all"
-is offered only while in-app enrollment is on (the default), in list and grid views alike; with it off, the
+is offered only while in-app enrollment is on, in list and grid views alike; with it off, the
 button used to open one Play page per open beta back to back.
+In-app enrollment is the default; Settings shows its opposite, "Join and leave in browser". It reads a
+page Google can change at any time, so a failed single action is sent as `UiMessage.WithPlayPage`, whose
+snackbar button opens the app's Play page. Keep that way out on any new in-app action.
 
 **Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync, including
 wishlist sync and auto-enroll. This is the **single** auto-enroll path — ADR-0012 deleted the

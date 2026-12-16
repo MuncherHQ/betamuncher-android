@@ -42,6 +42,8 @@
     <string name="action_enroll">Enroll</string>
     <string name="action_leave">Leave</string>
     <string name="action_view">View</string>
+    <!-- Button on an error message: opens the app's beta page in the browser -->
+    <string name="action_open_play_page">Open Play page</string>
     <string name="action_remove">Remove</string>
     <string name="action_unhide">Unhide</string>
     <string name="action_add">Add</string>
@@ -109,8 +111,8 @@
     <string name="settings_crowdsource_summary">Help others discover betas \u2014 only app names and status are shared, never personal data</string>
     <string name="settings_hidden_apps_title">Manage hidden apps</string>
     <string name="settings_hidden_apps_summary">View and restore hidden apps</string>
-    <string name="settings_in_app_enrollment_title">In-app enrollment</string>
-    <string name="settings_in_app_enrollment_summary">Enroll/leave betas without opening the browser (Experimental)</string>
+    <string name="settings_enroll_in_browser_title">Join and leave in browser</string>
+    <string name="settings_enroll_in_browser_summary">Open the app\u2019s Google Play page instead. Turn this on if joining or leaving inside BetaMuncher stops working.</string>
     <string name="settings_privacy_section">Privacy</string>
     <string name="settings_crash_reporting_title">Crash reporting</string>
     <string name="settings_crash_reporting_summary">Help improve stability by sending anonymous crash reports</string>

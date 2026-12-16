@@ -344,8 +344,11 @@ class HomeViewModelTest {
                 UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("com.visible")),
                 UiMessage.Resource(R.string.home_message_left_open, listOf("com.visible")),
                 UiMessage.Resource(R.string.home_message_rate_limited),
-                // Service errors arrive already worded and are relayed as they are.
-                UiMessage.Plain("Play said no"),
+                // A failed in-app action always offers the Play page as the way to finish by hand.
+                UiMessage.WithPlayPage(
+                    UiMessage.Resource(R.string.home_message_batch_error, listOf("com.visible", "Play said no")),
+                    "com.visible",
+                ),
             ),
             messages,
         )

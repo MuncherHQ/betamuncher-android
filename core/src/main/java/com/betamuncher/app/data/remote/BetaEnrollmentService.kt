@@ -271,7 +271,7 @@ class BetaEnrollmentService internal constructor(
         const val RATE_LIMIT_RETRY_BACKOFF_MS = RATE_LIMIT_MS + 500L
 
         private const val NO_FORM_MESSAGE =
-            "Play isn't offering this here right now. Turn off In-app enrollment to use the Play page instead."
+            "couldn't find this option on Google Play"
 
         /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
         private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024

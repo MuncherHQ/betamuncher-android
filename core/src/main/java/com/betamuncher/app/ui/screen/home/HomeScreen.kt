@@ -12,14 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -28,6 +31,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.app.ui.component.rememberBetaPageOpener
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -72,9 +76,16 @@ fun HomeScreen(
 
     // Messages arrive as resource ids and are worded here, in the current locale.
     val resources = LocalResources.current
+    val openBetaPage by rememberUpdatedState(rememberBetaPageOpener(onReturn = viewModel::recheckApp))
     LaunchedEffect(resources) {
         viewModel.messages.collect { message ->
-            snackbarHostState.showSnackbar(message.resolve(resources))
+            val playPage = message as? UiMessage.WithPlayPage
+            val result = snackbarHostState.showSnackbar(
+                message = message.resolve(resources),
+                actionLabel = playPage?.let { resources.getString(R.string.action_open_play_page) },
+                duration = if (playPage == null) SnackbarDuration.Short else SnackbarDuration.Long,
+            )
+            if (playPage != null && result == SnackbarResult.ActionPerformed) openBetaPage(playPage.packageName)
         }
     }
 
@@ -138,4 +149,5 @@ fun HomeScreen(
 private fun UiMessage.resolve(resources: Resources): String = when (this) {
     is UiMessage.Resource -> resources.getString(id, *args.toTypedArray())
     is UiMessage.Plain -> text
+    is UiMessage.WithPlayPage -> message.resolve(resources)
 }

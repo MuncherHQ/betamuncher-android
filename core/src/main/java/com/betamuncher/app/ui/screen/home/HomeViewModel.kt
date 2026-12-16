@@ -327,7 +327,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.enroll(packageName)
                 coroutineContext.ensureActive()
-                publishOutcome(packageName, result, singleEnrollOutcome(displayName(packageName)))
+                publishOutcome(packageName, result, singleEnrollOutcome(packageName, displayName(packageName)))
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -341,7 +341,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.leave(packageName)
                 coroutineContext.ensureActive()
-                publishOutcome(packageName, result, leaveOutcome(displayName(packageName)))
+                publishOutcome(packageName, result, leaveOutcome(packageName, displayName(packageName)))
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -504,15 +504,15 @@ private class OutcomeSpec(
 
 // Messages name the app: the list is sorted by status, so a changed row moves away from where the
 // user tapped and the next app takes its place, which reads as "nothing happened".
-private fun singleEnrollOutcome(appName: String) = OutcomeSpec(
+private fun singleEnrollOutcome(packageName: String, appName: String) = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
     historyStatus = EnrollmentStatus.ENROLLED,
     success = { UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)) },
-    error = { UiMessage.Plain(it) },
+    error = { actionFailed(packageName, appName, it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
 
-private fun leaveOutcome(appName: String) = OutcomeSpec(
+private fun leaveOutcome(packageName: String, appName: String) = OutcomeSpec(
     analyticsEvent = "beta_left",
     historyStatus = EnrollmentStatus.LEFT,
     success = { status ->
@@ -523,9 +523,12 @@ private fun leaveOutcome(appName: String) = OutcomeSpec(
         }
         UiMessage.Resource(message, listOf(appName))
     },
-    error = { UiMessage.Plain(it) },
+    error = { actionFailed(packageName, appName, it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
+
+private fun actionFailed(packageName: String, appName: String, reason: String) =
+    UiMessage.WithPlayPage(UiMessage.Resource(R.string.home_message_batch_error, listOf(appName, reason)), packageName)
 
 /** A batch names each app, and a failed retry reports only that it failed. */
 private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
@@ -558,4 +561,11 @@ private fun BetaStatusEntity.toAppWithBeta() = AppWithBeta(
 sealed interface UiMessage {
     data class Resource(@StringRes val id: Int, val args: List<Any> = emptyList()) : UiMessage
     data class Plain(val text: String) : UiMessage
+
+    /**
+     * A failed in-app action on one app, shown with a button that opens its Play page. In-app
+     * enrollment depends on a page Google can change at any time, so a failure always leaves the
+     * user a way to finish by hand.
+     */
+    data class WithPlayPage(val message: UiMessage, val packageName: String) : UiMessage
 }
