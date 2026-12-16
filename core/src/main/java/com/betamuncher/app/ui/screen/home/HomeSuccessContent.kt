@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.betamuncher.app.data.model.AppWithBeta
@@ -45,7 +44,7 @@ import com.betamuncher.app.ui.component.AppBetaCard
 import com.betamuncher.app.ui.component.AppBetaGridItem
 import com.betamuncher.app.ui.component.CardList
 import com.betamuncher.app.ui.component.labelRes
-import com.betamuncher.app.util.openBetaEnrollment
+import com.betamuncher.app.ui.component.rememberBetaPageOpener
 import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -59,6 +58,8 @@ internal fun SuccessContent(
     modifier: Modifier = Modifier,
 ) {
     val filteredApps = state.filteredApps
+    val openBetaPage = rememberBetaPageOpener(onReturn = viewModel::recheckApp)
+
     // Batch enrollment is an in-app action only. Without in-app enrollment each row already links
     // to its own Play page, and a batch could only open one Play page per open beta, all at once.
     val enrollAllPackages = if (inAppEnrollmentEnabled) {
@@ -160,11 +161,13 @@ internal fun SuccessContent(
                             app = app,
                             inAppEnrollmentEnabled = inAppEnrollmentEnabled,
                             viewModel = viewModel,
+                            onOpenBetaPage = { openBetaPage(app.packageName) },
                             onNavigateToChangelog = onNavigateToChangelog,
                             onConfirm = { confirmAction = it },
                         )
                         AppBetaCard(
                             app = app,
+                            onOpenBetaPage = { openBetaPage(app.packageName) },
                             onEnroll = actions.onEnroll,
                             onLeave = actions.onLeave,
                             onHide = { viewModel.hideApp(app.packageName) },
@@ -195,6 +198,7 @@ internal fun SuccessContent(
                             app = app,
                             inAppEnrollmentEnabled = inAppEnrollmentEnabled,
                             viewModel = viewModel,
+                            onOpenBetaPage = { openBetaPage(app.packageName) },
                             onNavigateToChangelog = onNavigateToChangelog,
                             onConfirm = { confirmAction = it },
                         )
@@ -251,10 +255,10 @@ private fun appActions(
     app: AppWithBeta,
     inAppEnrollmentEnabled: Boolean,
     viewModel: HomeViewModel,
+    onOpenBetaPage: () -> Unit,
     onNavigateToChangelog: (packageName: String, appName: String) -> Unit,
     onConfirm: (ConfirmAction) -> Unit,
 ): AppActions {
-    val context = LocalContext.current
     val enrollTitle = stringResource(R.string.home_enroll_confirm_title)
     val enrollMessage = stringResource(R.string.home_enroll_confirm_message, app.appName)
     val enrollLabel = stringResource(R.string.action_enroll)
@@ -266,9 +270,7 @@ private fun appActions(
         onEnroll = when {
             app.status != BetaStatus.OPEN -> null
 
-            !inAppEnrollmentEnabled -> {
-                { context.openBetaEnrollment(app.packageName) }
-            }
+            !inAppEnrollmentEnabled -> onOpenBetaPage
 
             else -> {
                 {

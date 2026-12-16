@@ -32,7 +32,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
-import com.betamuncher.app.util.openBetaEnrollment
 import com.betamuncher.app.util.openPlayStoreListing
 import com.betamuncher.core.R
 
@@ -40,6 +39,7 @@ import com.betamuncher.core.R
 @Composable
 fun AppBetaCard(
     app: AppWithBeta,
+    onOpenBetaPage: () -> Unit,
     onEnroll: (() -> Unit)? = null,
     onLeave: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
@@ -117,7 +117,7 @@ fun AppBetaCard(
                         }
 
                         BetaStatus.ENROLLED -> {
-                            val leaveAction = onLeave ?: { context.openBetaEnrollment(app.packageName) }
+                            val leaveAction = onLeave ?: onOpenBetaPage
                             OutlinedButton(
                                 onClick = leaveAction,
                                 shapes = ButtonDefaults.shapes(),
@@ -132,7 +132,7 @@ fun AppBetaCard(
 
                         BetaStatus.FULL -> {
                             TextButton(
-                                onClick = { context.openBetaEnrollment(app.packageName) },
+                                onClick = onOpenBetaPage,
                             ) {
                                 Text(
                                     text = stringResource(R.string.action_view),

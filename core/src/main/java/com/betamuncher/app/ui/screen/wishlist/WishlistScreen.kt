@@ -21,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -36,12 +35,13 @@ import com.betamuncher.app.ui.component.CardRow
 import com.betamuncher.app.ui.component.DetailScaffold
 import com.betamuncher.app.ui.component.EmptyState
 import com.betamuncher.app.ui.component.ListCard
-import com.betamuncher.app.util.openBetaEnrollment
+import com.betamuncher.app.ui.component.rememberBetaPageOpener
 import com.betamuncher.core.R
 
 @Composable
 fun WishlistScreen(onBack: () -> Unit, viewModel: WishlistViewModel = hiltViewModel()) {
     val items by viewModel.wishlistItems.collectAsStateWithLifecycle()
+    val openBetaPage = rememberBetaPageOpener(onReturn = viewModel::recheckApp)
     var showAddDialog by remember { mutableStateOf(false) }
 
     DetailScaffold(
@@ -65,6 +65,7 @@ fun WishlistScreen(onBack: () -> Unit, viewModel: WishlistViewModel = hiltViewMo
                 items(items, key = { it.packageName }) { item ->
                     WishlistCard(
                         item = item,
+                        onClick = { openBetaPage(item.packageName) },
                         onRemove = { viewModel.removeFromWishlist(item.packageName) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -86,10 +87,8 @@ fun WishlistScreen(onBack: () -> Unit, viewModel: WishlistViewModel = hiltViewMo
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun WishlistCard(item: WishlistEntity, onRemove: () -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-
-    ListCard(onClick = { context.openBetaEnrollment(item.packageName) }, modifier = modifier) {
+private fun WishlistCard(item: WishlistEntity, onClick: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    ListCard(onClick = onClick, modifier = modifier) {
         CardRow {
             AppIdentity(item.appName ?: item.packageName, item.packageName, Modifier.weight(1f))
 
