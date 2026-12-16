@@ -374,6 +374,37 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun `enroll all reports progress until the last app is done`() = runTest {
+        coEvery { enrollment.enroll(any()) } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        val progress = mutableListOf<RefreshProgress?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.enrollAllProgress.toList(progress) }
+
+        vm.enrollAll(listOf("com.first", "com.second"))
+        runCurrent()
+        vm.enrollAll(listOf("com.first", "com.second"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, RefreshProgress(0, 2), RefreshProgress(1, 2)), progress.take(3))
+        assertNull(vm.enrollAllProgress.value)
+        coVerify(exactly = 1) { enrollment.enroll("com.first") }
+        coVerify(exactly = 1) { enrollment.enroll("com.second") }
+    }
+
+    @Test
+    fun `an expired session clears the enroll all progress`() = runTest {
+        coEvery { enrollment.enroll("com.first") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollAll(listOf("com.first", "com.later"))
+        advanceUntilIdle()
+
+        assertNull(vm.enrollAllProgress.value)
+    }
+
+    @Test
     fun `an expired session is reported as a string resource`() = runTest {
         coEvery { enrollment.enroll("com.visible") } returns EnrollmentResult.NoCookies
         val vm = createViewModel()
@@ -648,37 +679,6 @@ class HomeViewModelTest {
         assertEquals(emptySet<String>(), vm.enrollingPackages.value)
         coVerify(exactly = 0) { enrollment.enroll("com.later") }
         coVerify(exactly = 0) { enrollment.leave("com.later") }
-    }
-
-    @Test
-    fun `enroll all reports progress until the last app is done`() = runTest {
-        coEvery { enrollment.enroll(any()) } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
-        val vm = createViewModel()
-        advanceUntilIdle()
-        val progress = mutableListOf<RefreshProgress?>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.enrollAllProgress.toList(progress) }
-
-        vm.enrollAll(listOf("com.first", "com.second"))
-        runCurrent()
-        vm.enrollAll(listOf("com.first", "com.second"))
-        advanceUntilIdle()
-
-        assertEquals(listOf(null, RefreshProgress(0, 2), RefreshProgress(1, 2)), progress.take(3))
-        assertNull(vm.enrollAllProgress.value)
-        coVerify(exactly = 1) { enrollment.enroll("com.first") }
-        coVerify(exactly = 1) { enrollment.enroll("com.second") }
-    }
-
-    @Test
-    fun `an expired session clears the enroll all progress`() = runTest {
-        coEvery { enrollment.enroll("com.first") } returns EnrollmentResult.NoCookies
-        val vm = createViewModel()
-        advanceUntilIdle()
-
-        vm.enrollAll(listOf("com.first", "com.later"))
-        advanceUntilIdle()
-
-        assertNull(vm.enrollAllProgress.value)
     }
 
     private fun createViewModel(): HomeViewModel = HomeViewModel(
