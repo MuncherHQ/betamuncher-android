@@ -1,0 +1,6 @@
+• Fixed: sign-in could hang after Google's last step
+• Join and leave betas inside the app, with your browser as a fallback
+• An app's status updates when you come back from Google Play
+• Leave a beta from the grid view
+• Enroll all shows its progress
+• One setup page explains every permission and choice
