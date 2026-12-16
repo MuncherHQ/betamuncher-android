@@ -255,7 +255,8 @@ actions cannot publish late results. Busy indicators are cleared even when an ac
   the normal rate-limit window. Cancellation releases the reservation and prevents later POSTs.
 - `RATE_LIMIT_MS = 5s` → `EnrollmentResult.RateLimited`. `MIN_ACTION_SPACING_MS` and
   `RATE_LIMIT_RETRY_BACKOFF_MS` are **derived from it** — callers must never hold a second copy
-- CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`. The page URL and headers are
+- Two-step: fetch page → find its own join or leave form (`BetaActionForms`) → POST the form's hidden
+  fields to its action, which must be exactly this package's `/join` or `/leave` on Play. The page URL and headers are
   pinned to English like `BetaChecker`'s, and the POST and verification GET inherit them
 - Only Google sign-in (a `PlayRedirects.isSignIn` redirect or final URL, or a sign-in page) →
   clear cookies → `EnrollmentResult.NoCookies`. Any other redirect on the page or verification GET

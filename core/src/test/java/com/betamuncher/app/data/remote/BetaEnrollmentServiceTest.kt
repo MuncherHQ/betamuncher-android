@@ -10,13 +10,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import okhttp3.Call
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,7 +30,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-// Robolectric supplies a real org.json implementation; the plain JVM stub in android.jar throws.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BetaEnrollmentServiceTest {
@@ -102,14 +101,14 @@ class BetaEnrollmentServiceTest {
     }
 
     @Test
-    fun `enroll returns Success on valid CSRF extraction and successful action`() = runTest {
+    fun `enroll returns Success on a valid form and successful action`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
 
-        val csrfHtml = """<div>CSRFToken: 'test-csrf-token-abc'</div>"""
+        val pageHtml = joinPage()
         val call = mockk<Call>()
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } returnsMany listOf(
-            fakeResponse(200, csrfHtml, "https://play.google.com/apps/testing/com.example.app"),
+            fakeResponse(200, pageHtml, "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "", "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "You are a tester", "https://play.google.com/apps/testing/com.example.app"),
         )
@@ -120,21 +119,21 @@ class BetaEnrollmentServiceTest {
     }
 
     @Test
-    fun `enroll returns Error when CSRF token cannot be extracted`() = runTest {
+    fun `enroll returns Error when the page has no join form`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
 
         val call = mockk<Call>()
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } returns fakeResponse(
             200,
-            "<html>No CSRF here</html>",
+            "<html>No form here</html>",
             "https://play.google.com/apps/testing/com.example.app",
         )
 
         val result = service.enroll("com.example.app")
 
         assertTrue(result is EnrollmentResult.Error)
-        assertEquals("Could not extract CSRF token", (result as EnrollmentResult.Error).message)
+        verify(exactly = 0) { okHttpClient.newCall(match { it.method == "POST" }) }
     }
 
     @Test
@@ -202,7 +201,7 @@ class BetaEnrollmentServiceTest {
     fun `verification redirect elsewhere fails without signing out`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(302, "", BETA_URL, location = "https://play.google.com/store/apps/details?id=com.example.app"),
         )
@@ -216,7 +215,7 @@ class BetaEnrollmentServiceTest {
     fun `verification redirect to sign-in clears expired cookies`() = runTest {
         every { cookieStore.getCookies() } returns "expired_after_post"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(302, "", BETA_URL, location = SIGN_IN_URL),
         )
@@ -248,14 +247,14 @@ class BetaEnrollmentServiceTest {
     fun `enroll returns RateLimited when called twice in quick succession`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
 
-        val csrfHtml = """<div>CSRFToken: 'tok'</div>"""
+        val pageHtml = joinPage()
         val call = mockk<Call>()
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } returnsMany listOf(
-            fakeResponse(200, csrfHtml, "https://play.google.com/apps/testing/com.example.app"),
+            fakeResponse(200, pageHtml, "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "", "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "You are a tester", "https://play.google.com/apps/testing/com.example.app"),
-            // A fourth call would fetch the second action's CSRF token, but rate limiting fires first.
+            // A fourth call would fetch the second action's form, but rate limiting fires first.
         )
 
         service.enroll("com.example.app") // first call — sets lastActionTime
@@ -272,6 +271,7 @@ class BetaEnrollmentServiceTest {
         val verificationStarted = CompletableDeferred<Unit>()
         val releaseVerification = CountDownLatch(1)
         val originalGetCount = AtomicInteger()
+        val otherGetCount = AtomicInteger()
         every { okHttpClient.newCall(any()) } answers {
             val request = firstArg<Request>()
             mockk<Call> {
@@ -280,7 +280,7 @@ class BetaEnrollmentServiceTest {
                         ""
                     } else if (request.url.pathSegments.last() == "com.example.app") {
                         when (originalGetCount.incrementAndGet()) {
-                            1 -> "CSRFToken: 'tok'"
+                            1 -> joinPage()
 
                             2 -> {
                                 verificationStarted.complete(Unit)
@@ -288,10 +288,12 @@ class BetaEnrollmentServiceTest {
                                 "You are a tester"
                             }
 
-                            else -> "CSRFToken: 'tok' Become a tester"
+                            3 -> leavePage()
+
+                            else -> joinPage()
                         }
                     } else {
-                        "CSRFToken: 'tok' You are a tester"
+                        if (otherGetCount.incrementAndGet() == 1) joinPage("com.other.app") else "You are a tester"
                     }
                     fakeResponse(200, body, request.url.toString())
                 }
@@ -326,11 +328,12 @@ class BetaEnrollmentServiceTest {
             val request = firstArg<Request>()
             mockk<Call> {
                 every { execute() } answers {
-                    if (request.method == "GET" && getCount.incrementAndGet() == 1) {
+                    val get = if (request.method == "GET") getCount.incrementAndGet() else 0
+                    if (get == 1) {
                         pageStarted.complete(Unit)
                         check(releasePage.await(5, TimeUnit.SECONDS))
                     }
-                    fakeResponse(200, "CSRFToken: 'tok' Become a tester", request.url.toString())
+                    fakeResponse(200, if (get == 2) leavePage() else joinPage(), request.url.toString())
                 }
             }
         }
@@ -352,11 +355,11 @@ class BetaEnrollmentServiceTest {
     fun `leave returns Success on valid action`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
 
-        val csrfHtml = """CSRFToken: "leave-csrf-token" """
+        val pageHtml = leavePage()
         val call = mockk<Call>()
         every { okHttpClient.newCall(any()) } returns call
         every { call.execute() } returnsMany listOf(
-            fakeResponse(200, csrfHtml, "https://play.google.com/apps/testing/com.example.app"),
+            fakeResponse(200, pageHtml, "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "", "https://play.google.com/apps/testing/com.example.app"),
             fakeResponse(200, "Become a tester", "https://play.google.com/apps/testing/com.example.app"),
         )
@@ -367,31 +370,49 @@ class BetaEnrollmentServiceTest {
     }
 
     @Test
-    fun `enroll posts a JSON-encoded f dot req payload`() = runTest {
+    fun `enroll submits the page's own join form`() = runTest {
+        val post = sentPost(joinPage()) { service.enroll("com.example.app") }
+
+        assertEquals("$BETA_URL/join?hl=en-US", post.url.toString())
+        assertEquals("$BETA_URL?hl=en", post.header("Referer"))
+        val body = post.body as FormBody
+        assertEquals(listOf("token" to "a+b=&c"), (0 until body.size).map { body.name(it) to body.value(it) })
+    }
+
+    @Test
+    fun `leave submits the leave form and never the join form`() = runTest {
+        val post = sentPost(joinPage() + leavePage()) { service.leave("com.example.app") }
+
+        assertEquals("$BETA_URL/leave", post.url.newBuilder().query(null).build().toString())
+    }
+
+    /** The form is sent with the user's Google session, so a target that is not ours must not be used. */
+    @Test
+    fun `a form pointing anywhere else is never submitted`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
+        listOf(
+            "https://play.google.com.attacker.test/apps/testing/com.example.app/join",
+            "http://play.google.com/apps/testing/com.example.app/join",
+            "//attacker.test/apps/testing/com.example.app/join",
+            "/apps/testing/com.other.app/join",
+            "/apps/testing/com.example.app/join/../leave",
+        ).forEach { action ->
+            service = BetaEnrollmentService(okHttpClient, cookieStore, BetaHtmlParser())
+            responses(fakeResponse(200, joinPage(action = action), BETA_URL))
 
-        val csrfHtml = """<div>CSRFToken: 'tok'</div>"""
-        val call = mockk<Call>()
-        val sentRequests = mutableListOf<Request>()
-        every { okHttpClient.newCall(capture(sentRequests)) } returns call
-        every { call.execute() } returnsMany listOf(
-            fakeResponse(200, csrfHtml, "https://play.google.com/apps/testing/com.example.app"),
-            fakeResponse(200, "", "https://play.google.com/apps/testing/com.example.app"),
-            fakeResponse(200, "You are a tester", "https://play.google.com/apps/testing/com.example.app"),
-        )
+            assertTrue("submitted to $action", service.enroll("com.example.app") is EnrollmentResult.Error)
+        }
+        verify(exactly = 0) { okHttpClient.newCall(match { it.method == "POST" }) }
+    }
 
-        service.enroll("com.example.app")
+    @Test
+    fun `enrolling in a beta already joined on Play succeeds without another request`() = runTest {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        responses(fakeResponse(200, "You are a tester. ${leavePage()}", BETA_URL))
 
-        val actionBody = sentRequests.single { it.method == "POST" }.body as okhttp3.FormBody
-        val payload = (0 until actionBody.size)
-            .first { actionBody.name(it) == "f.req" }
-            .let { actionBody.value(it) }
+        assertEquals(EnrollmentResult.Success(BetaStatus.ENROLLED), service.enroll("com.example.app"))
 
-        // Structurally valid JSON — not a hand-interpolated string that only happens to escape.
-        val parsed = JSONArray(payload)
-        assertEquals(1, parsed.length())
-        assertEquals("com.example.app", parsed.getJSONArray(0).getString(0))
-        assertEquals("1", parsed.getJSONArray(0).getString(1))
+        verify(exactly = 1) { okHttpClient.newCall(any()) }
     }
 
     /**
@@ -405,7 +426,7 @@ class BetaEnrollmentServiceTest {
         val call = mockk<Call>()
         every { okHttpClient.newCall(capture(sentRequests)) } returns call
         every { call.execute() } returnsMany listOf(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "You are a tester", BETA_URL),
         )
@@ -414,7 +435,8 @@ class BetaEnrollmentServiceTest {
 
         assertEquals(listOf("GET", "POST", "GET"), sentRequests.map { it.method })
         sentRequests.forEach { request ->
-            assertEquals("$BETA_URL?hl=en", request.url.toString())
+            // The form's own target carries Play's spelling of the same language.
+            assertTrue(request.url.queryParameter("hl").orEmpty().startsWith("en"))
             assertEquals("en-US,en;q=0.9", request.header("Accept-Language"))
         }
     }
@@ -433,7 +455,7 @@ class BetaEnrollmentServiceTest {
         for (code in listOf(302, 303, 307, 308)) {
             service = BetaEnrollmentService(okHttpClient, cookieStore, BetaHtmlParser())
             responses(
-                fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+                fakeResponse(200, joinPage(), BETA_URL),
                 fakeResponse(code, "", BETA_URL, location = SIGN_IN_URL),
             )
 
@@ -443,9 +465,9 @@ class BetaEnrollmentServiceTest {
     }
 
     @Test
-    fun `GET sign-in HTML at the beta URL clears cookies before extracting CSRF`() = runTest {
+    fun `GET sign-in HTML at the beta URL clears cookies before reading its form`() = runTest {
         every { cookieStore.getCookies() } returns "expired_cookie"
-        responses(fakeResponse(200, "<title>Sign in - Google Accounts</title>CSRFToken: 'tok'", BETA_URL))
+        responses(fakeResponse(200, "<title>Sign in - Google Accounts</title>${joinPage()}", BETA_URL))
 
         assertEquals(EnrollmentResult.NoCookies, service.enroll("com.example.app"))
 
@@ -457,7 +479,7 @@ class BetaEnrollmentServiceTest {
     fun `POST sign-in HTML with HTTP 200 clears expired cookies`() = runTest {
         every { cookieStore.getCookies() } returns "expired_after_get"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "<input id='identifierId'>", BETA_URL),
         )
 
@@ -471,7 +493,7 @@ class BetaEnrollmentServiceTest {
     fun `same-page POST redirect succeeds only after verifying enrollment`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(302, "", BETA_URL, location = "/apps/testing/com.example.app"),
             fakeResponse(200, "You are a tester", BETA_URL),
         )
@@ -486,7 +508,7 @@ class BetaEnrollmentServiceTest {
     fun `unknown POST redirects are not followed with account cookies`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(302, "", BETA_URL, location = "https://play.google.com.attacker.test/apps/testing/com.example.app"),
         )
 
@@ -500,7 +522,7 @@ class BetaEnrollmentServiceTest {
     fun `successful POST cannot claim enrollment when verification still shows an open beta`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "Become a tester", BETA_URL),
         )
@@ -512,7 +534,7 @@ class BetaEnrollmentServiceTest {
     fun `successful POST cannot claim departure when verification still shows enrollment`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, leavePage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "You are a tester", BETA_URL),
         )
@@ -524,7 +546,7 @@ class BetaEnrollmentServiceTest {
     fun `unknown verification page cannot claim successful departure`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, leavePage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "Unexpected Play response", BETA_URL),
         )
@@ -536,7 +558,7 @@ class BetaEnrollmentServiceTest {
     fun `departure returns verified full state when the released slot is unavailable`() = runTest {
         every { cookieStore.getCookies() } returns "valid_cookie"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, leavePage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "Beta program is full", BETA_URL),
         )
@@ -548,7 +570,7 @@ class BetaEnrollmentServiceTest {
     fun `verification sign-in page clears expired cookies after an accepted POST`() = runTest {
         every { cookieStore.getCookies() } returns "expired_after_post"
         responses(
-            fakeResponse(200, "CSRFToken: 'tok'", BETA_URL),
+            fakeResponse(200, joinPage(), BETA_URL),
             fakeResponse(200, "", BETA_URL),
             fakeResponse(200, "<title>Sign in - Google Accounts</title>", BETA_URL),
         )
@@ -556,6 +578,26 @@ class BetaEnrollmentServiceTest {
         assertEquals(EnrollmentResult.NoCookies, service.enroll("com.example.app"))
 
         coVerify(exactly = 1) { cookieStore.clear() }
+    }
+
+    /** The join form as captured from Play on 2026-12-16, with a made-up token. */
+    private fun joinPage(packageName: String = "com.example.app", action: String = "/apps/testing/$packageName/join?hl=en-US") =
+        """<form method="POST" action="$action" class="joinForm"><input type="hidden" name="token" """ +
+            """value="a+b=&amp;c"><input type="submit" class="action" value="Become a tester"></form>"""
+
+    /** ASSUMED from the join form, not captured. */
+    private fun leavePage(packageName: String = "com.example.app") =
+        """<form method="POST" action="/apps/testing/$packageName/leave?hl=en-US" class="leaveForm"><input type="hidden" """ +
+            """name="token" value="tok"><input type="submit" class="action" value="Leave the program"></form>"""
+
+    private suspend fun sentPost(page: String, action: suspend () -> EnrollmentResult): Request {
+        every { cookieStore.getCookies() } returns "valid_cookie"
+        val sent = mutableListOf<Request>()
+        val call = mockk<Call>()
+        every { okHttpClient.newCall(capture(sent)) } returns call
+        every { call.execute() } returnsMany listOf(page, "", "").map { fakeResponse(200, it, BETA_URL) }
+        action()
+        return sent.single { it.method == "POST" }
     }
 
     private fun responses(vararg responses: Response) {

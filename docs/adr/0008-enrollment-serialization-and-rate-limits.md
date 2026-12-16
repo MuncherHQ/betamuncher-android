@@ -12,6 +12,10 @@
 > English, and "Enroll all" is offered only while in-app enrollment is on. The decision is
 > unchanged.
 
+> **Amended 2026-12-16:** The POST now submits the form on the page. The earlier `f.req` payload and
+> `X-CSRFToken` header were never observed on Play and could not work. The mutex and rate-limit
+> decision is unchanged.
+
 ## Context
 
 Enrollment is the app's only *write* against Google Play, and it has three concurrent callers: a
@@ -46,8 +50,9 @@ Guard only the **rate-limit reservation** with the mutex; run the network round-
   once independent literals in three files, which meant raising the service limit alone turned
   every batch enrollment into a cascade of rate-limit failures. Callers must never reintroduce a
   local copy.
-- Enrollment is a two-step CSRF flow: `GET /apps/testing/{package}` → extract token → POST with
-  `X-CSRFToken`, followed by a verification GET that must show the requested state. All of them use
+- Enrollment is a two-step form flow: `GET /apps/testing/{package}` → find the page's own join or
+  leave form (`BetaActionForms`) → POST its hidden fields to its action, followed by a verification
+  GET that must show the requested state. All of them use
   the same `followRedirects(false)` client and derive from one English-pinned page request (`hl=en`
   plus `Accept-Language`), because verification parses the page. Session expiry surfaces as a
   redirect rather than being followed into a sign-in page, but **only Google sign-in ends the
