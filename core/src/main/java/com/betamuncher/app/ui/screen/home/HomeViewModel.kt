@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.betamuncher.app.data.local.EnrollmentHistoryStore
+import com.betamuncher.app.data.local.PreferenceDefaults
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
@@ -127,7 +128,7 @@ class HomeViewModel @Inject constructor(
     val enrollAllProgress: StateFlow<RefreshProgress?> = _enrollAllProgress.asStateFlow()
 
     // Fix 15: In-app enrollment preference exposed from ViewModel
-    private val _inAppEnrollmentEnabled = MutableStateFlow(false)
+    private val _inAppEnrollmentEnabled = MutableStateFlow(PreferenceDefaults.IN_APP_ENROLLMENT)
     val inAppEnrollmentEnabled: StateFlow<Boolean> = _inAppEnrollmentEnabled.asStateFlow()
 
     private val _notificationsEnabled = MutableStateFlow(true)

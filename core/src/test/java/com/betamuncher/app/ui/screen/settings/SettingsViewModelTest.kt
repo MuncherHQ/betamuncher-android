@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.betamuncher.app.data.local.PreferencesKeys
 import com.betamuncher.app.data.repository.SessionRepository
+import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationManager
 import com.betamuncher.app.util.AnalyticsManager
@@ -90,6 +91,17 @@ class SettingsViewModelTest {
     fun tearDown() {
         Dispatchers.resetMain()
         dataStoreScope.cancel()
+    }
+
+    @Test
+    fun `in-app enrollment is on until the user turns it off and auto-enroll is not`() = runTest {
+        val preferences = UserPreferencesRepository(dataStore)
+        assertTrue(preferences.inAppEnrollmentEnabled.first())
+        assertFalse(viewModel().state.first().autoEnrollEnabled)
+
+        dataStore.edit { it[PreferencesKeys.IN_APP_ENROLLMENT] = false }
+
+        assertFalse(preferences.inAppEnrollmentEnabled.first())
     }
 
     @Test

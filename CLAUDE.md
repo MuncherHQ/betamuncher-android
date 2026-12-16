@@ -290,7 +290,7 @@ status via `recordEnrollmentStatus` and is recorded in `EnrollmentHistoryStore` 
 never triggers a rescan — Room updates the row.
 `enrollAll` derives its inter-package delay from `BetaEnrollmentService.MIN_ACTION_SPACING_MS` and
 retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008). "Enroll all"
-is offered only while in-app enrollment is on, in list and grid views alike; with it off, the
+is offered only while in-app enrollment is on (the default), in list and grid views alike; with it off, the
 button used to open one Play page per open beta back to back.
 
 **Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync, including
