@@ -14,6 +14,8 @@ internal data class BetaActionForm(val action: HttpUrl, val fields: List<Pair<St
  * </form>
  * ```
  *
+ * The leave form, captured the same day, differs only in its `/leave` action, class and button.
+ *
  * Every hidden field is sent back as the page gave it, so nothing here needs to know what the token
  * means. The target is matched exactly, because the request carries the user's Google session: only
  * this package's own action on the host that served the page is accepted.

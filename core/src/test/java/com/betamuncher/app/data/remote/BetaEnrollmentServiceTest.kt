@@ -585,10 +585,10 @@ class BetaEnrollmentServiceTest {
         """<form method="POST" action="$action" class="joinForm"><input type="hidden" name="token" """ +
             """value="a+b=&amp;c"><input type="submit" class="action" value="Become a tester"></form>"""
 
-    /** ASSUMED from the join form, not captured. */
+    /** The leave form as captured from Play on 2026-12-16, with a made-up token. */
     private fun leavePage(packageName: String = "com.example.app") =
         """<form method="POST" action="/apps/testing/$packageName/leave?hl=en-US" class="leaveForm"><input type="hidden" """ +
-            """name="token" value="tok"><input type="submit" class="action" value="Leave the program"></form>"""
+            """name="token" value="tok"><input type="submit" value="Leave the program"></form>"""
 
     private suspend fun sentPost(page: String, action: suspend () -> EnrollmentResult): Request {
         every { cookieStore.getCookies() } returns "valid_cookie"
