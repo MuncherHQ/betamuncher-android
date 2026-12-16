@@ -40,7 +40,8 @@ domains.
   embedded, and `PlayHttpConstants.USER_AGENT` carries no WebView markers. If sign-in starts failing
   with "This browser or app may not be secure", look there first.
 - A new Google country domain needs an allowlist update. Until then, sign-in in that country can stop
-  at a refused redirect; the "Finished signing in? Continue" button still gets past it.
+  at a refused redirect. If that shows the blocked-page screen, the "Finished signing in? Continue"
+  button is hidden and its only way on is to start sign-in again, so the allowlist is the fix.
 - Any change to the start page needs a real sign-in on a device before release. CI cannot do it, and
   skipping it is how 0.1.0 shipped with a sign-in that could not finish.
 
