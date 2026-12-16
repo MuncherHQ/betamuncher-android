@@ -3,7 +3,7 @@ BetaMuncher checks the apps installed on your phone and shows which of them run 
 <b>What it does</b>
 • Scans your installed apps, including preinstalled apps that Play keeps updated, and shows each one as open, enrolled, full, unavailable or not running a beta
 • Search, filter by status, sort, and switch between list and grid views
-• Opens an app's beta page so you can join or leave in one tap; optional in-app enrollment, including "enroll all"
+• Join or leave a beta without opening a browser, or enroll in every open beta at once; you can use the app's Google Play page instead if you prefer
 • Wishlist: watch betas for apps you have not installed, by package name or a pasted Play link
 • Notifications when a full beta opens new slots, with optional automatic enrollment (off by default)
 • Enrollment history, a hide list, and a per-app log of beta version changes

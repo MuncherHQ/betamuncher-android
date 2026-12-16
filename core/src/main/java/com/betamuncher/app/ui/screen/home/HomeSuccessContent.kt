@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.app.data.model.AppWithBeta
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.ui.component.AppBetaCard
@@ -62,7 +63,9 @@ internal fun SuccessContent(
 
     // Batch enrollment is an in-app action only. Without in-app enrollment each row already links
     // to its own Play page, and a batch could only open one Play page per open beta, all at once.
-    val enrollAllPackages = if (inAppEnrollmentEnabled) {
+    // While a batch runs, the progress bar above the list replaces the button.
+    val enrollAllProgress by viewModel.enrollAllProgress.collectAsStateWithLifecycle()
+    val enrollAllPackages = if (inAppEnrollmentEnabled && enrollAllProgress == null) {
         filteredApps.filter { it.status == BetaStatus.OPEN }.map { it.packageName }
     } else {
         emptyList()

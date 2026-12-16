@@ -42,6 +42,9 @@ object PreferencesKeys {
  * here, next to the keys it belongs to.
  */
 object PreferenceDefaults {
+    /** Enroll and leave without opening the browser. Auto-enroll is separate and stays opt-in. */
+    const val IN_APP_ENROLLMENT = true
+
     const val NOTIFICATIONS_ENABLED = true
     const val CHECK_INTERVAL_HOURS = 12L
 }

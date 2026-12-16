@@ -341,11 +341,14 @@ class HomeViewModelTest {
 
         assertEquals(
             listOf(
-                UiMessage.Resource(R.string.home_message_enrolled),
-                UiMessage.Resource(R.string.home_message_left),
+                UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("com.visible")),
+                UiMessage.Resource(R.string.home_message_left_open, listOf("com.visible")),
                 UiMessage.Resource(R.string.home_message_rate_limited),
-                // Service errors arrive already worded and are relayed as they are.
-                UiMessage.Plain("Play said no"),
+                // A failed in-app action always offers the Play page as the way to finish by hand.
+                UiMessage.WithPlayPage(
+                    UiMessage.Resource(R.string.home_message_batch_error, listOf("com.visible", "Play said no")),
+                    "com.visible",
+                ),
             ),
             messages,
         )
@@ -372,6 +375,37 @@ class HomeViewModelTest {
             ),
             messages,
         )
+    }
+
+    @Test
+    fun `enroll all reports progress until the last app is done`() = runTest {
+        coEvery { enrollment.enroll(any()) } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
+        val vm = createViewModel()
+        advanceUntilIdle()
+        val progress = mutableListOf<RefreshProgress?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.enrollAllProgress.toList(progress) }
+
+        vm.enrollAll(listOf("com.first", "com.second"))
+        runCurrent()
+        vm.enrollAll(listOf("com.first", "com.second"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(null, RefreshProgress(0, 2), RefreshProgress(1, 2)), progress.take(3))
+        assertNull(vm.enrollAllProgress.value)
+        coVerify(exactly = 1) { enrollment.enroll("com.first") }
+        coVerify(exactly = 1) { enrollment.enroll("com.second") }
+    }
+
+    @Test
+    fun `an expired session clears the enroll all progress`() = runTest {
+        coEvery { enrollment.enroll("com.first") } returns EnrollmentResult.NoCookies
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.enrollAll(listOf("com.first", "com.later"))
+        advanceUntilIdle()
+
+        assertNull(vm.enrollAllProgress.value)
     }
 
     @Test

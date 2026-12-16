@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Science
@@ -148,14 +149,15 @@ fun SettingsScreen(
                 summary = stringResource(R.string.settings_hidden_apps_summary),
             )
 
-            // In-app enrollment (experimental). Governs whether "Enroll all" uses the in-app
-            // path or opens each Play page in the browser.
+            // The manual fallback for when Google changes the page that in-app enrollment reads.
+            // The stored preference is the opposite, "enroll in the app", so a saved choice keeps
+            // its meaning.
             SettingsSwitchRow(
-                icon = Icons.Outlined.Science,
-                title = stringResource(R.string.settings_in_app_enrollment_title),
-                summary = stringResource(R.string.settings_in_app_enrollment_summary),
-                checked = state.inAppEnrollmentEnabled,
-                onCheckedChange = { viewModel.setInAppEnrollmentEnabled(it) },
+                icon = Icons.Outlined.OpenInBrowser,
+                title = stringResource(R.string.settings_enroll_in_browser_title),
+                summary = stringResource(R.string.settings_enroll_in_browser_summary),
+                checked = !state.inAppEnrollmentEnabled,
+                onCheckedChange = { viewModel.setInAppEnrollmentEnabled(!it) },
             )
 
             SettingsSwitchRow(

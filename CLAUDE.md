@@ -262,7 +262,8 @@ rechecks that one package on return (`BetaRepository.recheck`, no cache, no `syn
   the normal rate-limit window. Cancellation releases the reservation and prevents later POSTs.
 - `RATE_LIMIT_MS = 5s` → `EnrollmentResult.RateLimited`. `MIN_ACTION_SPACING_MS` and
   `RATE_LIMIT_RETRY_BACKOFF_MS` are **derived from it** — callers must never hold a second copy
-- CSRF two-step: fetch page → extract token → POST with `X-CSRFToken`. The page URL and headers are
+- Two-step: fetch page → find its own join or leave form (`BetaActionForms`) → POST the form's hidden
+  fields to its action, which must be exactly this package's `/join` or `/leave` on Play. The page URL and headers are
   pinned to English like `BetaChecker`'s, and the POST and verification GET inherit them
 - Only Google sign-in (a `PlayRedirects.isSignIn` redirect or final URL, or a sign-in page) →
   clear cookies → `EnrollmentResult.NoCookies`. Any other redirect on the page or verification GET
@@ -298,6 +299,9 @@ never triggers a rescan — Room updates the row.
 retries once on `RateLimited` — never hardcode a second copy of that window (ADR-0008). "Enroll all"
 is offered only while in-app enrollment is on, in list and grid views alike; with it off, the
 button used to open one Play page per open beta back to back.
+In-app enrollment is the default; Settings shows its opposite, "Join and leave in browser". It reads a
+page Google can change at any time, so a failed single action is sent as `UiMessage.WithPlayPage`, whose
+snackbar button opens the app's Play page. Keep that way out on any new in-app action.
 
 **Background sync** (`BetaSyncWorker` + `SyncScheduler`): WorkManager periodic sync, including
 wishlist sync and auto-enroll. This is the **single** auto-enroll path — ADR-0012 deleted the

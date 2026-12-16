@@ -16,7 +16,6 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import org.json.JSONArray
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Named
@@ -110,7 +109,7 @@ class BetaEnrollmentService internal constructor(
     }
 
     private suspend fun performNetworkAction(packageName: String, cookies: String, enroll: Boolean): EnrollmentResult {
-        // Step 1: Fetch the beta page to extract CSRF token.
+        // Step 1: Fetch the beta page to read its join or leave form.
         // The action POST and the verification GET are both derived from this request, so they
         // inherit its English-pinned URL and Accept-Language header with it.
         val pageRequest = Request.Builder()
@@ -139,26 +138,28 @@ class BetaEnrollmentService internal constructor(
             cookieStore.clear()
             EnrollmentResult.NoCookies
         } else {
-            val csrfToken = extractCsrfToken(pageBody)
-            if (csrfToken == null) {
-                EnrollmentResult.Error("Could not extract CSRF token")
+            val form = BetaActionForms.find(pageBody, pageRequest.url, enroll)
+            if (form == null) {
+                // No form to submit is expected when the user already did this on Play itself.
+                requestedStatus(pageBody, enroll)?.let { EnrollmentResult.Success(it) }
+                    ?: EnrollmentResult.Error(NO_FORM_MESSAGE)
             } else {
-                submitAction(pageRequest, packageName, csrfToken, enroll) ?: verifyAction(pageRequest, enroll)
+                submitAction(pageRequest, form) ?: verifyAction(pageRequest, enroll)
             }
         }
     }
 
-    private suspend fun submitAction(pageRequest: Request, packageName: String, csrfToken: String, enroll: Boolean): EnrollmentResult? {
+    private suspend fun submitAction(pageRequest: Request, form: BetaActionForm): EnrollmentResult? {
         currentCoroutineContext().ensureActive()
-        // Step 2: Submit enrollment/leave action with the same URL, cookies, and User-Agent.
-        val actionValue = if (enroll) "1" else "0"
+        // Step 2: Submit the page's own form the way a browser would, with the same cookies and
+        // User-Agent.
         val formBody = FormBody.Builder()
-            .add("f.req", buildActionPayload(packageName, actionValue))
+            .apply { form.fields.forEach { (name, value) -> add(name, value) } }
             .build()
         val actionRequest = pageRequest.newBuilder()
-            .header("X-Same-Domain", "1")
-            .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
-            .header("X-CSRFToken", csrfToken)
+            .url(form.action)
+            .header("Origin", "https://play.google.com")
+            .header("Referer", pageRequest.url.toString())
             .post(formBody)
             .build()
 
@@ -201,17 +202,17 @@ class BetaEnrollmentService internal constructor(
                 cookieStore.clear()
                 return EnrollmentResult.NoCookies
             }
-            val status = parser.parse(body)
-            val verified = if (enroll) {
-                status == BetaStatus.ENROLLED
-            } else {
-                status == BetaStatus.OPEN || status == BetaStatus.FULL || status == BetaStatus.NONE
-            }
-            if (verified) {
-                EnrollmentResult.Success(status)
-            } else {
-                EnrollmentResult.Error("Could not verify beta ${if (enroll) "enrollment" else "departure"}")
-            }
+            requestedStatus(body, enroll)?.let { EnrollmentResult.Success(it) }
+                ?: EnrollmentResult.Error("Could not verify beta ${if (enroll) "enrollment" else "departure"}")
+        }
+    }
+
+    /** The status [html] shows when it is already what the action asks for, else null. */
+    private fun requestedStatus(html: String, enroll: Boolean): BetaStatus? = parser.parse(html).takeIf { status ->
+        if (enroll) {
+            status == BetaStatus.ENROLLED
+        } else {
+            status == BetaStatus.OPEN || status == BetaStatus.FULL || status == BetaStatus.NONE
         }
     }
 
@@ -225,8 +226,6 @@ class BetaEnrollmentService internal constructor(
         cookieStore.clear()
         return EnrollmentResult.NoCookies
     }
-
-    private fun extractCsrfToken(html: String): String? = CSRF_REGEX.find(html)?.groupValues?.get(1)
 
     /**
      * The testing page this service acts on — the only place it is built. Assembled with
@@ -249,17 +248,6 @@ class BetaEnrollmentService internal constructor(
             redirect.port == page.port && redirect.encodedPath == page.encodedPath
     }
 
-    /**
-     * Build the `f.req` payload as `[["<package>","<action>"]]`.
-     *
-     * Built with [JSONArray] rather than string interpolation so the escaping is explicit. The
-     * previous interpolated form happened to be safe only because [PackageNameValidator] rejects
-     * `"` and `\`; relying on a validator elsewhere for injection safety here is not a guarantee.
-     */
-    private fun buildActionPayload(packageName: String, action: String): String = JSONArray()
-        .put(JSONArray().put(packageName).put(action))
-        .toString()
-
     companion object {
         /**
          * Minimum gap between any two enroll/leave actions, enforced here because this service is
@@ -281,7 +269,9 @@ class BetaEnrollmentService internal constructor(
          * caller's own spacing has already failed at this point.
          */
         const val RATE_LIMIT_RETRY_BACKOFF_MS = RATE_LIMIT_MS + 500L
-        private val CSRF_REGEX = Regex("""CSRFToken['":\s]+['"]([^'"]+)['"]""")
+
+        private const val NO_FORM_MESSAGE =
+            "couldn't find this option on Google Play"
 
         /** Hard ceiling on how much of a Play response is buffered (2 MiB). */
         private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
