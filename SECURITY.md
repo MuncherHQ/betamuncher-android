@@ -56,10 +56,11 @@ cookies to the *browser's* cookie jar, and `PlayCookieHelper` can only read
 Tab login path shipped once and could never complete a sign-in; it was removed rather than left as a
 dead step that trained users to authenticate twice. **Do not reintroduce it.**
 
-**Why not OAuth or `ServiceLogin`.** Google refuses its OAuth authorization endpoint and
-`ServiceLogin` inside embedded WebViews (`disallowed_useragent`, enforced from 2021-09-30 and
-tightened 2023-07-24). Sign-in starts at `accounts.google.com/EmbeddedSetup`, the interactive
-surface Android's own device provisioning uses, which is not an OAuth endpoint.
+**Why not OAuth or `EmbeddedSetup`.** Google refuses its OAuth authorization endpoint inside embedded
+WebViews (`disallowed_useragent`, enforced from 2021-09-30 and tightened 2023-07-24).
+`accounts.google.com/EmbeddedSetup`, the surface Android's device provisioning uses, loads but never
+creates a web session. Sign-in therefore starts at a neutral Play account page, which redirects to
+Google's ordinary web sign-in and back ([ADR-0015](docs/adr/0015-login-starts-on-the-play-proof-page.md)).
 
 **The landing page must never be a Play beta page.** It was `/apps/testing/com.google.android.gms`
 once. That page renders a live "become a tester" button, so a user who only wanted to sign in could
@@ -74,7 +75,8 @@ Mitigations on the WebView itself:
   credential prompt.
 - **Allowlist is https-only and Google-owned**, matched as `host == domain || host.endsWith(".$domain")`.
   The suffix form rejects `accounts.google.com.evil.tld`; userinfo is stripped when parsing hosts, so
-  `https://accounts.google.com@evil.tld` is correctly read as `evil.tld`.
+  `https://accounts.google.com@evil.tld` is correctly read as `evil.tld`. Google's country domains are
+  listed one by one from the list Google publishes, never matched as `google.*`.
 - **A fixed, non-dismissible origin bar** sits above the WebView. The view is chromeless and collects
   a Google password, so the user always has somewhere to read the origin they are typing into.
 - **File and content access denied** (`allowFileAccess`, `allowContentAccess`, and both

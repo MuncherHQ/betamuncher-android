@@ -3,24 +3,6 @@ package com.betamuncher.app.ui.screen.login
 import com.betamuncher.app.data.remote.BetaHtmlParser
 
 /**
- * Where sign-in starts.
- *
- * This is **not** an OAuth endpoint and **not** `ServiceLogin`. Google blocks its OAuth
- * authorization endpoint in embedded WebViews (`disallowed_useragent`, enforced since 2021 and
- * tightened in 2023), so any `accounts.google.com/o/oauth2/...` or `ServiceLogin?service=...`
- * landing would be refused outright. `EmbeddedSetup` is the interactive sign-in surface Android's
- * own device provisioning uses; it is the one flow that still completes inside a WebView, and it is
- * what microG and Aurora Store depend on for exactly this reason.
- *
- * It also must not be a `play.google.com/apps/testing/<pkg>` page. That was the previous landing
- * and it collided with beta detection two ways: the page renders the very "become a tester" /
- * "testing program" copy [BetaHtmlParser] exists to interpret, and it put a live enroll button for
- * Google Play Services in front of a user who was only trying to sign in.
- * See `docs/adr/0013-login-lands-off-the-beta-surface.md`.
- */
-internal const val LOGIN_START_URL = "https://accounts.google.com/EmbeddedSetup"
-
-/**
  * Neutral Play page used to *prove* the harvested session actually authenticates against
  * play.google.com before login is declared complete. Deliberately not a beta page — it carries no
  * enroll button and none of the copy the parser keys on.
@@ -31,6 +13,21 @@ internal const val LOGIN_START_URL = "https://accounts.google.com/EmbeddedSetup"
  * `location.hostname`, and [loginUrlHost] stops at the path.
  */
 internal const val PLAY_VERIFY_URL = "https://play.google.com/store/account?hl=en"
+
+/**
+ * Where sign-in starts: the page that will prove the session. Signed out, Play redirects it to
+ * Google's ordinary web sign-in with a `continue` back here, so finishing sign-in lands on the proof
+ * page without the app having to notice that anything happened.
+ *
+ * It must not be `accounts.google.com/EmbeddedSetup`. That is Android's device-setup flow: it ends in
+ * a one-time `oauth_token` cookie for the caller to exchange and never creates a web session, so
+ * after "I agree" the page loads forever and no Google cookie this app can use ever appears.
+ *
+ * It also must not be a `play.google.com/apps/testing/<pkg>` page, which renders the very copy
+ * [BetaHtmlParser] exists to interpret and puts a live enroll button in front of a user who is only
+ * trying to sign in. See `docs/adr/0015-login-starts-on-the-play-proof-page.md`.
+ */
+internal const val LOGIN_START_URL = PLAY_VERIFY_URL
 
 /** Host that [PLAY_VERIFY_URL] must land on before a session is trusted. */
 internal const val PLAY_HOST = "play.google.com"
