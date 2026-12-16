@@ -1,5 +1,6 @@
 package com.betamuncher.app.ui.screen.home
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -81,7 +82,11 @@ internal fun LoadingContent(progress: RefreshProgress?, modifier: Modifier = Mod
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun RefreshProgressBar(progress: RefreshProgress, modifier: Modifier = Modifier) {
+internal fun RefreshProgressBar(
+    progress: RefreshProgress,
+    modifier: Modifier = Modifier,
+    @StringRes label: Int = R.string.home_refresh_progress,
+) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.fraction,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
@@ -108,7 +113,7 @@ internal fun RefreshProgressBar(progress: RefreshProgress, modifier: Modifier = 
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = if (progress.total > 0) {
-                stringResource(R.string.home_refresh_progress, progress.checked, progress.total)
+                stringResource(label, progress.checked, progress.total)
             } else {
                 stringResource(R.string.home_loading_preparing)
             },

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.betamuncher.core.R
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -40,6 +41,7 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val refreshProgress by viewModel.refreshProgress.collectAsStateWithLifecycle()
+    val enrollAllProgress by viewModel.enrollAllProgress.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -102,6 +104,7 @@ fun HomeScreen(
                 // A rescan reports progress here and leaves the list in place, so the user keeps
                 // their scroll position while Room updates rows as the scan persists them.
                 refreshProgress?.let { RefreshProgressBar(progress = it) }
+                enrollAllProgress?.let { RefreshProgressBar(progress = it, label = R.string.home_enroll_all_progress) }
                 if (state.apps.isEmpty()) {
                     EmptyContent(modifier = Modifier.weight(1f))
                 } else {

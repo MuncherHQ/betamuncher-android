@@ -122,6 +122,10 @@ class HomeViewModel @Inject constructor(
     private val _enrollingPackages = MutableStateFlow<Set<String>>(emptySet())
     val enrollingPackages: StateFlow<Set<String>> = _enrollingPackages.asStateFlow()
 
+    /** Non-null while "Enroll all" runs. It takes over 5 s per app, so it needs more than row spinners. */
+    private val _enrollAllProgress = MutableStateFlow<RefreshProgress?>(null)
+    val enrollAllProgress: StateFlow<RefreshProgress?> = _enrollAllProgress.asStateFlow()
+
     // Fix 15: In-app enrollment preference exposed from ViewModel
     private val _inAppEnrollmentEnabled = MutableStateFlow(false)
     val inAppEnrollmentEnabled: StateFlow<Boolean> = _inAppEnrollmentEnabled.asStateFlow()
@@ -321,7 +325,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.enroll(packageName)
                 coroutineContext.ensureActive()
-                publishOutcome(packageName, result, singleEnrollOutcome)
+                publishOutcome(packageName, result, singleEnrollOutcome(displayName(packageName)))
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -335,7 +339,7 @@ class HomeViewModel @Inject constructor(
             try {
                 val result = enrollmentService.leave(packageName)
                 coroutineContext.ensureActive()
-                publishOutcome(packageName, result, leaveOutcome)
+                publishOutcome(packageName, result, leaveOutcome(displayName(packageName)))
             } finally {
                 _enrollingPackages.update { it - packageName }
             }
@@ -344,32 +348,41 @@ class HomeViewModel @Inject constructor(
 
     fun enrollAll(packages: List<String>) {
         launchEnrollment {
-            for (packageName in packages) {
-                if (packageName in _enrollingPackages.value) continue
-                _enrollingPackages.update { it + packageName }
-                try {
-                    val first = enrollmentService.enroll(packageName)
-                    coroutineContext.ensureActive()
-                    val retried = first is EnrollmentResult.RateLimited
-                    val result = if (retried) {
-                        // Shouldn't happen given the inter-package spacing below, but retry once
-                        // as a safety net against clock granularity.
-                        delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
-                        val retry = enrollmentService.enroll(packageName)
-                        coroutineContext.ensureActive()
-                        retry
-                    } else {
-                        first
+            // One batch at a time: a second would only compete with the first for the rate limit.
+            if (!_enrollAllProgress.compareAndSet(null, RefreshProgress(checked = 0, total = packages.size))) return@launchEnrollment
+            try {
+                for ((index, packageName) in packages.withIndex()) {
+                    if (packageName !in _enrollingPackages.value) {
+                        if (!enrollInBatch(packageName)) return@launchEnrollment
+                        // Derived from the service's own rate limit — never hardcode a second copy.
+                        if (index < packages.lastIndex) delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
                     }
-                    if (!publishOutcome(packageName, result, batchEnrollOutcome(displayName(packageName), retried))) {
-                        return@launchEnrollment
-                    }
-                } finally {
-                    _enrollingPackages.update { it - packageName }
+                    _enrollAllProgress.value = RefreshProgress(checked = index + 1, total = packages.size)
                 }
-                // Derived from the service's own rate limit — never hardcode a second copy.
-                delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS)
+            } finally {
+                _enrollAllProgress.value = null
             }
+        }
+    }
+
+    /** Enrolls one app of a batch. Returns false when the session expired and the batch must stop. */
+    private suspend fun enrollInBatch(packageName: String): Boolean {
+        _enrollingPackages.update { it + packageName }
+        try {
+            val first = enrollmentService.enroll(packageName)
+            currentCoroutineContext().ensureActive()
+            val retried = first is EnrollmentResult.RateLimited
+            val result = if (retried) {
+                // Shouldn't happen given the inter-package spacing, but retry once as a safety net
+                // against clock granularity.
+                delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
+                enrollmentService.enroll(packageName).also { currentCoroutineContext().ensureActive() }
+            } else {
+                first
+            }
+            return publishOutcome(packageName, result, batchEnrollOutcome(displayName(packageName), retried))
+        } finally {
+            _enrollingPackages.update { it - packageName }
         }
     }
 
@@ -387,7 +400,7 @@ class HomeViewModel @Inject constructor(
                 // The history screen lists the betas joined from inside the app, and that has to
                 // include the ones the user joined (or left) by hand, not only auto-enroll's.
                 enrollmentHistoryStore.record(packageName, displayName(packageName), outcome.historyStatus, EnrollmentSource.MANUAL)
-                _messages.send(outcome.success)
+                _messages.send(outcome.success(result.status))
                 // Anonymous by design, like every event here; see hideApp.
                 analyticsManager.capture(outcome.analyticsEvent)
             }
@@ -460,23 +473,32 @@ class HomeViewModel @Inject constructor(
 private class OutcomeSpec(
     val analyticsEvent: String,
     val historyStatus: EnrollmentStatus,
-    val success: UiMessage,
+    val success: (BetaStatus) -> UiMessage,
     val error: (String) -> UiMessage,
     val rateLimited: UiMessage,
 )
 
-private val singleEnrollOutcome = OutcomeSpec(
+// Messages name the app: the list is sorted by status, so a changed row moves away from where the
+// user tapped and the next app takes its place, which reads as "nothing happened".
+private fun singleEnrollOutcome(appName: String) = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
     historyStatus = EnrollmentStatus.ENROLLED,
-    success = UiMessage.Resource(R.string.home_message_enrolled),
+    success = { UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)) },
     error = { UiMessage.Plain(it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
 
-private val leaveOutcome = OutcomeSpec(
+private fun leaveOutcome(appName: String) = OutcomeSpec(
     analyticsEvent = "beta_left",
     historyStatus = EnrollmentStatus.LEFT,
-    success = UiMessage.Resource(R.string.home_message_left),
+    success = { status ->
+        val message = when (status) {
+            BetaStatus.OPEN -> R.string.home_message_left_open
+            BetaStatus.FULL -> R.string.home_message_left_full
+            else -> R.string.home_message_left
+        }
+        UiMessage.Resource(message, listOf(appName))
+    },
     error = { UiMessage.Plain(it) },
     rateLimited = UiMessage.Resource(R.string.home_message_rate_limited),
 )
@@ -485,7 +507,7 @@ private val leaveOutcome = OutcomeSpec(
 private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
     analyticsEvent = "beta_enrolled",
     historyStatus = EnrollmentStatus.ENROLLED,
-    success = UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)),
+    success = { UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(appName)) },
     error = { message ->
         if (retried) {
             UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName))

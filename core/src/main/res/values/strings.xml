@@ -71,6 +71,8 @@
     <string name="home_loading_checking">Checking beta programs\u2026</string>
     <string name="home_loading_apps_count">%1$d of %2$d apps</string>
     <string name="home_loading_preparing">Preparing\u2026</string>
+    <!-- Shown above the list while "Enroll all" runs; %1$d of %2$d apps handled so far -->
+    <string name="home_enroll_all_progress">Enrolling: %1$d of %2$d apps done</string>
     <!-- Shown above the list while a rescan runs; %1$d of %2$d apps checked so far -->
     <string name="home_refresh_progress">Checking %1$d of %2$d apps\u2026</string>
 
@@ -83,12 +85,14 @@
     <string name="home_error_check_failed">Failed to check betas</string>
 
     <!-- Home Screen - Snackbar messages -->
-    <string name="home_message_enrolled">Enrolled in beta</string>
-    <string name="home_message_left">Left beta program</string>
+    <!-- %1$s: the app's display name. "Open" and "Full" match status_open and status_full -->
+    <string name="home_message_left_open">Left the %1$s beta. It\u2019s now Open.</string>
+    <string name="home_message_left_full">Left the %1$s beta. It\u2019s now Full.</string>
+    <string name="home_message_left">Left the %1$s beta</string>
     <string name="home_message_rate_limited">Please wait a few seconds between actions</string>
     <string name="home_message_auth_required">Authentication required</string>
     <!-- %1$s: the app's display name -->
-    <string name="home_message_batch_enrolled">Enrolled in %1$s</string>
+    <string name="home_message_batch_enrolled">Enrolled in the %1$s beta</string>
     <!-- %1$s: the app's display name; %2$s: the error reported for it -->
     <string name="home_message_batch_error">%1$s: %2$s</string>
     <!-- %1$s: the app's display name -->
