@@ -46,8 +46,9 @@ Each record is a numbered Markdown file using a lightweight MADR structure:
 | [0010](0010-platform-baseline-and-release-shrinking.md) | minSdk 26 baseline and R8 on release builds | Accepted |
 | [0011](0011-webview-as-sole-login-surface.md) | WebView is the only login surface | Accepted |
 | [0012](0012-retire-the-paywall.md) | Retire the paywall; flavors are distribution channels, not tiers | Accepted — amended by 0014 |
-| [0013](0013-login-lands-off-the-beta-surface.md) | Login lands off the beta surface and proves the session before trusting it | Accepted |
+| [0013](0013-login-lands-off-the-beta-surface.md) | Login lands off the beta surface and proves the session before trusting it | Accepted — amended by 0015 |
 | [0014](0014-funding-links-are-fdroid-only.md) | External funding links ship on F-Droid only | Accepted |
+| [0015](0015-login-starts-on-the-play-proof-page.md) | Login starts on the Play proof page, not EmbeddedSetup | Accepted |
 
 ## Decisions documented elsewhere
 
