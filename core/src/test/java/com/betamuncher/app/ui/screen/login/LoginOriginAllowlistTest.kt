@@ -31,6 +31,21 @@ class LoginOriginAllowlistTest {
     }
 
     @Test
+    fun `allows the country domains google sets sign-in cookies on`() {
+        // Sign-in ends with a main-frame SetSID redirect through the account's country domain. Only
+        // google.co.uk and google.co.in were listed, so it was refused everywhere else.
+        listOf(
+            "accounts.google.com.tr",
+            "accounts.google.de",
+            "accounts.google.co.jp",
+            "accounts.google.com.br",
+            "google.fr",
+        ).forEach { host ->
+            assertTrue("expected $host to be allowed", isAllowedLoginHost(host))
+        }
+    }
+
+    @Test
     fun `allows the apex domains themselves`() {
         // A bare endsWith(".google.com") test rejects these, which breaks legitimate consent and
         // interstitial hops through the apex.
@@ -48,7 +63,10 @@ class LoginOriginAllowlistTest {
             "youtube.com.attacker.net",
             "notgoogle.com",
             "evilgoogle.com",
-            "google.com.br",
+            "google.com.tr.evil.tld",
+            "notgoogle.com.tr",
+            "google.evil.tld",
+            "google.tld",
             "xgstatic.com",
         ).forEach { host ->
             assertFalse("expected $host to be rejected", isAllowedLoginHost(host))

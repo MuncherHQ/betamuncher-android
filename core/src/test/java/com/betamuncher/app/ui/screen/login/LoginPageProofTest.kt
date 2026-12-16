@@ -18,7 +18,8 @@ import java.net.URI
  * check `BetaChecker` applies. These tests cover the decoding step that feeds the parser, plus the
  * URL invariants the reported bug violated.
  *
- * See `docs/adr/0013-login-lands-off-the-beta-surface.md`.
+ * See `docs/adr/0013-login-lands-off-the-beta-surface.md` and
+ * `docs/adr/0015-login-starts-on-the-play-proof-page.md`.
  */
 class LoginPageProofTest {
 
@@ -158,10 +159,13 @@ class LoginPageProofTest {
     }
 
     @Test
-    fun `login does not start on an endpoint google blocks in webviews`() {
-        // Google refuses its OAuth authorization endpoint and ServiceLogin inside embedded
-        // WebViews (disallowed_useragent). EmbeddedSetup is the flow that still completes.
+    fun `login starts on the page that proves the session`() {
+        // EmbeddedSetup was the start page in 0.1.0. It is Android's device-setup flow: it yields an
+        // oauth_token and no web session, so sign-in hung after "I agree". Starting on the proof page
+        // makes Google's own `continue` redirect bring the user back to it.
+        assertEquals(PLAY_VERIFY_URL, LOGIN_START_URL)
+        assertFalse(LOGIN_START_URL.contains("EmbeddedSetup"))
+        // Google refuses its OAuth authorization endpoint inside embedded WebViews.
         assertFalse(LOGIN_START_URL.contains("/o/oauth2/"))
-        assertFalse(LOGIN_START_URL.contains("ServiceLogin"))
     }
 }

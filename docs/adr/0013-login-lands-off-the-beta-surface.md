@@ -1,6 +1,7 @@
 # ADR-0013: Login lands off the beta surface and proves the session before trusting it
 
-**Status:** Accepted — refines [ADR-0011](0011-webview-as-sole-login-surface.md)
+**Status:** Accepted — refines [ADR-0011](0011-webview-as-sole-login-surface.md); amended by
+[ADR-0015](0015-login-starts-on-the-play-proof-page.md), which replaces the `EmbeddedSetup` start page
 
 > **Amended 2026-10-26:** `PLAY_VERIFY_URL` now asks for the English page (`?hl=en`), and the URLs,
 > page script and decoder moved from `LoginScreen.kt` to `LoginPageProof.kt`. The decision is

@@ -136,10 +136,13 @@ holding its `<TODO>` placeholder, so a placeholder cannot ship as a live link.
   removed in ADR-0011 because a Custom Tab writes cookies to the *browser's* jar and
   `PlayCookieHelper` can only read the app's WebView jar, so it could never complete a login.
   **Do not reintroduce a Custom Tab login path** — it cannot work
-- Sign-in starts at **`accounts.google.com/EmbeddedSetup`** (ADR-0013). Never point it at an OAuth
-  endpoint or `ServiceLogin` — Google refuses those in embedded WebViews (`disallowed_useragent`).
+- Sign-in starts at **`PLAY_VERIFY_URL`** itself (ADR-0015): signed out, Play redirects to Google's web
+  sign-in and back. Never use `accounts.google.com/EmbeddedSetup` (a device-setup flow that yields an
+  `oauth_token` and no web session, so it hangs) or an OAuth endpoint (refused in WebViews).
   Never point it at `/apps/testing/<pkg>` either: that page renders the copy `BetaHtmlParser` keys
   on and shows a live enroll button during sign-in
+- `LoginUrlPolicy` must allow **every** Google country domain: sign-in redirects the main frame through
+  the account's own, such as `accounts.google.com.tr`
 - On page finish: `PlayCookieHelper.collectPlayCookies()` merges cookies from play.google.com, google.com, accounts.google.com
 - Completion is **two-phase**: auth cookies present → navigate once to `PLAY_VERIFY_URL`
   (`play.google.com/store/account?hl=en` — English, because most of `isSignInPage`'s markers are

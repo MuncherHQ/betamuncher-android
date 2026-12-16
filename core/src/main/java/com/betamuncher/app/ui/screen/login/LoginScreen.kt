@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
@@ -248,8 +253,13 @@ private fun LoginOriginBar(url: String?) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
+            // The activity draws edge to edge. Without this inset the host sits under the status
+            // bar's clock, which defeats the point of showing it.
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                )
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -281,6 +291,45 @@ private fun LoginOriginBar(url: String?) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+/** The manual "I have finished signing in" action, with its 2-step hint, below the page. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LoginContinueBar(showHint: Boolean, onContinue: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            // safeDrawing includes the keyboard, so the page above shrinks instead of hiding the
+            // focused password field behind it.
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (showHint) {
+                Text(
+                    text = stringResource(R.string.login_2fa_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            FilledTonalButton(
+                onClick = onContinue,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.login_continue_after_auth))
             }
         }
     }
@@ -409,7 +458,8 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         ) {
             // Keep WebView always in composition to avoid destroying it on error
             AndroidView(
@@ -569,44 +619,26 @@ private fun LoginWebView(onCookiesObtained: (String) -> Unit) {
                     }
                 }
             }
+        }
 
-            // Manual continue — needed when 2FA completes but WebView stays on accounts.google.com
-            if (!loginCompleted && loadError == null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (currentUrl?.contains("accounts.google.com") == true) {
-                        Text(
-                            text = stringResource(R.string.login_2fa_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
+        // Manual continue, needed when 2FA completes but the page stays on accounts.google.com.
+        // Below the page rather than over it: as an overlay it covered Google's own buttons on
+        // short screens, and its hint was unreadable on Google's dark pages.
+        if (!loginCompleted && loadError == null) {
+            LoginContinueBar(
+                showHint = loginUrlHost(currentUrl)?.startsWith("accounts.google.") == true,
+                onContinue = {
+                    val webView = webViewRef
+                    if (webView != null) {
+                        attemptLoginCompletion(webView, currentUrl)
+                        if (!loginCompleted) {
+                            // Force the Play-side verification rather than assuming.
+                            verifyRequested = true
+                            webView.loadUrl(PLAY_VERIFY_URL)
+                        }
                     }
-                    FilledTonalButton(
-                        onClick = {
-                            val webView = webViewRef
-                            if (webView != null) {
-                                attemptLoginCompletion(webView, currentUrl)
-                                if (!loginCompleted) {
-                                    // Force the Play-side verification rather than assuming.
-                                    verifyRequested = true
-                                    webView.loadUrl(PLAY_VERIFY_URL)
-                                }
-                            }
-                        },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.login_continue_after_auth))
-                    }
-                }
-            }
+                },
+            )
         }
     }
 }
