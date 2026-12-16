@@ -1,8 +1,11 @@
 package com.betamuncher.app.ui.screen.wishlist
 
 import com.betamuncher.app.data.local.dao.WishlistDao
+import com.betamuncher.app.data.remote.AuthenticationRequiredException
+import com.betamuncher.app.data.repository.BetaRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.worker.SyncScheduler
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -22,6 +25,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class WishlistViewModelTest {
     private val wishlistDao = mockk<WishlistDao>(relaxed = true)
+    private val repository = mockk<BetaRepository>()
     private val scheduler = mockk<SyncScheduler>(relaxed = true)
     private val analytics = mockk<AnalyticsManager>(relaxed = true)
 
@@ -37,8 +41,19 @@ class WishlistViewModelTest {
     }
 
     @Test
+    fun `returning from the play page with an expired session does not crash`() = runTest {
+        coEvery { repository.recheck("com.wish") } throws AuthenticationRequiredException()
+        val vm = WishlistViewModel(wishlistDao, repository, scheduler, analytics)
+
+        vm.recheckApp("com.wish")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repository.recheck("com.wish") }
+    }
+
+    @Test
     fun `wishlist analytics never name the app`() = runTest {
-        val vm = WishlistViewModel(wishlistDao, scheduler, analytics)
+        val vm = WishlistViewModel(wishlistDao, repository, scheduler, analytics)
 
         vm.addToWishlist("com.example.private")
         advanceUntilIdle()

@@ -686,4 +686,35 @@ class BetaRepositoryTest {
             wishlistDao.upsert(match { it.appName == "New name" && it.notifiedAt == 123L })
         }
     }
+
+    @Test
+    fun `recheck persists a status that changed on play`() = runTest {
+        coEvery { betaDao.getByPackage("com.a") } returns entity("com.a", "OPEN")
+        coEvery { wishlistDao.getByPackage("com.a") } returns null
+        coEvery { betaChecker.checkBeta("com.a") } returns BetaStatus.ENROLLED
+
+        assertEquals(BetaStatus.ENROLLED, repository.recheck("com.a"))
+
+        coVerify { betaDao.upsertAll(match { it.single().status == "ENROLLED" }) }
+    }
+
+    @Test
+    fun `recheck leaves an unchanged row and its opening marker alone`() = runTest {
+        coEvery { betaDao.getByPackage("com.a") } returns entity("com.a", "OPEN").copy(previousStatus = "FULL")
+        coEvery { wishlistDao.getByPackage("com.a") } returns null
+        coEvery { betaChecker.checkBeta("com.a") } returns BetaStatus.OPEN
+
+        assertNull(repository.recheck("com.a"))
+
+        coVerify(exactly = 0) { betaDao.upsertAll(any()) }
+    }
+
+    @Test
+    fun `recheck never replaces a known status with unknown`() = runTest {
+        coEvery { betaChecker.checkBeta("com.a") } returns BetaStatus.UNKNOWN
+
+        assertNull(repository.recheck("com.a"))
+
+        coVerify(exactly = 0) { betaDao.upsertAll(any()) }
+    }
 }
