@@ -201,11 +201,15 @@
     <!-- %1$s: what happened, e.g. "Enrolled"; %2$s: when it happened -->
     <string name="enrollment_history_entry">%1$s \u2022 %2$s</string>
 
-    <!-- Privacy consent (first run) -->
-    <string name="privacy_consent_title">Privacy choices</string>
-    <string name="privacy_consent_message">Before you start, choose what optional data to share. Everything below is off by default. You can change these anytime in Settings.</string>
-    <string name="privacy_consent_legal_prefix">"See our "</string>
-    <string name="privacy_consent_continue">Continue</string>
+    <!-- First-run setup -->
+    <string name="setup_title">Set up BetaMuncher</string>
+    <string name="setup_message">Here is what the app needs and what you can choose. Data sharing stays off unless you turn it on. You can change your choices anytime in Settings.</string>
+    <string name="setup_required_section">What the app needs</string>
+    <string name="setup_installed_apps_title">Your installed apps</string>
+    <string name="setup_installed_apps_summary">BetaMuncher reads which apps are on this device and checks each one on Google Play for a beta. Your full app list is never uploaded to our servers.</string>
+    <string name="setup_sign_in_title">Google Play sign-in</string>
+    <string name="setup_choices_section">Your choices</string>
+    <string name="setup_notifications_summary">Get an alert when a beta opens or your sign-in ends. Android may ask you to allow this when you continue.</string>
 
     <!-- Delete-shared-data prompt (shown when crowdsourcing is switched off) -->
     <string name="crowdsource_delete_dialog_title">Delete shared data?</string>

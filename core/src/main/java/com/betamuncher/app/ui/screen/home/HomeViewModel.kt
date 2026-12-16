@@ -132,9 +132,6 @@ class HomeViewModel @Inject constructor(
     private val _inAppEnrollmentEnabled = MutableStateFlow(PreferenceDefaults.IN_APP_ENROLLMENT)
     val inAppEnrollmentEnabled: StateFlow<Boolean> = _inAppEnrollmentEnabled.asStateFlow()
 
-    private val _notificationsEnabled = MutableStateFlow(true)
-    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
-
     private var initialSortOption = SortOption.STATUS
     private var initialViewMode = ViewMode.LIST
     private var refreshJob: Job? = null
@@ -185,11 +182,6 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.inAppEnrollmentEnabled
                 .collect { _inAppEnrollmentEnabled.value = it }
-        }
-
-        viewModelScope.launch {
-            userPreferencesRepository.notificationsEnabled
-                .collect { _notificationsEnabled.value = it }
         }
 
         // Trigger initial sync

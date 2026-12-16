@@ -1,9 +1,7 @@
 package com.betamuncher.app.ui.screen.login
 
 import android.annotation.SuppressLint
-import android.content.Intent
 import android.graphics.Bitmap
-import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -51,15 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -67,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.app.data.remote.BetaHtmlParser
 import com.betamuncher.app.data.remote.PlayCookieHelper
 import com.betamuncher.app.data.remote.PlayHttpConstants
+import com.betamuncher.app.ui.component.LegalText
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.core.R
 import kotlinx.coroutines.delay
@@ -75,15 +68,20 @@ import kotlinx.coroutines.delay
 private const val DEMO_MODE_TAP_COUNT = 5
 
 @Composable
-fun LoginScreen(onLoginSuccess: () -> Unit, viewModel: LoginViewModel = hiltViewModel()) {
+fun LoginScreen(onLoginSuccess: () -> Unit, skipIntro: Boolean = false, viewModel: LoginViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.loginComplete) {
         if (state.loginComplete) onLoginSuccess()
     }
 
+    val introSkipped = skipIntro && state.loginMode == LoginMode.EXPLANATION
+    LaunchedEffect(introSkipped) {
+        if (introSkipped) viewModel.startLogin()
+    }
+
     when (state.loginMode) {
-        LoginMode.EXPLANATION -> {
+        LoginMode.EXPLANATION -> if (!introSkipped) {
             LoginExplanation(
                 onStart = { viewModel.startLogin() },
                 onDemoMode = { viewModel.enableDemoMode() },
@@ -194,44 +192,7 @@ private fun LoginExplanation(onStart: () -> Unit, onDemoMode: () -> Unit) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            val context = LocalContext.current
-            val linkColor = MaterialTheme.colorScheme.primary
-            val legalPrefix = stringResource(R.string.login_legal_prefix)
-            val legalTerms = stringResource(R.string.login_legal_terms)
-            val legalAnd = stringResource(R.string.login_legal_and)
-            val legalPrivacy = stringResource(R.string.login_legal_privacy)
-            val legalText = buildAnnotatedString {
-                append(legalPrefix)
-                withLink(
-                    LinkAnnotation.Clickable("terms") {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://betamuncher.com/terms")),
-                        )
-                    },
-                ) {
-                    pushStyle(SpanStyle(color = linkColor))
-                    append(legalTerms)
-                    pop()
-                }
-                append(legalAnd)
-                withLink(
-                    LinkAnnotation.Clickable("privacy") {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://betamuncher.com/privacy")),
-                        )
-                    },
-                ) {
-                    pushStyle(SpanStyle(color = linkColor))
-                    append(legalPrivacy)
-                    pop()
-                }
-            }
-            Text(
-                text = legalText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            LegalText()
         }
     }
 }

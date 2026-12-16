@@ -3,9 +3,7 @@ package com.betamuncher.app.ui.screen.settings
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -57,12 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.betamuncher.app.donation.DonationLink
 import com.betamuncher.app.donation.DonationTier
 import com.betamuncher.app.ui.component.DetailScaffold
+import com.betamuncher.app.util.needsNotificationPermission
 import com.betamuncher.app.worker.DeviceDataDeletionStatus
 import com.betamuncher.core.R
 import kotlinx.coroutines.launch
@@ -303,10 +301,7 @@ private fun NotificationsRow(checked: Boolean, onCheckedChange: (Boolean) -> Uni
         summary = stringResource(R.string.settings_notifications_summary),
         checked = checked,
         onCheckedChange = { enabled ->
-            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
+            if (enabled && needsNotificationPermission(context)) {
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 onCheckedChange(enabled)

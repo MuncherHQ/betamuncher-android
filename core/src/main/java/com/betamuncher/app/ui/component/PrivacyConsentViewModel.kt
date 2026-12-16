@@ -19,7 +19,7 @@ import javax.inject.Inject
  * Where the first-run privacy choice stands.
  *
  * [LOADING] is a state of its own, not another word for [REQUIRED]: it covers the frames before the
- * settings store has been read. Folding it into "not yet consented" put the consent dialog on
+ * settings store has been read. Folding it into "not yet consented" put the first-run question on
  * screen for a frame or two at every cold start, even for users who answered it long ago.
  */
 enum class PrivacyConsentState {
@@ -44,7 +44,7 @@ class PrivacyConsentViewModel @Inject constructor(
     private val analyticsManager: AnalyticsManager,
 ) : ViewModel() {
 
-    /** Which telemetry opt-ins this build can honour; the dialog shows only those. */
+    /** Which telemetry opt-ins this build can honour; setup shows only those. */
     val canReportCrashes: Boolean = analyticsManager.canReportCrashes
     val canCaptureAnalytics: Boolean = analyticsManager.canCaptureAnalytics
 
@@ -54,17 +54,23 @@ class PrivacyConsentViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PrivacyConsentState.LOADING)
 
-    fun accept(crashReporting: Boolean, analytics: Boolean, crowdsource: Boolean) {
+    /** True once setup has been answered in this run of the app, false for an answer read from disk. */
+    var setupJustFinished: Boolean = false
+        private set
+
+    fun accept(choices: SetupChoices) {
+        setupJustFinished = true
         viewModelScope.launch {
             // A choice the build cannot honour is never recorded as a yes, so an opt-in the user
             // was not shown cannot take effect in a later build that gains the capability.
-            val crash = crashReporting && canReportCrashes
-            val usage = analytics && canCaptureAnalytics
+            val crash = choices.crashReporting && canReportCrashes
+            val usage = choices.analytics && canCaptureAnalytics
             settingsDataStore.edit { prefs ->
                 prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED] = true
                 prefs[PreferencesKeys.CRASH_REPORTING_ENABLED] = crash
                 prefs[PreferencesKeys.ANALYTICS_ENABLED] = usage
-                prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = crowdsource
+                prefs[PreferencesKeys.CROWDSOURCE_ENABLED] = choices.crowdsource
+                prefs[PreferencesKeys.NOTIFICATIONS_ENABLED] = choices.notifications
             }
             analyticsManager.setConsent(crash, usage)
         }
