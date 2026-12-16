@@ -35,10 +35,12 @@ class AutoEnrollService @Inject constructor(
 
     suspend fun enroll(packageName: String): Result<Unit> = when (val outcome = enrollWithRetry(packageName)) {
         is EnrollmentResult.Success -> {
+            // Read first: recording the join takes the app off the Watchlist, and its name with it.
+            val appName = resolveAppName(packageName)
             betaRepository.recordEnrollmentStatus(packageName, outcome.status)
             enrollmentHistoryStore.record(
                 packageName = packageName,
-                appName = resolveAppName(packageName),
+                appName = appName,
                 status = EnrollmentStatus.ENROLLED,
                 source = EnrollmentSource.AUTOMATIC,
             )

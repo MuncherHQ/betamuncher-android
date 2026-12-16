@@ -16,6 +16,7 @@ import com.betamuncher.app.data.remote.AutoEnrollService
 import com.betamuncher.app.data.remote.BackendSyncService
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.repository.BetaRepository
+import com.betamuncher.app.data.repository.SyncResult
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.DemoMode
 import com.betamuncher.app.util.NotificationHelper
@@ -25,6 +26,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @HiltWorker
 class BetaSyncWorker @AssistedInject constructor(
@@ -47,14 +50,49 @@ class BetaSyncWorker @AssistedInject constructor(
     // BetaEnrollmentService's 5s rate-limit window so more than one enrollment succeeds.
     private var lastAutoEnrollAt = 0L
 
+    /** True for the hourly run that checks only full betas on the Watchlist (`SyncScheduler.scheduleWatchedSync`). */
+    private val watchedOnly = params.inputData.getBoolean(KEY_WATCHED_ONLY, false)
+
     override suspend fun doWork(): Result = try {
+        val fullSyncResult = if (watchedOnly) {
+            // No upload, and no re-arming of the sign-in reminder: with nothing due this run makes
+            // no Play request, so finishing it does not prove the session still works.
+            betaRepository.syncWatched()
+            null
+        } else {
+            fullSync()
+        }
+
+        // The hourly and the periodic run can overlap. One at a time here, so neither enrolls nor
+        // announces an opening the other is already handling.
+        openingsMutex.withLock { handleOpenings() }
+
+        // Not reported for hourly runs, which would drown out the full syncs this event counts.
+        fullSyncResult?.let { reportCompleted(it) }
+
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: AuthenticationRequiredException) {
+        // BetaChecker has already cleared the stored cookies, so no retry can succeed until the
+        // user signs in again; retry() would only burn the attempt budget against the same wall.
+        // failure() rather than success(): WorkManager schedules periodic work's next period
+        // after either, while a one-off immediate sync ends FAILED instead of claiming a check
+        // that never ran.
+        analyticsManager.addBreadcrumb("Background sync stopped: Google sign-in required", "worker")
+        remindToSignIn()
+        Result.failure()
+    } catch (e: Exception) {
+        analyticsManager.addBreadcrumb("Background sync failed: ${e.message}", "worker")
+        // The next hourly run is already the retry for a watched one.
+        if (!watchedOnly && runAttemptCount < 3) Result.retry() else Result.failure()
+    }
+
+    private suspend fun fullSync(): SyncResult {
         // Sync installed apps
         val syncResult = betaRepository.syncAll()
 
         // Sync wishlist items
-        val autoEnrollEnabled = settingsDataStore.data
-            .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
-            .first()
         betaRepository.syncWishlist()
 
         // Neither scan was turned away for want of a session, so any sign-in reminder from an
@@ -82,6 +120,28 @@ class BetaSyncWorker @AssistedInject constructor(
             val betaReports = betaDao.getVisibleWithBetas()
             backendSyncService.sync(betaReports)
         }
+        return syncResult
+    }
+
+    private fun reportCompleted(syncResult: SyncResult) {
+        analyticsManager.capture(
+            "background_sync_completed",
+            mapOf(
+                "new_open_count" to syncResult.newOpenCount,
+                "slot_opened_count" to syncResult.slotOpenedCount,
+            ),
+        )
+        analyticsManager.addBreadcrumb(
+            "Background sync: ${syncResult.newOpenCount} new open",
+            "worker",
+        )
+    }
+
+    /** Joins what auto-enroll may join, then announces whatever is still open. */
+    private suspend fun handleOpenings() {
+        val autoEnrollEnabled = settingsDataStore.data
+            .map { prefs -> prefs[PreferencesKeys.AUTO_ENROLL_ENABLED] ?: false }
+            .first()
 
         // Enrollment has its own opt-in; turning off notifications must not turn it off. It runs
         // before any alert is assembled, so an opening it joins is never announced as open.
@@ -90,10 +150,7 @@ class BetaSyncWorker @AssistedInject constructor(
             // OPEN for a later run; confirmed success persists ENROLLED and leaves these queues.
             // Joined packages keep their display name for the notification below; an installed
             // app's label wins over its wishlist entry's, as in the enrollment history.
-            (
-                betaDao.getAutoEnrollCandidates().map { it.packageName to it.appName } +
-                    wishlistDao.getAutoEnrollCandidates().map { it.packageName to (it.appName ?: it.packageName) }
-                )
+            autoEnrollCandidates()
                 .distinctBy { (packageName, _) -> packageName }
                 .filter { (packageName, _) -> autoEnrollSpaced(packageName) }
                 .toMap()
@@ -120,7 +177,13 @@ class BetaSyncWorker @AssistedInject constructor(
             // Pending announcements survive foreground syncs and periods with notifications
             // disabled; the current run's discovery count is not a notification queue. Keep
             // them pending when Android permissions or notification settings block posting.
-            val unnotified = betaDao.getUnnotifiedOpenBetas().filterNot { it.packageName in autoEnrolled }
+            val slotOpened = betaDao.getSlotOpenedBetas().filterNot { it.packageName in autoEnrolled }
+            val slotPackages = slotOpened.map { it.packageName }
+
+            // An opening never announced before sits in both queues. The slot alert speaks for it,
+            // even when Android blocks that one, so a single opening never produces two alerts.
+            val unnotified = betaDao.getUnnotifiedOpenBetas()
+                .filterNot { it.packageName in autoEnrolled || it.packageName in slotPackages }
             if (unnotified.isNotEmpty() && notificationHelper.showNewBetasNotification(unnotified)) {
                 betaDao.markNotified(
                     packages = unnotified.map { it.packageName },
@@ -128,12 +191,11 @@ class BetaSyncWorker @AssistedInject constructor(
                 )
             }
 
-            val slotOpened = betaDao.getSlotOpenedBetas().filterNot { it.packageName in autoEnrolled }
             if (slotOpened.isNotEmpty() && notificationHelper.showSlotOpenedNotification(slotOpened)) {
-                betaDao.markSlotOpenedNotified(
-                    packages = slotOpened.map { it.packageName },
-                    time = System.currentTimeMillis(),
-                )
+                val now = System.currentTimeMillis()
+                betaDao.markSlotOpenedNotified(packages = slotPackages, time = now)
+                // Otherwise the next run would announce the same beta as a new one.
+                betaDao.markNotified(packages = slotPackages, time = now)
             }
 
             // Notify for wishlist betas that became OPEN. BetaRepository.doSyncWishlist clears
@@ -147,34 +209,17 @@ class BetaSyncWorker @AssistedInject constructor(
                 )
             }
         }
+    }
 
-        analyticsManager.capture(
-            "background_sync_completed",
-            mapOf(
-                "new_open_count" to syncResult.newOpenCount,
-                "slot_opened_count" to syncResult.slotOpenedCount,
-            ),
-        )
-        analyticsManager.addBreadcrumb(
-            "Background sync: ${syncResult.newOpenCount} new open",
-            "worker",
-        )
-
-        Result.success()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: AuthenticationRequiredException) {
-        // BetaChecker has already cleared the stored cookies, so no retry can succeed until the
-        // user signs in again; retry() would only burn the attempt budget against the same wall.
-        // failure() rather than success(): WorkManager schedules periodic work's next period
-        // after either, while a one-off immediate sync ends FAILED instead of claiming a check
-        // that never ran.
-        analyticsManager.addBreadcrumb("Background sync stopped: Google sign-in required", "worker")
-        remindToSignIn()
-        Result.failure()
-    } catch (e: Exception) {
-        analyticsManager.addBreadcrumb("Background sync failed: ${e.message}", "worker")
-        if (runAttemptCount < 3) Result.retry() else Result.failure()
+    /**
+     * Package to display name. The hourly run is limited to the Watchlist, so an enrollment that
+     * keeps failing elsewhere is still retried only once per periodic sync.
+     */
+    private suspend fun autoEnrollCandidates(): List<Pair<String, String>> {
+        val watched = wishlistDao.getAll().map { it.packageName }
+        val installed = betaDao.getAutoEnrollCandidates().filter { !watchedOnly || it.packageName in watched }
+        return installed.map { it.packageName to it.appName } +
+            wishlistDao.getAutoEnrollCandidates().map { it.packageName to (it.appName ?: it.packageName) }
     }
 
     /**
@@ -225,5 +270,11 @@ class BetaSyncWorker @AssistedInject constructor(
         }
         lastAutoEnrollAt = System.currentTimeMillis()
         return result.isSuccess
+    }
+
+    companion object {
+        const val KEY_WATCHED_ONLY = "watched_only"
+
+        private val openingsMutex = Mutex()
     }
 }

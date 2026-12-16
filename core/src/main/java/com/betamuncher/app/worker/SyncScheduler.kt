@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import com.betamuncher.app.data.local.PreferenceDefaults
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -17,18 +18,13 @@ import javax.inject.Inject
 class SyncScheduler @Inject constructor(@ApplicationContext private val context: Context) {
 
     fun schedulePeriodicSync(intervalHours: Long = PreferenceDefaults.CHECK_INTERVAL_HOURS) {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true)
-            .build()
-
         val request = PeriodicWorkRequestBuilder<BetaSyncWorker>(
             intervalHours,
             TimeUnit.HOURS,
             15,
             TimeUnit.MINUTES,
         )
-            .setConstraints(constraints)
+            .setConstraints(backgroundConstraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .build()
 
@@ -37,6 +33,27 @@ class SyncScheduler @Inject constructor(@ApplicationContext private val context:
             ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
+    }
+
+    /**
+     * Checks full betas on the Watchlist between periodic syncs. Scheduled only while the list has
+     * entries, so users who never use it pay no extra wakeups. Cancelled by [cancelPeriodicSync] too.
+     */
+    fun scheduleWatchedSync() {
+        val request = PeriodicWorkRequestBuilder<BetaSyncWorker>(WATCHED_INTERVAL_HOURS, TimeUnit.HOURS)
+            .setConstraints(backgroundConstraints())
+            .setInputData(workDataOf(BetaSyncWorker.KEY_WATCHED_ONLY to true))
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            WATCHED_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
+    fun cancelWatchedSync() {
+        WorkManager.getInstance(context).cancelUniqueWork(WATCHED_WORK_NAME)
     }
 
     fun runImmediateSync() {
@@ -55,12 +72,23 @@ class SyncScheduler @Inject constructor(@ApplicationContext private val context:
         )
     }
 
+    /** Stops all recurring checks, including the watched one. */
     fun cancelPeriodicSync() {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        cancelWatchedSync()
     }
+
+    private fun backgroundConstraints() = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .setRequiresBatteryNotLow(true)
+        .build()
 
     companion object {
         private const val WORK_NAME = "beta_sync"
         private const val IMMEDIATE_WORK_NAME = "beta_sync_immediate"
+        private const val WATCHED_WORK_NAME = "beta_sync_watched"
+
+        /** `BetaRepository.WATCHED_CACHE_MAX_AGE` must stay shorter than this. */
+        private const val WATCHED_INTERVAL_HOURS = 1L
     }
 }

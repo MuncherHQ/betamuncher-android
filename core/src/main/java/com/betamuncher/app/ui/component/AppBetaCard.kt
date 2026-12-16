@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationAdd
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -17,10 +21,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,7 @@ fun AppBetaCard(
     onLeave: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
     onViewChangelog: (() -> Unit)? = null,
+    onToggleWatch: (() -> Unit)? = null,
     isEnrolling: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -132,15 +138,12 @@ fun AppBetaCard(
                         }
 
                         BetaStatus.FULL -> {
-                            TextButton(
-                                onClick = onOpenBetaPage,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.action_view),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                            // The beta page itself is in the long-press menu: a text button beside
+                            // the bell leaves no room for the app's name on a narrow phone.
+                            if (onToggleWatch != null) {
+                                WatchToggle(isWatched = app.isWatched, onToggle = onToggleWatch)
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
 
                         BetaStatus.NONE, BetaStatus.UNKNOWN -> {
@@ -153,20 +156,77 @@ fun AppBetaCard(
             }
         }
 
-        DropdownMenu(
+        CardMenu(
+            app = app,
             expanded = showMenu,
-            onDismissRequest = { showMenu = false },
-        ) {
+            onDismiss = { showMenu = false },
+            onOpenBetaPage = onOpenBetaPage,
+            onHide = onHide,
+            onToggleWatch = onToggleWatch,
+        )
+    }
+}
+
+/** The long-press menu: the actions with no room for a button of their own on the row. */
+@Composable
+private fun CardMenu(
+    app: AppWithBeta,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onOpenBetaPage: () -> Unit,
+    onHide: (() -> Unit)?,
+    onToggleWatch: (() -> Unit)?,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        if (app.status == BetaStatus.FULL) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.action_hide_app)) },
+                text = { Text(stringResource(R.string.card_menu_view_beta_page)) },
                 onClick = {
-                    onHide?.invoke()
-                    showMenu = false
+                    onDismiss()
+                    onOpenBetaPage()
                 },
-                leadingIcon = {
-                    Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null) },
+            )
+        } else if (app.isWatched && onToggleWatch != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.grid_menu_unwatch)) },
+                onClick = {
+                    onDismiss()
+                    onToggleWatch()
                 },
+                leadingIcon = { Icon(Icons.Outlined.NotificationsOff, contentDescription = null) },
             )
         }
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.action_hide_app)) },
+            onClick = {
+                onHide?.invoke()
+                onDismiss()
+            },
+            leadingIcon = {
+                Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+            },
+        )
+    }
+}
+
+/** Fills in while the app is on the Watchlist. The label stays fixed: TalkBack announces on/off itself. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun WatchToggle(isWatched: Boolean, onToggle: () -> Unit) {
+    IconToggleButton(
+        checked = isWatched,
+        onCheckedChange = { onToggle() },
+        shapes = IconButtonDefaults.toggleableShapes(),
+        modifier = Modifier.size(40.dp),
+    ) {
+        Icon(
+            imageVector = if (isWatched) Icons.Filled.NotificationsActive else Icons.Outlined.NotificationAdd,
+            contentDescription = stringResource(R.string.card_watch),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

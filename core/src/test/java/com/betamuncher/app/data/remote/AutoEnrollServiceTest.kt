@@ -81,6 +81,10 @@ class AutoEnrollServiceTest {
         coEvery { enrollmentService.enroll("com.wish") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
         coEvery { wishlistDao.getByPackage("com.wish") } returns
             WishlistEntity(packageName = "com.wish", appName = "Wished App", addedAt = 1)
+        // Recording the join takes the entry off the list.
+        coEvery { betaRepository.recordEnrollmentStatus("com.wish", any()) } coAnswers {
+            coEvery { wishlistDao.getByPackage("com.wish") } returns null
+        }
 
         service.enroll("com.wish")
 

@@ -416,22 +416,37 @@ class BetaSyncWorkerTest {
         coEvery { autoEnrollService.enroll("com.shared") } coAnswers {
             // Successful enrollment commits ENROLLED before any alert is assembled.
             db.betaDao().upsertAll(listOf(db.betaDao().getByPackage("com.shared")!!.copy(status = "ENROLLED")))
-            wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "ENROLLED"))
+            wishlistDao.remove("com.shared")
             Result.success(Unit)
         }
 
         assertEquals(ListenableWorker.Result.success(), worker().doWork())
 
         assertNull(db.betaDao().getByPackage("com.shared")!!.slotOpenedNotifiedAt)
-        assertNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
+        assertNull(wishlistDao.getByPackage("com.shared"))
         coVerify(exactly = 0) { notificationHelper.showWishlistOpenNotification(any()) }
 
+        // Uninstalled and put back on the list later.
         settings(notificationsEnabled = true, autoEnrollEnabled = false)
-        wishlistDao.upsert(wishlistDao.getByPackage("com.shared")!!.copy(currentStatus = "OPEN"))
+        db.betaDao().deleteByPackages(listOf("com.shared"))
+        wishlistDao.upsert(WishlistEntity(packageName = "com.shared", addedAt = 2, currentStatus = "OPEN"))
         worker().doWork()
 
         coVerify(exactly = 1) { notificationHelper.showWishlistOpenNotification(any()) }
         assertNotNull(wishlistDao.getByPackage("com.shared")!!.notifiedAt)
+    }
+
+    @Test
+    fun `a first opening is announced once, as a slot, and not again by the next run`() = runTest {
+        settings(notificationsEnabled = true)
+        db.betaDao().upsertAll(listOf(slotOpened("com.slot").copy(notifiedAt = null), beta("com.new", "OPEN")))
+
+        worker().doWork()
+        worker().doWork()
+
+        coVerify(exactly = 1) { notificationHelper.showSlotOpenedNotification(match { it.single().packageName == "com.slot" }) }
+        coVerify(exactly = 1) { notificationHelper.showNewBetasNotification(any()) }
+        coVerify(exactly = 1) { notificationHelper.showNewBetasNotification(match { it.single().packageName == "com.new" }) }
     }
 
     @Test

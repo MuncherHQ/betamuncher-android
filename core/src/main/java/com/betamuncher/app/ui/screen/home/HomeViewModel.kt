@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -160,8 +162,10 @@ class HomeViewModel @Inject constructor(
             syncScheduler.schedulePeriodicSync(prefs.checkIntervalHours)
 
             // Now that prefs are loaded, start observing Room
-            betaRepository.getAllBetaStatusFlow()
-                .map { entities -> entities.map { it.toAppWithBeta() } }
+            combine(
+                betaRepository.getAllBetaStatusFlow(),
+                betaRepository.getWatchedPackagesFlow(),
+            ) { entities, watched -> entities.map { it.toAppWithBeta(isWatched = it.packageName in watched) } }
                 .collect { apps ->
                     val current = _uiState.value
                     // Empty is a real update when the last visible app is hidden. Preserve
@@ -182,6 +186,17 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.inAppEnrollmentEnabled
                 .collect { _inAppEnrollmentEnabled.value = it }
+        }
+
+        // The hourly check exists only while the Watchlist has entries. Following the list rather
+        // than the bell also covers changes from the Watchlist screen and apps joined since.
+        viewModelScope.launch {
+            betaRepository.getWatchedPackagesFlow()
+                .map { it.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { watching ->
+                    if (watching) syncScheduler.scheduleWatchedSync() else syncScheduler.cancelWatchedSync()
+                }
         }
 
         // Trigger initial sync
@@ -221,7 +236,10 @@ class HomeViewModel @Inject constructor(
                 // a scan that found everything cached writes nothing to make it emit again.
                 // Read the current rows directly rather than leave the loader up.
                 if (_uiState.value is HomeUiState.Loading) {
-                    _uiState.value = restoredSuccess(betaRepository.getAllBetaStatuses().map { it.toAppWithBeta() })
+                    val watched = betaRepository.getWatchedPackagesFlow().first()
+                    _uiState.value = restoredSuccess(
+                        betaRepository.getAllBetaStatuses().map { it.toAppWithBeta(isWatched = it.packageName in watched) },
+                    )
                 }
                 val currentState = _uiState.value
                 if (currentState is HomeUiState.Success) {
@@ -308,6 +326,18 @@ class HomeViewModel @Inject constructor(
             // data, and package names under a persistent ID would profile the user's apps —
             // including the ones they just chose to hide.
             analyticsManager.capture("app_hidden")
+        }
+    }
+
+    fun setWatched(packageName: String, watched: Boolean) {
+        viewModelScope.launch {
+            betaRepository.setWatched(packageName, watched)
+            val message = when {
+                !watched -> R.string.home_message_unwatched
+                userPreferencesRepository.notificationsEnabled.first() -> R.string.home_message_watched
+                else -> R.string.home_message_watched_notifications_off
+            }
+            _messages.send(UiMessage.Resource(message, listOf(displayName(packageName))))
         }
     }
 
@@ -537,12 +567,13 @@ private fun batchEnrollOutcome(appName: String, retried: Boolean) = OutcomeSpec(
     rateLimited = UiMessage.Resource(R.string.home_message_batch_retry_failed, listOf(appName)),
 )
 
-private fun BetaStatusEntity.toAppWithBeta() = AppWithBeta(
+private fun BetaStatusEntity.toAppWithBeta(isWatched: Boolean) = AppWithBeta(
     packageName = packageName,
     appName = appName,
     status = status.toBetaStatusOrUnknown(),
     checkedAt = checkedAt,
     currentVersion = currentVersion,
+    isWatched = isWatched,
 )
 
 /**

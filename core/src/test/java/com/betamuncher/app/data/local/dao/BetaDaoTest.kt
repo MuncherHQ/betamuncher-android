@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.betamuncher.app.data.local.AppDatabase
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
+import com.betamuncher.app.data.local.entity.WishlistEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -88,6 +90,30 @@ class BetaDaoTest {
 
         assertEquals(setOf("a.full", "b.none"), dao.getAutoEnrollCandidates().map { it.packageName }.toSet())
         assertEquals(setOf("b.none"), dao.getSlotOpenedBetas().map { it.packageName }.toSet())
+    }
+
+    @Test
+    fun `the watchlist makes any visible open app an auto-enroll candidate, and lists it once`() = runTest {
+        dao.upsertAll(
+            listOf(
+                entity("a.watched", status = "OPEN").copy(appName = "A", checkedAt = 5L),
+                entity("b.unwatched", status = "OPEN"),
+                entity("c.hidden", status = "OPEN", isHidden = true),
+            ),
+        )
+        val wishlist = db.wishlistDao()
+        wishlist.upsert(WishlistEntity(packageName = "a.watched", addedAt = 3, currentStatus = "OPEN"))
+        wishlist.upsert(WishlistEntity(packageName = "c.hidden", addedAt = 2, currentStatus = "FULL"))
+        wishlist.upsert(WishlistEntity(packageName = "d.uninstalled", appName = "D", addedAt = 1, currentStatus = "OPEN"))
+
+        assertEquals(listOf("a.watched"), dao.getAutoEnrollCandidates().map { it.packageName })
+        assertEquals(listOf("d.uninstalled"), wishlist.getAutoEnrollCandidates().map { it.packageName })
+        assertEquals(listOf("d.uninstalled"), wishlist.getUnnotifiedOpenWishlist().map { it.packageName })
+        // The screen shows an installed app's scanned name and status, anything else's own.
+        assertEquals(
+            listOf(Triple("a.watched", "A", "OPEN"), Triple("c.hidden", null, "FULL"), Triple("d.uninstalled", "D", "OPEN")),
+            wishlist.getAllFlow().first().map { Triple(it.packageName, it.appName, it.currentStatus) },
+        )
     }
 
     @Test
