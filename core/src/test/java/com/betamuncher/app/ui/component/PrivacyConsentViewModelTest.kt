@@ -73,6 +73,7 @@ class PrivacyConsentViewModelTest {
         observe(viewModel)
 
         assertEquals(PrivacyConsentState.COMPLETED, viewModel.state.value)
+        assertEquals("an old answer must not skip the sign-in page", false, viewModel.setupJustFinished)
     }
 
     @Test
@@ -91,26 +92,42 @@ class PrivacyConsentViewModelTest {
         val viewModel = viewModel()
         observe(viewModel)
 
-        viewModel.accept(crashReporting = true, analytics = false, crowdsource = true)
+        viewModel.accept(SetupChoices(notifications = false, crashReporting = true, crowdsource = true))
 
         val prefs = settings.data.value
         assertEquals(true, prefs[PreferencesKeys.PRIVACY_CONSENT_COMPLETED])
         assertEquals(true, prefs[PreferencesKeys.CRASH_REPORTING_ENABLED])
         assertEquals(false, prefs[PreferencesKeys.ANALYTICS_ENABLED])
         assertEquals(true, prefs[PreferencesKeys.CROWDSOURCE_ENABLED])
+        assertEquals(false, prefs[PreferencesKeys.NOTIFICATIONS_ENABLED])
         verify(exactly = 1) { analyticsManager.setConsent(crashReporting = true, analytics = false) }
         assertEquals(PrivacyConsentState.COMPLETED, viewModel.state.value)
+        assertEquals(true, viewModel.setupJustFinished)
+    }
+
+    @Test
+    fun `untouched choices share nothing and keep notifications on`() = runTest {
+        every { analyticsManager.canReportCrashes } returns true
+        every { analyticsManager.canCaptureAnalytics } returns true
+
+        viewModel().accept(SetupChoices())
+
+        val prefs = settings.data.value
+        assertEquals(true, prefs[PreferencesKeys.NOTIFICATIONS_ENABLED])
+        assertEquals(false, prefs[PreferencesKeys.CROWDSOURCE_ENABLED])
+        assertEquals(false, prefs[PreferencesKeys.CRASH_REPORTING_ENABLED])
+        assertEquals(false, prefs[PreferencesKeys.ANALYTICS_ENABLED])
     }
 
     @Test
     fun `an opt-in the build cannot honour is stored as declined`() = runTest {
-        // F-Droid, or a Play build without keys: the dialog never showed these switches.
+        // F-Droid, or a Play build without keys: setup never showed these switches.
         every { analyticsManager.canReportCrashes } returns false
         every { analyticsManager.canCaptureAnalytics } returns false
         val viewModel = viewModel()
         observe(viewModel)
 
-        viewModel.accept(crashReporting = true, analytics = true, crowdsource = true)
+        viewModel.accept(SetupChoices(crashReporting = true, analytics = true, crowdsource = true))
 
         val prefs = settings.data.value
         assertEquals(false, prefs[PreferencesKeys.CRASH_REPORTING_ENABLED])

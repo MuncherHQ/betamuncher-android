@@ -75,7 +75,6 @@ class HomeViewModelTest {
         coEvery { preferences.getHomePreferences() } returns
             UserPreferencesRepository.HomePreferences(null, null, 12)
         every { preferences.inAppEnrollmentEnabled } returns flowOf(true)
-        every { preferences.notificationsEnabled } returns flowOf(true)
         coEvery { session.checkLoggedIn() } returns true
     }
 

@@ -2,6 +2,10 @@ package com.betamuncher.app.ui.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -17,22 +21,24 @@ import com.betamuncher.app.ui.screen.settings.SettingsScreen
 import com.betamuncher.app.ui.screen.wishlist.WishlistScreen
 
 @Composable
-fun BetaMuncherNavGraph(
-    navController: NavHostController,
-    isLoggedIn: Boolean,
-    analyticsManager: AnalyticsManager,
-) {
+fun BetaMuncherNavGraph(navController: NavHostController, isLoggedIn: Boolean, startSignIn: Boolean, analyticsManager: AnalyticsManager) {
     val startDestination = if (isLoggedIn) {
         Screen.Home.route
     } else {
         Screen.Login.route
     }
 
+    // First run only: setup has just explained sign-in. Later visits to Login, after signing out or
+    // losing the session, start on its own explanation.
+    var skipLoginIntro by rememberSaveable { mutableStateOf(startSignIn) }
+
     NavHost(navController = navController, startDestination = startDestination) {
         composable(Screen.Login.route) {
             LaunchedEffect(Unit) { analyticsManager.screen("Login") }
             LoginScreen(
+                skipIntro = skipLoginIntro,
                 onLoginSuccess = {
+                    skipLoginIntro = false
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Login.route) { inclusive = true }
                     }

@@ -16,8 +16,9 @@ Windows, JDK 21, Android SDK, Python 3 with Pillow, and Microsoft Edge (for rend
    the status bar in demo mode (12:00, full battery and signal, no notifications) with
    `settings put global sysui_demo_allowed 1` and the `com.android.systemui.demo` broadcasts.
 4. **Capture** with `ui.py` (`dump`, `tap <text>`, `shot <file>`) into `work/raw/`:
-   - `privacy`: the first-run dialog, untouched
-   - Tap **Continue**, then tap the lock five times to enter demo mode
+   - `privacy`: the first-run setup page, untouched
+   - Tap **Continue with Google**, force-stop and reopen the app (setup goes straight to
+     Google the first time), then tap the lock five times to enter demo mode
    - `settings`: turn on auto-enroll and leave "Join and leave in browser" off
    - `home`, then `grid` (the grid toggle in the top bar), before anything is enrolled
    - **Enroll all**, then `history` (Settings → Enrollment history)

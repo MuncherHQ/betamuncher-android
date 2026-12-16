@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:HomeScreen.kt$notificationsEnabled &amp;&amp; !hasRequestedNotificationPermission &amp;&amp; Build.VERSION.SDK_INT &gt;= Build.VERSION_CODES.TIRAMISU &amp;&amp; ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED</ID>
     <ID>CyclomaticComplexMethod:BetaEnrollmentService.kt$BetaEnrollmentService$private suspend fun performAction( packageName: String, enroll: Boolean, ): EnrollmentResult</ID>
     <ID>CyclomaticComplexMethod:BetaSyncWorker.kt$BetaSyncWorker$override suspend fun doWork(): Result</ID>
     <ID>CyclomaticComplexMethod:LoginScreen.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) // JavaScript is required for the Google sign-in flow. File/content access is explicitly // disabled below and navigation is restricted to Google domains, mitigating the XSS surface. @SuppressLint("SetJavaScriptEnabled") @Composable private fun LoginWebView(onCookiesObtained: (String) -&gt; Unit)</ID>
@@ -13,7 +12,6 @@
     <ID>LongMethod:SettingsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun SettingsScreen( onBack: () -&gt; Unit, onLogout: () -&gt; Unit, onNavigateToHiddenApps: () -&gt; Unit, onNavigateToEnrollmentHistory: () -&gt; Unit = {}, viewModel: SettingsViewModel = hiltViewModel(), )</ID>
     <ID>MaxLineLength:AppBetaCard.kt$val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"))</ID>
     <ID>MaxLineLength:AppBetaGridItem.kt$val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"))</ID>
-    <ID>MaxLineLength:SettingsScreen.kt$ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED</ID>
     <ID>TooManyFunctions:BetaDao.kt$BetaDao</ID>
     <ID>UnusedImports:BetaSyncWorkerTest.kt$import kotlinx.coroutines.flow.flowOf</ID>
     <ID>UnusedImports:HiddenAppsScreen.kt$import androidx.compose.runtime.remember</ID>
