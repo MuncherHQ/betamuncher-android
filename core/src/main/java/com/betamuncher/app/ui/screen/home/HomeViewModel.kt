@@ -13,6 +13,7 @@ import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.model.SortOption
 import com.betamuncher.app.data.model.toBetaStatusOrUnknown
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
+import com.betamuncher.app.data.remote.BetaCheckUnavailableException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
@@ -336,6 +337,28 @@ class HomeViewModel @Inject constructor(
                 val result = enrollmentService.leave(packageName)
                 coroutineContext.ensureActive()
                 publishOutcome(packageName, result, leaveOutcome)
+            } finally {
+                _enrollingPackages.update { it - packageName }
+            }
+        }
+    }
+
+    /**
+     * Rechecks one app after the user comes back from its page on Play, where they may have joined or
+     * left. Shares the enrollment bookkeeping: the row shows as busy, and an expired session stops it.
+     */
+    fun recheckApp(packageName: String) {
+        launchEnrollment {
+            if (packageName in _enrollingPackages.value) return@launchEnrollment
+            _enrollingPackages.update { it + packageName }
+            try {
+                if (betaRepository.recheck(packageName) == BetaStatus.ENROLLED) {
+                    _messages.send(UiMessage.Resource(R.string.home_message_batch_enrolled, listOf(displayName(packageName))))
+                }
+            } catch (_: AuthenticationRequiredException) {
+                authenticationRequired()
+            } catch (_: BetaCheckUnavailableException) {
+                _messages.send(UiMessage.Resource(R.string.home_error_check_failed))
             } finally {
                 _enrollingPackages.update { it - packageName }
             }

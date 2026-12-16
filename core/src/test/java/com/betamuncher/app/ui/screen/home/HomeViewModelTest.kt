@@ -8,6 +8,7 @@ import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.model.EnrollmentSource
 import com.betamuncher.app.data.model.EnrollmentStatus
 import com.betamuncher.app.data.remote.AuthenticationRequiredException
+import com.betamuncher.app.data.remote.BetaCheckUnavailableException
 import com.betamuncher.app.data.remote.BetaEnrollmentService
 import com.betamuncher.app.data.remote.EnrollmentResult
 import com.betamuncher.app.data.repository.BetaRepository
@@ -648,6 +649,59 @@ class HomeViewModelTest {
         assertEquals(emptySet<String>(), vm.enrollingPackages.value)
         coVerify(exactly = 0) { enrollment.enroll("com.later") }
         coVerify(exactly = 0) { enrollment.leave("com.later") }
+    }
+
+    @Test
+    fun `returning from the play page rechecks the app and confirms a join`() = runTest {
+        coEvery { repository.recheck("com.joined") } returns BetaStatus.ENROLLED
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.recheckApp("com.joined")
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiMessage.Resource(R.string.home_message_batch_enrolled, listOf("com.joined"))), messages)
+        assertEquals(emptySet<String>(), vm.enrollingPackages.value)
+    }
+
+    @Test
+    fun `returning from the play page without a change says nothing`() = runTest {
+        coEvery { repository.recheck("com.same") } returns null
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.recheckApp("com.same")
+        advanceUntilIdle()
+
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `a recheck that gets no answer reports it and clears the busy state`() = runTest {
+        coEvery { repository.recheck("com.offline") } throws BetaCheckUnavailableException("com.offline", "network error")
+        val vm = createViewModel()
+        val messages = collectMessages(vm)
+        advanceUntilIdle()
+
+        vm.recheckApp("com.offline")
+        advanceUntilIdle()
+
+        assertEquals(listOf(UiMessage.Resource(R.string.home_error_check_failed)), messages)
+        assertEquals(emptySet<String>(), vm.enrollingPackages.value)
+    }
+
+    @Test
+    fun `a recheck that finds the session expired sends the user to login`() = runTest {
+        coEvery { repository.recheck("com.expired") } throws AuthenticationRequiredException()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        vm.recheckApp("com.expired")
+        advanceUntilIdle()
+
+        assertEquals(HomeUiState.NeedAuth, vm.uiState.value)
     }
 
     private fun createViewModel(): HomeViewModel = HomeViewModel(

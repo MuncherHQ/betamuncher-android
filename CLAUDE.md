@@ -196,6 +196,10 @@ Enrollment/leave results of `NoCookies` use the same re-auth path and stop any a
 other enrollment actions, and remaining enrollment batches, and clear `refreshProgress`. Cancelled
 actions cannot publish late results. Busy indicators are cleared even when an action is cancelled.
 
+**Return from a Play page:** every in-app link to a beta page goes through `rememberBetaPageOpener`, which
+rechecks that one package on return (`BetaRepository.recheck`, no cache, no `syncMutex`). Do not call
+`openBetaEnrollment` directly from a screen: the row would stay stale for up to 6 hours.
+
 ### Data Flow
 
 1. **Beta detection**: `BetaChecker.checkBatchDetailed()` scrapes Google Play HTML for each installed app that needs a check, handing results to `onChunk` every `SCAN_CHUNK_SIZE` (25) packages

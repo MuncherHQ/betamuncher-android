@@ -78,6 +78,26 @@ class BetaRepository @Inject constructor(
     }
 
     /**
+     * Checks [packageName] on Play now, ignoring the cache, and returns its status if that changed.
+     *
+     * Does not take [syncMutex]: a full scan can hold it for minutes, and [recordEnrollmentStatus]
+     * is already safe beside one. An unchanged status is not written, because that would replace the
+     * `previousStatus` that still marks an open slot as newly opened for auto-enroll. Neither is
+     * UNKNOWN, which must never overwrite a known status (ADR-0006).
+     */
+    suspend fun recheck(packageName: String): BetaStatus? {
+        val status = betaChecker.checkBeta(packageName)
+        if (status == BetaStatus.UNKNOWN) return null
+        val installed = betaDao.getByPackage(packageName)
+        val wished = wishlistDao.getByPackage(packageName)
+        val changed = (installed != null && installed.status != status.name) ||
+            (wished != null && wished.currentStatus != status.name)
+        if (!changed) return null
+        recordEnrollmentStatus(packageName, status)
+        return status
+    }
+
+    /**
      * Full sync: scan installed apps, check beta status for each, update DB.
      * Returns [SyncResult] with counts of newly discovered open betas and slot openings.
      * Waits for an active scan, then re-evaluates the current cache before checking packages.
