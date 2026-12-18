@@ -577,6 +577,7 @@ class BetaRepositoryTest {
         coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             if (chunked) {
                 scans.forEach { deliver(it) }
+                false
             } else {
                 deliver(if (remaining.size > 1) remaining.removeFirst() else remaining.first())
             }
@@ -584,8 +585,9 @@ class BetaRepositoryTest {
     }
 
     /** Hands [chunk] to the onChunk callback the stubbed checkBatchDetailed was called with. */
-    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>) {
+    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>): Boolean {
         arg<suspend (Map<String, BetaInfo>) -> Unit>(3).invoke(chunk)
+        return false
     }
 
     // ------------------------------------------------------- wishlist re-open (ADR-0012)

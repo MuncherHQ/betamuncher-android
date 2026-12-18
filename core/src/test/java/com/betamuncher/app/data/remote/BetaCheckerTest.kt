@@ -205,7 +205,10 @@ class BetaCheckerTest {
         val batchChecker = BetaChecker(okHttpClient, cookieStore, parser, StandardTestDispatcher(testScheduler))
         val chunks = mutableListOf<Set<String>>()
 
-        batchChecker.checkBatchDetailed((1..4).map { "com.example.app$it" }, chunkSize = 3) { chunk -> chunks += chunk.keys }
+        val throttled = batchChecker.checkBatchDetailed((1..4).map { "com.example.app$it" }, chunkSize = 3) {
+            chunks += it.keys
+        }
+        assertEquals(true, throttled)
 
         assertEquals(listOf(setOf("com.example.app1", "com.example.app2")), chunks)
     }

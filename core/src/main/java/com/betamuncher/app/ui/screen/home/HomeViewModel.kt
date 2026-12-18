@@ -22,6 +22,7 @@ import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
 import com.betamuncher.app.util.DemoMode
+import com.betamuncher.app.util.NotificationHelper
 import com.betamuncher.app.worker.SyncScheduler
 import com.betamuncher.core.R
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 enum class ViewMode { LIST, GRID }
@@ -105,6 +107,7 @@ class HomeViewModel @Inject constructor(
     private val enrollmentService: BetaEnrollmentService,
     private val enrollmentHistoryStore: EnrollmentHistoryStore,
     private val analyticsManager: AnalyticsManager,
+    private val notificationHelper: NotificationHelper,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -195,7 +198,9 @@ class HomeViewModel @Inject constructor(
                 .map { it.isNotEmpty() }
                 .distinctUntilChanged()
                 .collect { watching ->
-                    if (watching) syncScheduler.scheduleWatchedSync() else syncScheduler.cancelWatchedSync()
+                    SyncScheduler.openingsMutex.withLock {
+                        if (watching) syncScheduler.scheduleWatchedSync() else syncScheduler.cancelWatchedSync()
+                    }
                 }
         }
 
@@ -334,7 +339,10 @@ class HomeViewModel @Inject constructor(
             betaRepository.setWatched(packageName, watched)
             val message = when {
                 !watched -> R.string.home_message_unwatched
-                userPreferencesRepository.notificationsEnabled.first() -> R.string.home_message_watched
+
+                userPreferencesRepository.notificationsEnabled.first() && notificationHelper.canShowBetaAlerts() ->
+                    R.string.home_message_watched
+
                 else -> R.string.home_message_watched_notifications_off
             }
             _messages.send(UiMessage.Resource(message, listOf(displayName(packageName))))

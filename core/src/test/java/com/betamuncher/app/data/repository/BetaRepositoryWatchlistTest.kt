@@ -169,6 +169,42 @@ class BetaRepositoryWatchlistTest {
         coVerify(exactly = 1) { wishlistDao.remove("com.example.a") }
     }
 
+    @Test
+    fun `a verified leave clears the watch even after a scan already wrote open`() = runTest {
+        coEvery { betaDao.getByPackage("com.a") } returns entity("com.a", "OPEN")
+        coEvery { wishlistDao.getByPackage("com.a") } returns wish("com.a")
+
+        repository.recordEnrollmentStatus("com.a", BetaStatus.OPEN)
+
+        coVerify { wishlistDao.remove("com.a") }
+    }
+
+    @Test
+    fun `first observation of enrolled on return from Play preserves the watch`() = runTest {
+        coEvery { betaChecker.checkBeta("com.a") } returns BetaStatus.ENROLLED
+        coEvery { betaDao.getByPackage("com.a") } returns null
+        coEvery { wishlistDao.getByPackage("com.a") } returns wish("com.a")
+        coEvery { wishlistDao.upsert(any()) } just Runs
+
+        repository.recheck("com.a")
+
+        coVerify { wishlistDao.upsert(match { it.currentStatus == "ENROLLED" }) }
+        coVerify(exactly = 0) { wishlistDao.remove(any()) }
+    }
+
+    @Test
+    fun `newly installed watch uses installed batch and throttling stops the second phase`() = runTest {
+        storeRows()
+        coEvery { appRepository.getInstalledUserApps() } returns listOf(InstalledApp("com.a", "A"))
+        coEvery { wishlistDao.getAll() } returns listOf(wish("com.a"), wish("com.b"))
+        coEvery { betaChecker.checkBatchDetailed(listOf("com.a"), any(), any(), any()) } returns true
+
+        repository.syncWatched()
+
+        coVerify { betaChecker.checkBatchDetailed(listOf("com.a"), any(), any(), any()) }
+        coVerify(exactly = 0) { betaChecker.checkBatch(any(), any()) }
+    }
+
     private fun wish(packageName: String, status: String? = null, checkedAt: Long? = null) =
         WishlistEntity(packageName = packageName, addedAt = 1, currentStatus = status, lastCheckedAt = checkedAt)
 
@@ -200,6 +236,7 @@ class BetaRepositoryWatchlistTest {
         coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             if (chunked) {
                 scans.forEach { deliver(it) }
+                false
             } else {
                 deliver(if (remaining.size > 1) remaining.removeFirst() else remaining.first())
             }
@@ -207,7 +244,8 @@ class BetaRepositoryWatchlistTest {
     }
 
     /** Hands [chunk] to the onChunk callback the stubbed checkBatchDetailed was called with. */
-    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>) {
+    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>): Boolean {
         arg<suspend (Map<String, BetaInfo>) -> Unit>(3).invoke(chunk)
+        return false
     }
 }

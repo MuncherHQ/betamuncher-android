@@ -10,6 +10,7 @@ import com.betamuncher.app.data.repository.SessionRepository
 import com.betamuncher.app.data.repository.SyncResult
 import com.betamuncher.app.data.repository.UserPreferencesRepository
 import com.betamuncher.app.util.AnalyticsManager
+import com.betamuncher.app.util.NotificationHelper
 import com.betamuncher.app.worker.SyncScheduler
 import com.betamuncher.core.R
 import io.mockk.coEvery
@@ -50,6 +51,7 @@ class HomeViewModelWatchlistTest {
     private val scheduler = mockk<SyncScheduler>(relaxed = true)
     private val enrollment = mockk<BetaEnrollmentService>()
     private val history = mockk<EnrollmentHistoryStore>(relaxed = true)
+    private val alerts = mockk<NotificationHelper>()
     private val analytics = mockk<AnalyticsManager>(relaxed = true)
     private val visibleApps = MutableStateFlow<List<BetaStatusEntity>>(emptyList())
     private val watched = MutableStateFlow<Set<String>>(emptySet())
@@ -99,6 +101,7 @@ class HomeViewModelWatchlistTest {
     @Test
     fun `watching says so, and says when alerts are off`() = runTest {
         visibleApps.value = listOf(app("com.full", "Full App"))
+        every { alerts.canShowBetaAlerts() } returns true
         val notifications = MutableStateFlow(true)
         every { preferences.notificationsEnabled } returns notifications
         val vm = createViewModel()
@@ -107,17 +110,21 @@ class HomeViewModelWatchlistTest {
 
         vm.setWatched("com.full", true)
         advanceUntilIdle()
+        every { alerts.canShowBetaAlerts() } returns false
+        vm.setWatched("com.full", true)
+        advanceUntilIdle()
         notifications.value = false
         advanceUntilIdle()
         vm.setWatched("com.full", true)
         vm.setWatched("com.full", false)
         advanceUntilIdle()
 
-        coVerify(exactly = 2) { repository.setWatched("com.full", true) }
+        coVerify(exactly = 3) { repository.setWatched("com.full", true) }
         coVerify(exactly = 1) { repository.setWatched("com.full", false) }
         assertEquals(
             listOf(
                 R.string.home_message_watched,
+                R.string.home_message_watched_notifications_off,
                 R.string.home_message_watched_notifications_off,
                 R.string.home_message_unwatched,
             ).map { UiMessage.Resource(it, listOf("Full App")) },
@@ -134,6 +141,7 @@ class HomeViewModelWatchlistTest {
         enrollment,
         history,
         analytics,
+        alerts,
     ).also { viewModel = it }
 
     /** Collects every snackbar message for the rest of the test, as it is sent. */

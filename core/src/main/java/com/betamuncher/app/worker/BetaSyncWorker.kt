@@ -26,11 +26,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @HiltWorker
-class BetaSyncWorker @AssistedInject constructor(
+open class BetaSyncWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val betaRepository: BetaRepository,
@@ -44,6 +43,7 @@ class BetaSyncWorker @AssistedInject constructor(
     // one instance per process: it outlives the Context it was built from, so anything using it
     // directly is a hazard under Robolectric. Same store in production (see AppModule).
     private val settingsDataStore: DataStore<Preferences>,
+    private val scheduler: SyncScheduler,
 ) : CoroutineWorker(context, params) {
 
     // Timestamp of the last auto-enroll call in this sync run, used to space calls past
@@ -65,7 +65,10 @@ class BetaSyncWorker @AssistedInject constructor(
 
         // The hourly and the periodic run can overlap. One at a time here, so neither enrolls nor
         // announces an opening the other is already handling.
-        openingsMutex.withLock { handleOpenings() }
+        SyncScheduler.openingsMutex.withLock {
+            handleOpenings()
+            if (wishlistDao.getAll().isEmpty()) scheduler.cancelWatchedSync()
+        }
 
         // Not reported for hourly runs, which would drown out the full syncs this event counts.
         fullSyncResult?.let { reportCompleted(it) }
@@ -93,7 +96,7 @@ class BetaSyncWorker @AssistedInject constructor(
         val syncResult = betaRepository.syncAll()
 
         // Sync wishlist items
-        betaRepository.syncWishlist()
+        if (!syncResult.rateLimited) betaRepository.syncWishlist()
 
         // Neither scan was turned away for want of a session, so any sign-in reminder from an
         // earlier lost session is stale.
@@ -263,7 +266,9 @@ class BetaSyncWorker @AssistedInject constructor(
         if (lastAutoEnrollAt != 0L && elapsed < BetaEnrollmentService.MIN_ACTION_SPACING_MS) {
             delay(BetaEnrollmentService.MIN_ACTION_SPACING_MS - elapsed)
         }
-        val result = autoEnrollService.enroll(packageName).onFailure { error ->
+        val result = autoEnrollService.enroll(packageName) {
+            autoEnrollCandidates().any { it.first == packageName }
+        }.onFailure { error ->
             // No package name: breadcrumbs ride along with crash reports, which the opt-in promises
             // are anonymous, and which beta a user tried to join identifies an installed app.
             analyticsManager.addBreadcrumb("Auto-enroll failed: ${error.message}", "worker")
@@ -274,7 +279,33 @@ class BetaSyncWorker @AssistedInject constructor(
 
     companion object {
         const val KEY_WATCHED_ONLY = "watched_only"
-
-        private val openingsMutex = Mutex()
     }
 }
+
+// A rollback must never interpret an hourly request as a full sync with uploads.
+@HiltWorker
+class WatchedBetaSyncWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+    betaRepository: BetaRepository,
+    betaDao: BetaDao,
+    wishlistDao: WishlistDao,
+    notificationHelper: NotificationHelper,
+    backendSyncService: BackendSyncService,
+    autoEnrollService: AutoEnrollService,
+    analyticsManager: AnalyticsManager,
+    settingsDataStore: DataStore<Preferences>,
+    scheduler: SyncScheduler,
+) : BetaSyncWorker(
+    context,
+    params,
+    betaRepository,
+    betaDao,
+    wishlistDao,
+    notificationHelper,
+    backendSyncService,
+    autoEnrollService,
+    analyticsManager,
+    settingsDataStore,
+    scheduler,
+)

@@ -46,7 +46,8 @@ feature ships in every build ([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
 - **Watchlist.** Tap the bell on a full beta, or add an app you have not installed by package name or
   a pasted Play link. Full betas on the list are checked about every hour until you join
 - **Slot alerts and auto-enroll.** Get notified when a full beta opens slots. Auto-enroll is off
-  by default and posts a notification for each beta it joins
+  by default and posts a notification for each beta it joins. Signing out turns auto-enroll off
+  and keeps your Watchlist on this device.
 - **Enrollment history.** A record of in-app joins and leaves, manual and automatic
 - **Sign-in reminder.** One notification when Google stops accepting your session, so background
   checks never stop silently

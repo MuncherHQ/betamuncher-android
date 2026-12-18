@@ -112,6 +112,17 @@ class AutoEnrollServiceTest {
     }
 
     @Test
+    fun `withdrawing eligibility during backoff stops the retry`() = runTest {
+        coEvery { enrollmentService.enroll("com.a") } returns EnrollmentResult.RateLimited
+        var attempts = 0
+
+        val result = service.enroll("com.a") { ++attempts == 1 }
+
+        assertTrue(result.isFailure)
+        coVerify(exactly = 1) { enrollmentService.enroll("com.a") }
+    }
+
+    @Test
     fun `rate limiting surfaces as a failure, not a silent success`() = runTest {
         coEvery { enrollmentService.enroll("com.a") } returns EnrollmentResult.RateLimited
 

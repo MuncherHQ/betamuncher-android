@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.betamuncher.app.data.local.PreferenceDefaults
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -40,7 +41,7 @@ class SyncScheduler @Inject constructor(@ApplicationContext private val context:
      * entries, so users who never use it pay no extra wakeups. Cancelled by [cancelPeriodicSync] too.
      */
     fun scheduleWatchedSync() {
-        val request = PeriodicWorkRequestBuilder<BetaSyncWorker>(WATCHED_INTERVAL_HOURS, TimeUnit.HOURS)
+        val request = PeriodicWorkRequestBuilder<WatchedBetaSyncWorker>(WATCHED_INTERVAL_HOURS, TimeUnit.HOURS)
             .setConstraints(backgroundConstraints())
             .setInputData(workDataOf(BetaSyncWorker.KEY_WATCHED_ONLY to true))
             .build()
@@ -84,6 +85,9 @@ class SyncScheduler @Inject constructor(@ApplicationContext private val context:
         .build()
 
     companion object {
+        // Retiring hourly work must wait for enrollment history and alerts to finish.
+        internal val openingsMutex = Mutex()
+
         private const val WORK_NAME = "beta_sync"
         private const val IMMEDIATE_WORK_NAME = "beta_sync_immediate"
         private const val WATCHED_WORK_NAME = "beta_sync_watched"

@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class SyncResult(val newOpenCount: Int, val slotOpenedCount: Int)
+data class SyncResult(val newOpenCount: Int, val slotOpenedCount: Int, val rateLimited: Boolean = false)
 
 @Singleton
 class BetaRepository @Inject constructor(
@@ -75,6 +75,10 @@ class BetaRepository @Inject constructor(
      * Any other change, which only [recheck] reports, keeps the entry waiting.
      */
     suspend fun recordEnrollmentStatus(packageName: String, status: BetaStatus) {
+        persistStatus(packageName, status, verifiedAction = true)
+    }
+
+    private suspend fun persistStatus(packageName: String, status: BetaStatus, verifiedAction: Boolean) {
         db.withTransaction<Unit> {
             val now = System.currentTimeMillis()
             val installed = betaDao.getByPackage(packageName)
@@ -93,7 +97,7 @@ class BetaRepository @Inject constructor(
                 )
             }
             val before = installed?.takeUnless { it.isHidden }?.status ?: wished?.currentStatus
-            if (status == BetaStatus.ENROLLED || before == BetaStatus.ENROLLED.name) {
+            if (verifiedAction || joined(status.name, before) || before == BetaStatus.ENROLLED.name) {
                 wishlistDao.remove(packageName)
             } else if (wished != null) {
                 wishlistDao.upsert(
@@ -125,7 +129,7 @@ class BetaRepository @Inject constructor(
         val changed = (installed != null && installed.status != status.name) ||
             (wished != null && wished.currentStatus != status.name)
         if (!changed) return null
-        recordEnrollmentStatus(packageName, status)
+        persistStatus(packageName, status, verifiedAction = false)
         return status
     }
 
@@ -144,7 +148,7 @@ class BetaRepository @Inject constructor(
      * [syncWishlist], so an opening found here drives the same alerts and auto-enrollment.
      */
     suspend fun syncWatched() = syncMutex.withLock<Unit> {
-        doSyncAll(onProgress = { _, _ -> }, watchedOnly = true)
+        if (doSyncAll(onProgress = { _, _ -> }, watchedOnly = true).rateLimited) return@withLock
         doSyncWishlist(onProgress = { _, _ -> }, watchedOnly = true)
     }
 
@@ -165,7 +169,7 @@ class BetaRepository @Inject constructor(
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
             val existing = existingMap[app.packageName]
-            val awaitingSlot = app.packageName in watched && isAwaitingSlot(existing?.status)
+            val awaitingSlot = app.packageName in watched && (existing == null || isAwaitingSlot(existing.status))
             (awaitingSlot || !watchedOnly) && needsStatusCheck(existing, now, awaitingSlot)
         }
 
@@ -182,7 +186,7 @@ class BetaRepository @Inject constructor(
         val appNames = installed.associate { it.packageName to it.appName }
         var newOpenCount = 0
         var slotOpenedCount = 0
-        betaChecker.checkBatchDetailed(
+        val rateLimited = betaChecker.checkBatchDetailed(
             packages = toCheck.map { it.packageName },
             chunkSize = SCAN_CHUNK_SIZE,
             onProgress = onProgress,
@@ -191,7 +195,7 @@ class BetaRepository @Inject constructor(
             newOpenCount += found.newOpenCount
             slotOpenedCount += found.slotOpenedCount
         }
-        return SyncResult(newOpenCount, slotOpenedCount)
+        return SyncResult(newOpenCount, slotOpenedCount, rateLimited)
     }
 
     /**

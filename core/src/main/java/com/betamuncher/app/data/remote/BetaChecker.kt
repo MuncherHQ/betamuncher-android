@@ -141,7 +141,7 @@ class BetaChecker internal constructor(
      * over. Unavailable packages are simply absent from their chunk, so their cached status
      * survives; a chunk left with no results is not delivered.
      *
-     * Stops at the first [BetaCheckRateLimitedException], still delivering what the current chunk
+     * Returns true if throttled. Stops at the first [BetaCheckRateLimitedException], still delivering what the current chunk
      * holds: once Play is throttling, every further request only deepens the block.
      * [AuthenticationRequiredException] propagates, and chunks delivered before it stand.
      */
@@ -150,15 +150,17 @@ class BetaChecker internal constructor(
         chunkSize: Int = Int.MAX_VALUE,
         onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> },
         onChunk: suspend (results: Map<String, BetaInfo>) -> Unit,
-    ) {
+    ): Boolean {
         require(chunkSize > 0) { "chunkSize must be positive, was $chunkSize" }
-        withContext(ioDispatcher) {
+        return withContext(ioDispatcher) {
+            var rateLimited = false
             val pending = mutableMapOf<String, BetaInfo>()
             for ((index, pkg) in packages.withIndex()) {
                 if (index > 0) paceRequests()
                 try {
                     pending[pkg] = checkBetaDetailed(pkg)
                 } catch (_: BetaCheckRateLimitedException) {
+                    rateLimited = true
                     break
                 } catch (_: BetaCheckUnavailableException) {
                     // Skip transient failures — leave the cached status untouched.
@@ -172,6 +174,7 @@ class BetaChecker internal constructor(
             if (pending.isNotEmpty()) {
                 onChunk(pending.toMap())
             }
+            rateLimited
         }
     }
 

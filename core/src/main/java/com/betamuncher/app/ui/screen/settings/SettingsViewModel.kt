@@ -95,6 +95,8 @@ class SettingsViewModel @Inject constructor(
     fun logout(onComplete: () -> Unit) {
         viewModelScope.launch {
             syncScheduler.cancelPeriodicSync()
+            // Watches are device-local, but permission to join must not carry to the next account.
+            settingsDataStore.edit { it[PreferencesKeys.AUTO_ENROLL_ENABLED] = false }
             sessionRepository.logout()
             onComplete()
         }

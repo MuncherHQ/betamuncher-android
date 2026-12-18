@@ -58,6 +58,7 @@ class WatchedBetaSyncWorkerTest {
     private lateinit var betaDao: BetaDao
     private lateinit var wishlistDao: WishlistDao
 
+    private val scheduler = mockk<SyncScheduler>(relaxed = true)
     private val betaRepository = mockk<BetaRepository>()
     private val notificationHelper = mockk<NotificationHelper>(relaxed = true)
     private val backendSyncService = mockk<BackendSyncService>(relaxed = true)
@@ -73,7 +74,7 @@ class WatchedBetaSyncWorkerTest {
             .build()
         betaDao = db.betaDao()
         wishlistDao = db.wishlistDao()
-        coEvery { autoEnrollService.enroll(any()) } returns Result.success(Unit)
+        coEvery { autoEnrollService.enroll(any(), any()) } returns Result.success(Unit)
         every { notificationHelper.showSlotOpenedNotification(any()) } returns true
         every { notificationHelper.showSignInReminder() } returns true
     }
@@ -115,9 +116,9 @@ class WatchedBetaSyncWorkerTest {
 
         worker().doWork()
 
-        coVerify(exactly = 2) { autoEnrollService.enroll(any()) }
-        coVerify(exactly = 1) { autoEnrollService.enroll("com.wish") }
-        coVerify(exactly = 1) { autoEnrollService.enroll("com.watched") }
+        coVerify(exactly = 2) { autoEnrollService.enroll(any(), any()) }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.wish", any()) }
+        coVerify(exactly = 1) { autoEnrollService.enroll("com.watched", any()) }
     }
 
     @Test
@@ -142,10 +143,28 @@ class WatchedBetaSyncWorkerTest {
         coVerify(exactly = 0) { notificationHelper.cancelSignInReminder() }
     }
 
+    @Test
+    fun `joining the last watch retires hourly work after the alert without Home`() = runTest {
+        settings(autoEnrollEnabled = true, notificationsEnabled = true)
+        coEvery { betaRepository.syncWatched() } returns Unit
+        wishlistDao.upsert(WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN"))
+        coEvery { autoEnrollService.enroll("com.wish", any()) } coAnswers {
+            wishlistDao.remove("com.wish")
+            Result.success(Unit)
+        }
+
+        worker().doWork()
+
+        io.mockk.verifyOrder {
+            notificationHelper.showAutoEnrolledNotification(any())
+            scheduler.cancelWatchedSync()
+        }
+    }
+
     private fun worker(): BetaSyncWorker {
         val params = mockk<WorkerParameters>(relaxed = true)
         every { params.inputData } returns workDataOf(BetaSyncWorker.KEY_WATCHED_ONLY to true)
-        return BetaSyncWorker(
+        return WatchedBetaSyncWorker(
             context = ApplicationProvider.getApplicationContext<Context>(),
             params = params,
             betaRepository = betaRepository,
@@ -156,6 +175,7 @@ class WatchedBetaSyncWorkerTest {
             autoEnrollService = autoEnrollService,
             analyticsManager = analyticsManager,
             settingsDataStore = settingsDataStore,
+            scheduler = scheduler,
         )
     }
 

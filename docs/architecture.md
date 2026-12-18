@@ -215,11 +215,10 @@ rechecks that one package on return (`BetaRepository.recheck`, no cache, no `syn
   the resulting enrollment state. `Success(status)` carries that verified status to the repository
   so manual and automatic actions update the local cache immediately.
 
-**Beta check caching** (`BetaRepository.CACHE_MAX_AGE = 6h`): a package is rechecked when its
-status is `UNKNOWN` **or** its last check is older than 6 hours. `UNKNOWN` is deliberately not
-cached — the condition is `status == UNKNOWN || age > CACHE_MAX_AGE`, applied in both `syncAll()`
-and `syncWishlist()`. Hidden installed apps are not checked at all; a hidden row keeps its last
-`checkedAt`, so it is stale, and rechecked, as soon as it is unhidden.
+**Beta check caching**. Both `syncAll()` and `syncWishlist()` use a 30-minute cache for watched
+full betas and six hours for other known statuses. Missing and `UNKNOWN` statuses are due immediately.
+Hidden installed rows keep their old timestamps. A separate Watchlist entry for a hidden app can
+still be checked, announced and auto-enrolled through the Watchlist queries.
 `BetaRepository` is a singleton so scans from workers and Home share their mutex. Verified
 enrollment writes advance the affected cache timestamps immediately; each scan compares its
 original timestamp with the fresh transactional row and skips results superseded by an action.
@@ -230,14 +229,17 @@ user is waiting for, installed or not. Filled from the bell on a `FULL` row in H
 status lives only in `beta_status`: `syncWishlist()` skips it, `WishlistDao.getAllFlow` joins its
 status in for the screen, and the Watchlist alert and auto-enroll queries exclude it, so it is checked
 and announced once. The Watchlist's own status columns serve uninstalled and hidden apps.
-While the list has entries, `SyncScheduler.scheduleWatchedSync` runs `BetaSyncWorker` hourly with
-`KEY_WATCHED_ONLY`, which calls `syncWatched()`: only entries that are `FULL`/`UNKNOWN`, under
+While the list has entries, `SyncScheduler.scheduleWatchedSync` runs `WatchedBetaSyncWorker` hourly with
+`KEY_WATCHED_ONLY`, which calls `syncWatched()`: entries with missing, `FULL` or `UNKNOWN` status, under
 `WATCHED_CACHE_MAX_AGE = 30min` (must stay shorter than the hourly period). Openings go through the
 same alert and auto-enroll code; that run skips the upload and WorkManager retries, and auto-enrolls
 Watchlist apps only. An entry goes away on a verified enroll or leave, or when a scan sees the app turn
-`ENROLLED`; it survives every other status, since a slot can close again,
+`ENROLLED` from a known different status. A first observation of `ENROLLED` keeps the entry.
+The watch survives a slot closing again,
 including one `recheck` finds after the user only looked at the Play page. `HomeViewModel` schedules and
-cancels the hourly work from the observed list; `cancelPeriodicSync` cancels it on logout.
+cancels hourly work from the observed list. Workers also retire it after processing the last watch.
+`WatchedBetaSyncWorker` has a distinct class name so older builds cannot run it as a full scan.
+Signing out cancels both schedules and disables auto-enroll. The Watchlist stays on the device.
 
 **Navigation**: Start at Login if no cookies. Every route is registered in all builds. Route
 arguments are encoded with `android.net.Uri.encode` (`Screen.Changelog.createRoute`), the exact
@@ -300,7 +302,7 @@ counts as the user having seen the beta: it stamps an installed row's empty `not
 the Watchlist entry, so the app never announces, or auto-enrolls again, a beta the user just acted on.
 Home's observed and one-shot queries both exclude hidden apps, and an empty
 observed list must clear the previous contents.
-Hidden installed apps are also excluded from alert and auto-enrollment queues. Notification stamps
+Hidden rows are excluded from the installed alert and auto-enrollment queues. Notification stamps
 are written only when Android accepts a post and the row is still visible and `OPEN`; denied
 permission, a blocked channel, or an intervening enrollment must not consume a pending alert.
 Android versions before API 33 do not require the `POST_NOTIFICATIONS` runtime permission.
@@ -474,4 +476,3 @@ Core tests under `core/src/test/` (JVM + Robolectric):
 
 `PlayDonationManagerTest` under `app/src/testPlay/` covers outstanding-purchase recovery,
 consumption retries, duplicate callbacks, and success reporting.
-

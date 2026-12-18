@@ -748,6 +748,7 @@ class HomeViewModelTest {
         enrollment,
         history,
         analytics,
+        mockk { every { canShowBetaAlerts() } returns true },
     ).also { viewModel = it }
 
     /** Collects every snackbar message for the rest of the test, as it is sent. */
