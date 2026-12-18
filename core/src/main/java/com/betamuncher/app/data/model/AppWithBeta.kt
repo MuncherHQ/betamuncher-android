@@ -6,4 +6,5 @@ data class AppWithBeta(
     val status: BetaStatus,
     val checkedAt: Long,
     val currentVersion: String? = null,
+    val isWatched: Boolean = false,
 )

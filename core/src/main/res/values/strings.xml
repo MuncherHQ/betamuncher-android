@@ -17,10 +17,10 @@
         <item quantity="one">%1$d beta slot opened!</item>
         <item quantity="other">%1$d beta slots opened!</item>
     </plurals>
-    <string name="notification_wishlist_open_title">Wishlist beta available: %1$s</string>
+    <string name="notification_wishlist_open_title">Watchlist beta available: %1$s</string>
     <plurals name="notification_wishlist_open_count_title">
-        <item quantity="one">%1$d wishlist beta now open!</item>
-        <item quantity="other">%1$d wishlist betas now open!</item>
+        <item quantity="one">%1$d Watchlist beta now open!</item>
+        <item quantity="other">%1$d Watchlist betas now open!</item>
     </plurals>
     <string name="notification_auto_enrolled_title">Joined the %1$s beta automatically</string>
     <string name="notification_auto_enrolled_body">You\u2019re now a tester. The beta version arrives through Google Play.</string>
@@ -41,7 +41,6 @@
     <string name="action_back">Back</string>
     <string name="action_enroll">Enroll</string>
     <string name="action_leave">Leave</string>
-    <string name="action_view">View</string>
     <!-- Button on an error message: opens the app's beta page in the browser -->
     <string name="action_open_play_page">Open Play page</string>
     <string name="action_remove">Remove</string>
@@ -65,7 +64,7 @@
     <string name="home_sort_name_asc">Name (A\u2013Z)</string>
     <string name="home_sort_name_desc">Name (Z\u2013A)</string>
     <string name="home_sort_recently_checked">Recently checked</string>
-    <string name="home_wishlist">Wishlist</string>
+    <string name="home_wishlist">Watchlist</string>
     <string name="home_refresh">Refresh</string>
     <string name="home_settings">Settings</string>
 
@@ -91,6 +90,9 @@
     <string name="home_message_left_open">Left the %1$s beta. It\u2019s now Open.</string>
     <string name="home_message_left_full">Left the %1$s beta. It\u2019s now Full.</string>
     <string name="home_message_left">Left the %1$s beta</string>
+    <string name="home_message_watched">%1$s added to your Watchlist. We\u2019ll check about every hour and alert you when a slot opens.</string>
+    <string name="home_message_watched_notifications_off">%1$s added to your Watchlist. Turn on notifications in Settings to be alerted when a slot opens.</string>
+    <string name="home_message_unwatched">%1$s removed from your Watchlist</string>
     <string name="home_message_rate_limited">Please wait a few seconds between actions</string>
     <string name="home_message_auth_required">Authentication required</string>
     <!-- %1$s: the app's display name -->
@@ -150,11 +152,11 @@
     <string name="login_legal_and">" and "</string>
     <string name="login_legal_privacy">Privacy Policy</string>
 
-    <!-- Wishlist Screen -->
-    <string name="wishlist_title">Wishlist</string>
+    <!-- Watchlist Screen (resource names keep the former "wishlist") -->
+    <string name="wishlist_title">Watchlist</string>
     <string name="wishlist_add_app">Add app</string>
-    <string name="wishlist_empty_title">No wishlist items</string>
-    <string name="wishlist_empty_message">Add apps you want to monitor for beta availability, even if they\u2019re not installed.</string>
+    <string name="wishlist_empty_title">Nothing on your Watchlist</string>
+    <string name="wishlist_empty_message">Tap the bell on a full beta, or add any app here, even one you haven\u2019t installed. Full betas are checked about every hour.</string>
 
     <!-- Changelog Screen -->
     <string name="changelog_empty_title">No version history yet</string>
@@ -165,11 +167,16 @@
     <!-- AppBetaCard -->
     <string name="card_version_prefix">v%1$s</string>
     <string name="card_version_history">Version history</string>
+    <string name="card_menu_view_beta_page">View beta page</string>
+    <string name="card_watch">Watchlist</string>
 
     <!-- AppBetaGridItem -->
     <string name="grid_menu_enroll">Enroll</string>
     <string name="grid_menu_leave">Leave</string>
     <string name="grid_menu_version_history">Version history</string>
+    <string name="grid_menu_watch">Add to Watchlist</string>
+    <string name="grid_menu_unwatch">Remove from Watchlist</string>
+    <string name="grid_watching">On your Watchlist</string>
     <string name="grid_menu_hide_app">Hide app</string>
 
     <!-- BetaStatusChip -->
@@ -180,14 +187,14 @@
     <string name="status_unknown">?</string>
 
     <!-- AddToWishlistDialog -->
-    <string name="wishlist_dialog_title">Add to Wishlist</string>
+    <string name="wishlist_dialog_title">Add to Watchlist</string>
     <string name="wishlist_dialog_description">Enter the package name of an app to monitor for beta availability, or paste its Google Play link.</string>
     <string name="wishlist_dialog_label">Package name</string>
     <string name="wishlist_dialog_placeholder">com.example.app</string>
     <string name="wishlist_dialog_error">Enter a valid package name (e.g. com.example.app) or a Google Play link to the app</string>
 
     <string name="settings_auto_enroll_title">Auto-enroll when slots open</string>
-    <string name="settings_auto_enroll_summary">Automatically join betas when a slot opens (installed apps and wishlist)</string>
+    <string name="settings_auto_enroll_summary">Automatically join betas when a slot opens (installed apps and Watchlist)</string>
     <string name="settings_enrollment_history_title">Enrollment history</string>
     <string name="settings_enrollment_history_summary">View recent betas joined or left in the app, including automatic enrollments</string>
 

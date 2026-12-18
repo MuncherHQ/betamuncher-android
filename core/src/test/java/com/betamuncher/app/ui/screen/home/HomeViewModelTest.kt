@@ -64,12 +64,14 @@ class HomeViewModelTest {
     private val history = mockk<EnrollmentHistoryStore>(relaxed = true)
     private val analytics = mockk<AnalyticsManager>(relaxed = true)
     private val visibleApps = MutableStateFlow<List<BetaStatusEntity>>(emptyList())
+    private val watched = MutableStateFlow<Set<String>>(emptySet())
     private var viewModel: HomeViewModel? = null
 
     @Before
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
         every { repository.getAllBetaStatusFlow() } returns visibleApps
+        every { repository.getWatchedPackagesFlow() } returns watched
         coEvery { repository.getAllBetaStatuses() } coAnswers { visibleApps.value }
         coEvery { repository.syncAll(any()) } returns SyncResult(0, 0)
         coEvery { preferences.getHomePreferences() } returns
@@ -746,6 +748,7 @@ class HomeViewModelTest {
         enrollment,
         history,
         analytics,
+        mockk { every { canShowBetaAlerts() } returns true },
     ).also { viewModel = it }
 
     /** Collects every snackbar message for the rest of the test, as it is sent. */

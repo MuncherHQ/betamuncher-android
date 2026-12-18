@@ -4,13 +4,18 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NotificationAdd
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -44,6 +49,7 @@ fun AppBetaGridItem(
     onLeave: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
     onViewChangelog: (() -> Unit)? = null,
+    onToggleWatch: (() -> Unit)? = null,
     isEnrolling: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -82,7 +88,18 @@ fun AppBetaGridItem(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                BetaStatusChip(status = app.status)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BetaStatusChip(status = app.status)
+                    if (app.isWatched) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Filled.NotificationsActive,
+                            contentDescription = stringResource(R.string.grid_watching),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         }
 
@@ -108,6 +125,21 @@ fun AppBetaGridItem(
                         onLeave()
                     },
                     leadingIcon = { Icon(Icons.Outlined.PersonRemove, contentDescription = null) },
+                )
+            }
+            if (onToggleWatch != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (app.isWatched) R.string.grid_menu_unwatch else R.string.grid_menu_watch)) },
+                    onClick = {
+                        showMenu = false
+                        onToggleWatch()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (app.isWatched) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationAdd,
+                            contentDescription = null,
+                        )
+                    },
                 )
             }
             if (onViewChangelog != null) {

@@ -116,9 +116,9 @@ class NotificationHelperTest {
 
         // A wishlist entry may not have a label yet; the package name stands in for it.
         helper.showWishlistOpenNotification(listOf(wishlist.copy(appName = null)))
-        assertPosted("Wishlist beta available: com.example.wish", "com.example.wish")
+        assertPosted("Watchlist beta available: com.example.wish", "com.example.wish")
         helper.showWishlistOpenNotification(listOf(wishlist, wishlist.copy(packageName = "com.example.other", appName = "Other")))
-        assertPosted("2 wishlist betas now open!", "Wish, Other")
+        assertPosted("2 Watchlist betas now open!", "Wish, Other")
 
         helper.showAutoEnrolledNotification(listOf("Example"))
         assertPosted("Joined the Example beta automatically", "You\u2019re now a tester. The beta version arrives through Google Play.")

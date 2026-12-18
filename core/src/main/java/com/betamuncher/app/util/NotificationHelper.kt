@@ -123,6 +123,20 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_SIGN_IN)
     }
 
+    fun canShowBetaAlerts(): Boolean = canShowNotification(CHANNEL_ID)
+
+    private fun canShowNotification(channelId: String): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        val manager = NotificationManagerCompat.from(context)
+        return manager.areNotificationsEnabled() &&
+            manager.getNotificationChannel(channelId)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
     // The notify() call below is guarded by an explicit POST_NOTIFICATIONS runtime check,
     // but lint's data-flow analysis doesn't credit the guard on pre-API-33 paths (where the
     // permission is implicitly granted), so it is suppressed here.
@@ -134,18 +148,8 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
         highPriority: Boolean = false,
         channelId: String = CHANNEL_ID,
     ): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled() ||
-            manager.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE
-        ) {
-            return false
-        }
+        if (!canShowNotification(channelId)) return false
 
         // The launch intent names this app's own activity. Without one the alert opens nothing:
         // an empty Intent in a PendingIntent is implicit, and the system could hand it to any app

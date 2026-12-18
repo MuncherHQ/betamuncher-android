@@ -7,16 +7,18 @@ import com.betamuncher.app.data.local.dao.BetaVersionDao
 import com.betamuncher.app.data.local.dao.WishlistDao
 import com.betamuncher.app.data.local.entity.BetaStatusEntity
 import com.betamuncher.app.data.local.entity.BetaVersionEntity
+import com.betamuncher.app.data.local.entity.WishlistEntity
 import com.betamuncher.app.data.model.BetaStatus
 import com.betamuncher.app.data.remote.BetaChecker
 import com.betamuncher.app.data.remote.BetaInfo
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class SyncResult(val newOpenCount: Int, val slotOpenedCount: Int)
+data class SyncResult(val newOpenCount: Int, val slotOpenedCount: Int, val rateLimited: Boolean = false)
 
 @Singleton
 class BetaRepository @Inject constructor(
@@ -36,6 +38,26 @@ class BetaRepository @Inject constructor(
 
     suspend fun setHidden(packageName: String, hidden: Boolean) = betaDao.setHidden(packageName, hidden)
 
+    /** Packages on the Watchlist, installed or not. */
+    fun getWatchedPackagesFlow(): Flow<Set<String>> = wishlistDao.getPackageNamesFlow().map { it.toSet() }
+
+    /** Put an installed app on the Watchlist, or take it off. Joining the beta also takes it off. */
+    suspend fun setWatched(packageName: String, watched: Boolean) {
+        if (!watched) return wishlistDao.remove(packageName)
+        db.withTransaction<Unit> {
+            if (wishlistDao.getByPackage(packageName) == null) {
+                wishlistDao.upsert(
+                    WishlistEntity(
+                        packageName = packageName,
+                        // Kept for when the app is uninstalled and beta_status no longer names it.
+                        appName = betaDao.getByPackage(packageName)?.appName,
+                        addedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
     /**
      * Persist the canonical Play status verified by a successful enroll/leave action.
      * Advance each cache timestamp even within the same millisecond. Scans compare their
@@ -46,13 +68,22 @@ class BetaRepository @Inject constructor(
      * is set if it was still empty. Without that, a beta joined before its alert went out (auto-enroll
      * now runs first, and a user can enroll from Home before the worker's next run) had no stamp,
      * and leaving it later made the worker announce "X has an open beta!" about the very program the
-     * user had just walked out of. A wishlist entry only keeps its stamp while OPEN: any other status
-     * clears it, so a genuine later re-opening is still announced.
+     * user had just walked out of.
+     *
+     * Joining or leaving also settles the Watchlist entry. Joining is what it was waiting for, and a
+     * beta the user just left must not be joined again by auto-enroll because it was still listed.
+     * Any other change, which only [recheck] reports, keeps the entry waiting.
      */
     suspend fun recordEnrollmentStatus(packageName: String, status: BetaStatus) {
+        persistStatus(packageName, status, verifiedAction = true)
+    }
+
+    private suspend fun persistStatus(packageName: String, status: BetaStatus, verifiedAction: Boolean) {
         db.withTransaction<Unit> {
             val now = System.currentTimeMillis()
-            betaDao.getByPackage(packageName)?.let { existing ->
+            val installed = betaDao.getByPackage(packageName)
+            val wished = wishlistDao.getByPackage(packageName)
+            installed?.let { existing ->
                 betaDao.upsertAll(
                     listOf(
                         existing.copy(
@@ -65,12 +96,15 @@ class BetaRepository @Inject constructor(
                     ),
                 )
             }
-            wishlistDao.getByPackage(packageName)?.let { existing ->
+            val before = installed?.takeUnless { it.isHidden }?.status ?: wished?.currentStatus
+            if (verifiedAction || joined(status.name, before) || before == BetaStatus.ENROLLED.name) {
+                wishlistDao.remove(packageName)
+            } else if (wished != null) {
                 wishlistDao.upsert(
-                    existing.copy(
+                    wished.copy(
                         currentStatus = status.name,
-                        lastCheckedAt = maxOf(now, (existing.lastCheckedAt ?: 0L) + 1),
-                        notifiedAt = if (status == BetaStatus.OPEN) existing.notifiedAt ?: now else null,
+                        lastCheckedAt = maxOf(now, (wished.lastCheckedAt ?: 0L) + 1),
+                        notifiedAt = if (status == BetaStatus.OPEN) wished.notifiedAt ?: now else null,
                     ),
                 )
             }
@@ -89,11 +123,13 @@ class BetaRepository @Inject constructor(
         val status = betaChecker.checkBeta(packageName)
         if (status == BetaStatus.UNKNOWN) return null
         val installed = betaDao.getByPackage(packageName)
-        val wished = wishlistDao.getByPackage(packageName)
+        // An installed app's status lives in beta_status alone; its Watchlist entry carries none, and
+        // reading that as a change would overwrite previousStatus.
+        val wished = wishlistDao.getByPackage(packageName)?.takeIf { installed == null || installed.isHidden }
         val changed = (installed != null && installed.status != status.name) ||
             (wished != null && wished.currentStatus != status.name)
         if (!changed) return null
-        recordEnrollmentStatus(packageName, status)
+        persistStatus(packageName, status, verifiedAction = false)
         return status
     }
 
@@ -106,7 +142,17 @@ class BetaRepository @Inject constructor(
         doSyncAll(onProgress)
     }
 
-    private suspend fun doSyncAll(onProgress: (checked: Int, total: Int) -> Unit): SyncResult {
+    /**
+     * The scan between full syncs: only Watchlist betas still waiting for a slot, installed or not,
+     * under the shorter [WATCHED_CACHE_MAX_AGE]. Same persistence paths as [syncAll] and
+     * [syncWishlist], so an opening found here drives the same alerts and auto-enrollment.
+     */
+    suspend fun syncWatched() = syncMutex.withLock<Unit> {
+        if (doSyncAll(onProgress = { _, _ -> }, watchedOnly = true).rateLimited) return@withLock
+        doSyncWishlist(onProgress = { _, _ -> }, watchedOnly = true)
+    }
+
+    private suspend fun doSyncAll(onProgress: (checked: Int, total: Int) -> Unit, watchedOnly: Boolean = false): SyncResult {
         val installed = appRepository.getInstalledUserApps()
         val installedPackages = installed.map { it.packageName }
 
@@ -117,11 +163,14 @@ class BetaRepository @Inject constructor(
 
         // Pre-fetch all existing statuses into a map (eliminates N+1 queries)
         val existingMap = betaDao.getAll().associateBy { it.packageName }
+        val watched = wishlistDao.getAll().mapTo(mutableSetOf()) { it.packageName }
 
         // Filter to packages that need rechecking (stale or missing cache, and not hidden)
         val now = System.currentTimeMillis()
         val toCheck = installed.filter { app ->
-            needsStatusCheck(existingMap[app.packageName], now)
+            val existing = existingMap[app.packageName]
+            val awaitingSlot = app.packageName in watched && (existing == null || isAwaitingSlot(existing.status))
+            (awaitingSlot || !watchedOnly) && needsStatusCheck(existing, now, awaitingSlot)
         }
 
         if (toCheck.isEmpty()) {
@@ -137,7 +186,7 @@ class BetaRepository @Inject constructor(
         val appNames = installed.associate { it.packageName to it.appName }
         var newOpenCount = 0
         var slotOpenedCount = 0
-        betaChecker.checkBatchDetailed(
+        val rateLimited = betaChecker.checkBatchDetailed(
             packages = toCheck.map { it.packageName },
             chunkSize = SCAN_CHUNK_SIZE,
             onProgress = onProgress,
@@ -146,7 +195,7 @@ class BetaRepository @Inject constructor(
             newOpenCount += found.newOpenCount
             slotOpenedCount += found.slotOpenedCount
         }
-        return SyncResult(newOpenCount, slotOpenedCount)
+        return SyncResult(newOpenCount, slotOpenedCount, rateLimited)
     }
 
     /**
@@ -215,6 +264,8 @@ class BetaRepository @Inject constructor(
             }
 
             betaDao.upsertAll(entities)
+            entities.filter { joined(it.status, freshMap[it.packageName]?.status) }
+                .forEach { wishlistDao.remove(it.packageName) }
             if (versionInserts.isNotEmpty()) {
                 betaVersionDao.insertAll(versionInserts)
             }
@@ -224,29 +275,27 @@ class BetaRepository @Inject constructor(
     }
 
     /**
-     * Sync wishlist items: check beta status for each wishlisted package.
+     * Sync Watchlist items that the installed-app scan does not cover: apps that are not installed,
+     * and hidden ones. An installed app is checked once, by [syncAll].
      * Returns count of newly discovered open betas in wishlist.
      *
-     * Mirrors [syncAll]'s protections: waits for [syncMutex], skips packages checked within
-     * [CACHE_MAX_AGE], and writes results in a single transaction. Waiting preserves immediate
-     * checks for newly added wishlist items even when a foreground scan is already running.
+     * Mirrors [syncAll]'s protections: waits for [syncMutex], skips recently checked packages
+     * ([CACHE_MAX_AGE], or [WATCHED_CACHE_MAX_AGE] while full), and writes results in a single
+     * transaction. Waiting preserves immediate checks for newly added wishlist items even when a
+     * foreground scan is already running.
      */
     suspend fun syncWishlist(onProgress: (checked: Int, total: Int) -> Unit = { _, _ -> }): Int = syncMutex.withLock {
         doSyncWishlist(onProgress)
     }
 
-    private suspend fun doSyncWishlist(onProgress: (checked: Int, total: Int) -> Unit): Int {
-        val wishlistItems = wishlistDao.getAll()
+    private suspend fun doSyncWishlist(onProgress: (checked: Int, total: Int) -> Unit, watchedOnly: Boolean = false): Int {
+        val scannedAsInstalled = betaDao.getAllVisible().mapTo(mutableSetOf()) { it.packageName }
+        val wishlistItems = wishlistDao.getAll().filterNot { it.packageName in scannedAsInstalled }
         if (wishlistItems.isEmpty()) return 0
         val existingMap = wishlistItems.associateBy { it.packageName }
 
         val now = System.currentTimeMillis()
-        val toCheck = wishlistItems.filter { item ->
-            item.currentStatus == null ||
-                item.currentStatus == BetaStatus.UNKNOWN.name ||
-                item.lastCheckedAt == null ||
-                (now - item.lastCheckedAt) > CACHE_MAX_AGE
-        }
+        val toCheck = wishlistItems.filter { needsStatusCheck(it, now, watchedOnly) }
         if (toCheck.isEmpty()) {
             onProgress(wishlistItems.size, wishlistItems.size)
             return 0
@@ -267,6 +316,10 @@ class BetaRepository @Inject constructor(
 
                 if (status == BetaStatus.OPEN && existing.currentStatus != "OPEN") {
                     newOpenCount++
+                }
+                if (joined(status.name, existing.currentStatus)) {
+                    wishlistDao.remove(pkg)
+                    continue
                 }
 
                 wishlistDao.upsert(
@@ -293,6 +346,12 @@ class BetaRepository @Inject constructor(
         private const val CACHE_MAX_AGE = 6 * 60 * 60 * 1000L // 6 hours
 
         /**
+         * For Watchlist betas waiting for a slot. Half of `SyncScheduler`'s hourly watched period,
+         * because WorkManager may run two periods closer together than an hour.
+         */
+        private const val WATCHED_CACHE_MAX_AGE = 30 * 60 * 1000L // 30 minutes
+
+        /**
          * Packages per write during a full scan: roughly half a minute of paced requests, so a
          * stopped scan loses at most that much work while a large device still writes only a
          * couple of dozen short transactions.
@@ -304,11 +363,33 @@ class BetaRepository @Inject constructor(
          * each check is a paced Play request. Its row keeps the checkedAt of its last check, so
          * it is stale, and rechecked by the next scan, as soon as it is unhidden.
          */
-        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long): Boolean = when {
+        private fun needsStatusCheck(existing: BetaStatusEntity?, now: Long, awaitingSlot: Boolean): Boolean = when {
             existing == null -> true
             existing.isHidden -> false
-            else -> existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > CACHE_MAX_AGE
+            else -> existing.status == BetaStatus.UNKNOWN.name || (now - existing.checkedAt) > cacheMaxAge(awaitingSlot)
         }
+
+        private fun needsStatusCheck(item: WishlistEntity, now: Long, watchedOnly: Boolean): Boolean {
+            val awaitingSlot = item.currentStatus == null || isAwaitingSlot(item.currentStatus)
+            return when {
+                watchedOnly && !awaitingSlot -> false
+                item.currentStatus == null || item.currentStatus == BetaStatus.UNKNOWN.name -> true
+                else -> item.lastCheckedAt == null || (now - item.lastCheckedAt) > cacheMaxAge(awaitingSlot)
+            }
+        }
+
+        private fun cacheMaxAge(awaitingSlot: Boolean): Long = if (awaitingSlot) WATCHED_CACHE_MAX_AGE else CACHE_MAX_AGE
+
+        /** UNKNOWN counts: one unreadable page must not silently drop a beta out of the hourly checks. */
+        private fun isAwaitingSlot(status: String?): Boolean = status == BetaStatus.FULL.name || status == BetaStatus.UNKNOWN.name
+
+        /**
+         * The user joined since the last check, so the Watchlist entry is done. A first check that
+         * finds them already enrolled is not a join: the entry stays, showing that status, rather
+         * than vanishing right after it was added.
+         */
+        private fun joined(status: String, before: String?): Boolean =
+            status == BetaStatus.ENROLLED.name && before != null && before != BetaStatus.ENROLLED.name
 
         private fun slotNotificationAfterStatus(status: BetaStatus, existing: BetaStatusEntity?): Long? =
             if (status == BetaStatus.OPEN) existing?.slotOpenedNotifiedAt else null

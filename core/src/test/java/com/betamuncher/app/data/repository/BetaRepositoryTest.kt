@@ -55,6 +55,10 @@ class BetaRepositoryTest {
         coEvery { betaDao.upsertAll(any()) } just Runs
         coEvery { betaVersionDao.insertAll(any()) } just Runs
         coEvery { betaDao.removeUninstalled(any()) } just Runs
+        coEvery { betaDao.getAllVisible() } returns emptyList()
+        coEvery { wishlistDao.getAll() } returns emptyList()
+        coEvery { wishlistDao.getByPackage(any()) } returns null
+        coEvery { wishlistDao.remove(any()) } just Runs
 
         repository = BetaRepository(betaDao, betaVersionDao, wishlistDao, betaChecker, appRepository, db)
     }
@@ -75,15 +79,12 @@ class BetaRepositoryTest {
     }
 
     @Test
-    fun `verified enrollment updates installed and wishlist cache immediately`() = runTest {
+    fun `verified enrollment updates the installed cache and settles the watchlist entry`() = runTest {
         val installed = entity("com.example.a", "OPEN").copy(
             isHidden = true,
             slotOpenedNotifiedAt = 123L,
         )
-        val wished = WishlistEntity(packageName = "com.example.a", addedAt = 1, currentStatus = "OPEN")
         coEvery { betaDao.getByPackage("com.example.a") } returns installed
-        coEvery { wishlistDao.getByPackage("com.example.a") } returns wished
-        coEvery { wishlistDao.upsert(any()) } just Runs
 
         repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
 
@@ -94,44 +95,29 @@ class BetaRepositoryTest {
                         it.single().slotOpenedNotifiedAt == null
                 },
             )
-            wishlistDao.upsert(match { it.currentStatus == "ENROLLED" && it.lastCheckedAt != null })
+            wishlistDao.remove("com.example.a")
         }
         coVerify(exactly = 0) { betaChecker.checkBatchDetailed(any(), any(), any(), any()) }
     }
 
     @Test
-    fun `verified actions mark a beta as already announced so leaving it is not alerted`() = runTest {
-        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN")
-        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
-            packageName = "com.example.a",
-            addedAt = 1,
-            currentStatus = "ENROLLED",
-        )
-        coEvery { wishlistDao.upsert(any()) } just Runs
+    fun `leaving a beta marks it announced and takes it off the watchlist`() = runTest {
+        coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "ENROLLED")
 
-        // Joined before any alert went out, then left: neither table may queue a "now open" alert.
         repository.recordEnrollmentStatus("com.example.a", BetaStatus.OPEN)
 
         coVerify { betaDao.upsertAll(match { it.single().notifiedAt != null }) }
-        coVerify { wishlistDao.upsert(match { it.currentStatus == "OPEN" && it.notifiedAt != null }) }
+        // Still listed, auto-enroll would rejoin the beta the user just left.
+        coVerify { wishlistDao.remove("com.example.a") }
     }
 
     @Test
-    fun `verified actions keep an existing announcement stamp and clear it for non-open wishlist states`() = runTest {
+    fun `verified actions keep an existing announcement stamp`() = runTest {
         coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN").copy(notifiedAt = 5L)
-        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
-            packageName = "com.example.a",
-            addedAt = 1,
-            currentStatus = "OPEN",
-            notifiedAt = 5L,
-        )
-        coEvery { wishlistDao.upsert(any()) } just Runs
 
         repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
 
         coVerify { betaDao.upsertAll(match { it.single().notifiedAt == 5L }) }
-        // Cleared so a later genuine re-opening of the wishlist entry is announced again.
-        coVerify { wishlistDao.upsert(match { it.currentStatus == "ENROLLED" && it.notifiedAt == null }) }
     }
 
     @Test
@@ -179,12 +165,11 @@ class BetaRepositoryTest {
     }
 
     @Test
-    fun `wishlist check cannot overwrite a verified enrollment during the request`() = runTest {
-        var current = WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN")
+    fun `wishlist check cannot bring back an app enrolled during the request`() = runTest {
+        val stored = mutableListOf(WishlistEntity(packageName = "com.wish", addedAt = 1, currentStatus = "OPEN"))
         coEvery { betaDao.getByPackage("com.wish") } returns null
-        coEvery { wishlistDao.getByPackage("com.wish") } coAnswers { current }
-        coEvery { wishlistDao.getAll() } coAnswers { listOf(current) }
-        coEvery { wishlistDao.upsert(any()) } answers { current = firstArg() }
+        coEvery { wishlistDao.getAll() } coAnswers { stored.toList() }
+        coEvery { wishlistDao.remove("com.wish") } answers { stored.clear() }
         coEvery { betaChecker.checkBatch(any(), any()) } coAnswers {
             repository.recordEnrollmentStatus("com.wish", BetaStatus.ENROLLED)
             mapOf("com.wish" to BetaStatus.OPEN)
@@ -192,25 +177,17 @@ class BetaRepositoryTest {
 
         assertEquals(0, repository.syncWishlist())
 
-        assertEquals("ENROLLED", current.currentStatus)
-        coVerify(exactly = 1) { wishlistDao.upsert(any()) }
+        coVerify(exactly = 0) { wishlistDao.upsert(any()) }
     }
 
     @Test
     fun `verified status advances cache timestamps even if the clock has not advanced`() = runTest {
         val timestamp = System.currentTimeMillis() + 1_000L
         coEvery { betaDao.getByPackage("com.example.a") } returns entity("com.example.a", "OPEN", timestamp)
-        coEvery { wishlistDao.getByPackage("com.example.a") } returns WishlistEntity(
-            packageName = "com.example.a",
-            addedAt = 1,
-            lastCheckedAt = timestamp,
-        )
-        coEvery { wishlistDao.upsert(any()) } just Runs
 
         repository.recordEnrollmentStatus("com.example.a", BetaStatus.ENROLLED)
 
         coVerify { betaDao.upsertAll(match { it.single().checkedAt > timestamp }) }
-        coVerify { wishlistDao.upsert(match { (it.lastCheckedAt ?: 0L) > timestamp }) }
     }
 
     @Test
@@ -600,6 +577,7 @@ class BetaRepositoryTest {
         coEvery { betaChecker.checkBatchDetailed(any(), any(), any(), any()) } coAnswers {
             if (chunked) {
                 scans.forEach { deliver(it) }
+                false
             } else {
                 deliver(if (remaining.size > 1) remaining.removeFirst() else remaining.first())
             }
@@ -607,8 +585,9 @@ class BetaRepositoryTest {
     }
 
     /** Hands [chunk] to the onChunk callback the stubbed checkBatchDetailed was called with. */
-    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>) {
+    private suspend fun MockKAnswerScope<*, *>.deliver(chunk: Map<String, BetaInfo>): Boolean {
         arg<suspend (Map<String, BetaInfo>) -> Unit>(3).invoke(chunk)
+        return false
     }
 
     // ------------------------------------------------------- wishlist re-open (ADR-0012)

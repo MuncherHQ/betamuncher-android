@@ -175,6 +175,7 @@ internal fun SuccessContent(
                             onLeave = actions.onLeave,
                             onHide = { viewModel.hideApp(app.packageName) },
                             onViewChangelog = actions.onViewChangelog,
+                            onToggleWatch = actions.onToggleWatch,
                             isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -211,6 +212,7 @@ internal fun SuccessContent(
                             onLeave = actions.onLeave,
                             onHide = { viewModel.hideApp(app.packageName) },
                             onViewChangelog = actions.onViewChangelog,
+                            onToggleWatch = actions.onToggleWatch,
                             isEnrolling = app.packageName in enrollingPackages,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -238,11 +240,16 @@ private fun EnrollAllButton(count: Int, onClick: () -> Unit, modifier: Modifier 
 
 private data class ConfirmAction(val title: String, val message: String, val confirmLabel: String, val onConfirm: () -> Unit)
 
-/** The three optional row actions, each null when it does not apply to the app's current status. */
-private data class AppActions(val onEnroll: (() -> Unit)?, val onLeave: (() -> Unit)?, val onViewChangelog: (() -> Unit)?)
+/** The optional row actions, each null when it does not apply to the app's current status. */
+private data class AppActions(
+    val onEnroll: (() -> Unit)?,
+    val onLeave: (() -> Unit)?,
+    val onViewChangelog: (() -> Unit)?,
+    val onToggleWatch: (() -> Unit)?,
+)
 
 /**
- * Builds the enroll / leave / changelog callbacks for one app.
+ * Builds the enroll / leave / changelog / watch callbacks for one app.
  *
  * Shared by both view modes so the two cannot drift. They previously had: list mode routed in-app
  * enroll and leave through a confirmation dialog while grid mode called the ViewModel directly, so
@@ -308,6 +315,12 @@ private fun appActions(
         },
         onViewChangelog = if (app.currentVersion != null) {
             { onNavigateToChangelog(app.packageName, app.appName) }
+        } else {
+            null
+        },
+        // An app on the Watchlist keeps the action in every status, so it can always be taken off.
+        onToggleWatch = if (app.status == BetaStatus.FULL || app.isWatched) {
+            { viewModel.setWatched(app.packageName, !app.isWatched) }
         } else {
             null
         },

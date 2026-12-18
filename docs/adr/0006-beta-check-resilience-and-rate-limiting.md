@@ -81,7 +81,9 @@ Model transient failure as a distinct exception, and pace the scan.
 - A full scan on a large device takes minutes by construction. Sync is a background concern
   ([BetaSyncWorker](../../core/src/main/java/com/betamuncher/app/worker/BetaSyncWorker.kt)), and the
   UI must never block on it.
-- The 6-hour TTL means a beta that opens and fills within one window is missed entirely.
+- The 6-hour TTL means a beta that opens and fills within one window is missed entirely. Betas on
+  the user's Watchlist are the exception: while full they use a 30-minute TTL and an hourly run
+  (`BetaRepository.syncWatched`). It is per app and opt-in so the extra Play requests stay few.
 
 ## Enforced by
 

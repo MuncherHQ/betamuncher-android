@@ -22,7 +22,7 @@
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="24%" alt="Home: installed apps with their beta status">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="24%" alt="Grid view of installed apps">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="24%" alt="Wishlist of apps that are not installed">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="24%" alt="Watchlist of apps that are not installed">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="24%" alt="Enrollment history">
 </p>
 
@@ -43,9 +43,11 @@ feature ships in every build ([ADR-0012](docs/adr/0012-retire-the-paywall.md)).
   or last check, in a list or grid layout
 - **One-tap enrollment.** Opens the app's Play beta page in your browser. Optional in-app
   enrollment (Settings) joins or leaves without leaving the app, including **Enroll all**
-- **Wishlist.** Watch betas for apps you have not installed, by package name or a pasted Play link
+- **Watchlist.** Tap the bell on a full beta, or add an app you have not installed by package name or
+  a pasted Play link. Full betas on the list are checked about every hour until you join
 - **Slot alerts and auto-enroll.** Get notified when a full beta opens slots. Auto-enroll is off
-  by default and posts a notification for each beta it joins
+  by default and posts a notification for each beta it joins. Signing out turns auto-enroll off
+  and keeps your Watchlist on this device.
 - **Enrollment history.** A record of in-app joins and leaves, manual and automatic
 - **Sign-in reminder.** One notification when Google stops accepting your session, so background
   checks never stop silently

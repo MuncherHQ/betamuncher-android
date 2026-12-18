@@ -93,11 +93,12 @@ interface BetaDao {
 
     // Alert delivery and enrollment are independent: an announced slot still needs enrollment
     // after a failed attempt, or when the user enables auto-enrollment after seeing the alert.
+    // Being on the Watchlist asks for the beta outright, however it came to be open.
     @Query(
         """
         SELECT * FROM beta_status
         WHERE status = 'OPEN'
-        AND previousStatus IN ('FULL', 'NONE')
+        AND (previousStatus IN ('FULL', 'NONE') OR packageName IN (SELECT packageName FROM wishlist))
         AND isHidden = 0
         """,
     )

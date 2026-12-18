@@ -18,7 +18,7 @@ import javax.inject.Singleton
  * This is the unattended path used by `BetaSyncWorker` when auto-enroll is switched on. Foreground
  * enrollment stays in `HomeViewModel`, which needs per-package progress events.
  *
- * Rate-limit spacing is the caller's responsibility — see `BetaSyncWorker.autoEnrollSpaced`, which
+ * Rate-limit spacing is the caller's responsibility â€” see `BetaSyncWorker.autoEnrollSpaced`, which
  * derives its delay from [BetaEnrollmentService.MIN_ACTION_SPACING_MS] (ADR-0008: never hardcode a
  * second copy of that window). A rate-limited attempt retries once using the service's derived
  * backoff, since a concurrent manual action may consume the reserved window.
@@ -33,32 +33,37 @@ class AutoEnrollService @Inject constructor(
     private val betaRepository: BetaRepository,
 ) {
 
-    suspend fun enroll(packageName: String): Result<Unit> = when (val outcome = enrollWithRetry(packageName)) {
-        is EnrollmentResult.Success -> {
-            betaRepository.recordEnrollmentStatus(packageName, outcome.status)
-            enrollmentHistoryStore.record(
-                packageName = packageName,
-                appName = resolveAppName(packageName),
-                status = EnrollmentStatus.ENROLLED,
-                source = EnrollmentSource.AUTOMATIC,
-            )
-            // No package property: the analytics opt-in promises anonymous usage data.
-            analyticsManager.capture("auto_enroll_completed")
-            Result.success(Unit)
+    suspend fun enroll(packageName: String, eligible: suspend () -> Boolean = { true }): Result<Unit> =
+        when (val outcome = enrollWithRetry(packageName, eligible)) {
+            is EnrollmentResult.Success -> {
+                // Read first: recording the join takes the app off the Watchlist, and its name with it.
+                val appName = resolveAppName(packageName)
+                betaRepository.recordEnrollmentStatus(packageName, outcome.status)
+                enrollmentHistoryStore.record(
+                    packageName = packageName,
+                    appName = appName,
+                    status = EnrollmentStatus.ENROLLED,
+                    source = EnrollmentSource.AUTOMATIC,
+                )
+                // No package property: the analytics opt-in promises anonymous usage data.
+                analyticsManager.capture("auto_enroll_completed")
+                Result.success(Unit)
+            }
+
+            is EnrollmentResult.Error -> Result.failure(IllegalStateException(outcome.message))
+
+            is EnrollmentResult.RateLimited -> Result.failure(IllegalStateException("Rate limited"))
+
+            is EnrollmentResult.NoCookies ->
+                Result.failure(IllegalStateException("Authentication required"))
         }
 
-        is EnrollmentResult.Error -> Result.failure(IllegalStateException(outcome.message))
-
-        is EnrollmentResult.RateLimited -> Result.failure(IllegalStateException("Rate limited"))
-
-        is EnrollmentResult.NoCookies ->
-            Result.failure(IllegalStateException("Authentication required"))
-    }
-
-    private suspend fun enrollWithRetry(packageName: String): EnrollmentResult {
+    private suspend fun enrollWithRetry(packageName: String, eligible: suspend () -> Boolean): EnrollmentResult {
+        if (!eligible()) return EnrollmentResult.Error("No longer eligible")
         val initial = enrollmentService.enroll(packageName)
         if (initial !is EnrollmentResult.RateLimited) return initial
         delay(BetaEnrollmentService.RATE_LIMIT_RETRY_BACKOFF_MS)
+        if (!eligible()) return EnrollmentResult.Error("No longer eligible")
         return enrollmentService.enroll(packageName)
     }
 

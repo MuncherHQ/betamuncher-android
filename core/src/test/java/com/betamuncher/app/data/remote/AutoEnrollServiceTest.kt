@@ -81,6 +81,10 @@ class AutoEnrollServiceTest {
         coEvery { enrollmentService.enroll("com.wish") } returns EnrollmentResult.Success(BetaStatus.ENROLLED)
         coEvery { wishlistDao.getByPackage("com.wish") } returns
             WishlistEntity(packageName = "com.wish", appName = "Wished App", addedAt = 1)
+        // Recording the join takes the entry off the list.
+        coEvery { betaRepository.recordEnrollmentStatus("com.wish", any()) } coAnswers {
+            coEvery { wishlistDao.getByPackage("com.wish") } returns null
+        }
 
         service.enroll("com.wish")
 
@@ -105,6 +109,17 @@ class AutoEnrollServiceTest {
         assertTrue(result.isFailure)
         coVerify(exactly = 0) { betaRepository.recordEnrollmentStatus(any(), any()) }
         coVerify(exactly = 0) { historyStore.record(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `withdrawing eligibility during backoff stops the retry`() = runTest {
+        coEvery { enrollmentService.enroll("com.a") } returns EnrollmentResult.RateLimited
+        var attempts = 0
+
+        val result = service.enroll("com.a") { ++attempts == 1 }
+
+        assertTrue(result.isFailure)
+        coVerify(exactly = 1) { enrollmentService.enroll("com.a") }
     }
 
     @Test

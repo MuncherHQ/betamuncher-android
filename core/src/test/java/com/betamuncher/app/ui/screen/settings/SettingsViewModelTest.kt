@@ -229,7 +229,9 @@ class SettingsViewModelTest {
     fun `logout stops background checks before clearing the session`() = runTest {
         var completed = false
 
+        dataStore.edit { it[PreferencesKeys.AUTO_ENROLL_ENABLED] = true }
         viewModel().logout { completed = true }
+        assertEquals(false, dataStore.data.first()[PreferencesKeys.AUTO_ENROLL_ENABLED])
 
         coVerifyOrder {
             syncScheduler.cancelPeriodicSync()

@@ -38,6 +38,9 @@ class UserPreferencesRepository @Inject constructor(
     val inAppEnrollmentEnabled: Flow<Boolean> = settingsDataStore.data
         .map { it[PreferencesKeys.IN_APP_ENROLLMENT] ?: PreferenceDefaults.IN_APP_ENROLLMENT }
 
+    val notificationsEnabled: Flow<Boolean> = settingsDataStore.data
+        .map { it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: PreferenceDefaults.NOTIFICATIONS_ENABLED }
+
     suspend fun setSortOption(option: String) {
         settingsDataStore.edit { it[PreferencesKeys.SORT_OPTION] = option }
     }
