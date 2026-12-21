@@ -37,7 +37,7 @@ sentry = "8.68.0"
 sentryGradle = "6.29.0"
 posthog = "4.3.4"
 billing = "9.2.1"
-playIntegrity = "1.6.0"
+playIntegrity = "1.7.0"
 
 # Build plugins
 agp = "9.5.3"
