@@ -10,8 +10,8 @@
 #    never links the Sentry SDK (:app:verifyFdroidFlavorIsClean); only the plugin application and
 #    its config block go;
 #  - the foojay sed and the gradle-daemon-jvm.properties removal drop the JDK auto-download
-#    toolchain resolver, which F-Droid's scanner rejects ("usual suspect"). The `sudo` block
-#    installs JDK 21 instead (modules still target Java 17 bytecode).
+#    toolchain resolver, which F-Droid's scanner rejects ("usual suspect"). The recipe installs no
+#    JDK itself: the F-Droid reviewer dropped that `sudo` block and the CI build passes without it.
 #  - the releaseSigningConfigured sed repairs what fdroidserver's own signing cleanup breaks: before
 #    prebuild it deletes every line mentioning android.signingConfigs, including the line that
 #    defines that flag, while the Play-release guard still reads it. F-Droid never signs with our
@@ -39,7 +39,7 @@ AntiFeatures:
       and can optionally share results with betamuncher.com, whose server code is
       not published.
 Categories:
-  - System
+  - App Manager
 License: GPL-3.0-or-later
 AuthorName: MuncherHQ
 AuthorEmail: support@betamuncher.com
@@ -56,32 +56,10 @@ Binaries:
   https://github.com/MuncherHQ/betamuncher-android/releases/download/v%v/betamuncher-v%v-fdroid-signed.apk
 
 Builds:
-  - versionName: 0.1.0
-    versionCode: 100
-    commit: e3b6cf07a1e28625f9506ea57872d3435c53623e
-    subdir: app
-    sudo:
-      - apt-get update
-      - apt-get install -y -t stable openjdk-21-jdk-headless
-      - update-alternatives --auto java
-    gradle:
-      - fdroid
-    prebuild:
-      - sed -i -e '/io.sentry.android.gradle/d' build.gradle.kts
-      - sed -i -e '/libs.plugins.sentry/d' ../build.gradle.kts
-      - sed -i -e '/^sentry {/,/^}/d' build.gradle.kts
-      - sed -i -e '/foojay-resolver/d' ../settings.gradle.kts
-      - rm -f ../gradle/gradle-daemon-jvm.properties
-      - sed -i -e 's/= releaseSigningConfigured$/= false/' build.gradle.kts
-
   - versionName: 0.1.1
     versionCode: 101
     commit: c818096426102fb2307501285d05f91f29cdfa67
     subdir: app
-    sudo:
-      - apt-get update
-      - apt-get install -y -t stable openjdk-21-jdk-headless
-      - update-alternatives --auto java
     gradle:
       - fdroid
     prebuild:
