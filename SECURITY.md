@@ -149,9 +149,9 @@ The APK does not contain a shared client signing secret. If the backend returns 
 
 ## QUERY_ALL_PACKAGES
 
-BetaMuncher keeps `android.permission.QUERY_ALL_PACKAGES` because scanning installed apps is core app functionality: each installed package name is checked against the corresponding Google Play beta testing page, and app labels are used only for local display and sorting.
+BetaMuncher keeps `android.permission.QUERY_ALL_PACKAGES` because scanning installed apps is core app functionality: each installed package name is checked against the corresponding Google Play beta testing page, and app names are used for display and sorting on the device.
 
-The app does not upload the full installed-app inventory. Crowdsource sync uploads only records that carry an actual beta program — status `OPEN`, `ENROLLED`, or `FULL` — and only when the user has completed the privacy consent flow and opted in to crowdsourcing (default off).
+The app does not upload the full installed-app inventory. Crowdsource sync uploads only records that carry an actual beta program — status `OPEN`, `ENROLLED`, or `FULL` — and only when the user has completed the privacy consent flow and opted in to crowdsourcing (default off). Each uploaded record holds the app name, package name and beta status.
 
 Specifically, the upload path is `BetaSyncWorker` → `BetaDao.getVisibleWithBetas()` → `BackendSyncService`, where `getVisibleWithBetas()` is:
 
